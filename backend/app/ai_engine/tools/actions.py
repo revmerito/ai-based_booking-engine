@@ -1,4 +1,4 @@
-from sqlmodel import select, Session
+from sqlmodel import select
 from app.rooms.room import RoomType
 from app.rate_plans.promo import PromoCode
 from app.core.db.database import engine

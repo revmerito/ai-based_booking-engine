@@ -6,7 +6,6 @@ Frontend ke auth.ts aur client.ts se match karta hai.
 from datetime import timedelta
 from typing import Annotated
 from fastapi import APIRouter, Depends, HTTPException, status, Request
-from fastapi.security import OAuth2PasswordRequestForm
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 import re
@@ -17,7 +16,7 @@ from app.core.db.database import get_session
 from app.core.utils.limiter import limiter
 # Authentication is handled by Supabase, local token generation is no longer needed.
 from app.core.utils.config import get_settings
-from app.guests.user import User, UserCreate, UserRead, UserRole
+from app.guests.user import User, UserRead, UserRole
 from app.brand_console.hotel import Hotel
 from pydantic import BaseModel, EmailStr
 
