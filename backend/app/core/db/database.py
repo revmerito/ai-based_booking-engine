@@ -515,6 +515,21 @@ async def init_db():
                 "supabase_vault extension not available (ok in local dev): %s", e
             )
 
+    # Vector: enable pgvector extension (idempotent, Postgres only). Used by
+    # HotelKnowledgeChunk semantic search — embeddings are stored as compact-JSON
+    # TEXT (see app/ai_engine/knowledge_base.py) and only cast to ::vector at
+    # query time, so table creation doesn't depend on this; guest KB search just
+    # no-ops if the extension is unavailable.
+    if not is_sqlite:
+        try:
+            async with engine.begin() as conn:
+                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
+        except Exception as e:
+            import logging
+            logging.getLogger(__name__).info(
+                "pgvector extension not available (guest KB search will no-op): %s", e
+            )
+
     # Vault migration: migrate existing plaintext hotel secrets to Vault (best-effort)
     if not is_sqlite:
         try:

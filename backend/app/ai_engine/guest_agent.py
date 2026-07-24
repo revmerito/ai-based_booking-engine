@@ -549,7 +549,21 @@ async def create_guest_agent_graph(
 
         return f"ACTION:BOOKING_LINK|{json.dumps(booking_data)}"
 
-    tools = [check_availability, get_room_details, prepare_booking]
+    async def search_hotel_faq(question: str) -> str:
+        """
+        Search the hotel's custom knowledge base (policies, FAQs, local-area
+        info, special notes) for something not already covered above.
+        Use this only when the guest asks something specific that isn't in
+        your existing context — don't call it for generic greetings.
+        """
+        from app.ai_engine.knowledge_base import search_knowledge_base
+
+        results = await search_knowledge_base(session, hotel_id, question, top_k=3)
+        if not results:
+            return "No specific information found in the knowledge base for this question."
+        return "\n\n".join(f"**{r['title']}**\n{r['content']}" for r in results)
+
+    tools = [check_availability, get_room_details, prepare_booking, search_hotel_faq]
 
     try:
         from agno.agent import Agent

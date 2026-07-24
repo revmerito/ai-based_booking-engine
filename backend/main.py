@@ -45,6 +45,7 @@ from app.system import upload, admin
 from app.experiences import addons
 from app.channel_manager import channel_manager
 from app.ai_assistant import agent
+from app.ai_engine import knowledge_base
 from app.superadmin import router as superadmin_router
 from app.marketing import google_ads
 from app.loyalty import loyalty
@@ -203,6 +204,7 @@ app.include_router(amenities.router, prefix=API_V1_PREFIX)
 app.include_router(properties.router, prefix=API_V1_PREFIX)
 app.include_router(admin.router, prefix=API_V1_PREFIX)
 app.include_router(agent.router, prefix=API_V1_PREFIX, tags=["AI Agent"])
+app.include_router(knowledge_base.router, prefix=API_V1_PREFIX)
 app.include_router(promos.router, prefix=API_V1_PREFIX + "/promos", tags=["Promos"])
 app.include_router(notifications.router, prefix=API_V1_PREFIX, tags=["Notifications"])
 app.include_router(analytics_router, prefix=API_V1_PREFIX + "/analytics", tags=["Analytics"])
