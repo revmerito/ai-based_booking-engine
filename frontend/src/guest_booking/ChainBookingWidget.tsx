@@ -44,10 +44,15 @@ function getApiUrl(): string {
     return 'https://ai-basedbooking-engine-production.up.railway.app/api/v1';
 }
 
-// Target the embedding parent's origin (derived from the referrer) instead of a
-// wildcard '*'. Falls back to '*' only when the referrer is unavailable.
+// Target the embedding parent's origin instead of a wildcard '*'. Prefers
+// ancestorOrigins (browser-provided, can't be spoofed) since some site-builders
+// nest our embed inside their own wrapper iframe, where document.referrer would
+// reflect the wrapper, not the top-level hotelier page. Falls back to referrer,
+// then '*', when ancestorOrigins is unavailable (non-Chromium browsers).
 const PARENT_ORIGIN: string = (() => {
     try {
+        const ao = (window.location as any).ancestorOrigins;
+        if (ao && ao.length > 0 && ao[0]) return ao[0];
         return document.referrer ? new URL(document.referrer).origin : '*';
     } catch {
         return '*';

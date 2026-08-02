@@ -11,10 +11,17 @@ import { cn } from '@/core/lib/utils';
 import { RoomSearchHeader } from '@/guest_booking/components/public/booking/RoomSearchHeader';
 import { FARWidget } from '@/guest_booking/components/public/FARWidget';
 
-// Embedding (hotelier) page ka origin referrer se nikaalte hain taaki
-// postMessage wildcard '*' pe broadcast na ho
+// Embedding (hotelier) page ka origin nikaalte hain taaki postMessage wildcard
+// '*' pe broadcast na ho. ancestorOrigins ko prefer karte hain (browser-provided,
+// page spoof nahi kar sakta) — kuch site-builders (Wix/Squarespace/GoDaddy)
+// hamare embed ko apne internal wrapper iframe ke andar nest karte hain, jahan
+// document.referrer wrapper ka URL de sakta hai, top-level hotelier page ka nahi.
+// ancestorOrigins[0] hamesha immediate parent ka asli origin deta hai. Same
+// pattern jo ChatWidget.tsx already use karta hai.
 const PARENT_ORIGIN: string = (() => {
     try {
+        const ao = (window.location as any).ancestorOrigins;
+        if (ao && ao.length > 0 && ao[0]) return ao[0];
         return document.referrer ? new URL(document.referrer).origin : '*';
     } catch {
         return '*';
