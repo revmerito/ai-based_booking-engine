@@ -680,12 +680,17 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                             <SelectValue placeholder="Select Provider" />
                                         </SelectTrigger>
                                         <SelectContent className="rounded-xl">
+                                            {/* Keep in sync with SUPPORTED_PROVIDERS in
+                                                backend/app/ai_engine/providers.py. "anthropic" was
+                                                listed here but no agent factory ever handled it —
+                                                picking it silently sent the key to api.openai.com,
+                                                so the config looked saved while the agent failed. */}
                                             <SelectItem value="groq">Groq</SelectItem>
                                             <SelectItem value="openai">OpenAI</SelectItem>
                                             <SelectItem value="openrouter">OpenRouter</SelectItem>
-                                            <SelectItem value="ollama">Ollama</SelectItem>
+                                            <SelectItem value="ollama">Ollama (self-hosted — set Base URL)</SelectItem>
                                             <SelectItem value="deepseek">DeepSeek</SelectItem>
-                                            <SelectItem value="anthropic">Anthropic</SelectItem>
+                                            <SelectItem value="gemini">Google Gemini</SelectItem>
                                         </SelectContent>
                                     </Select>
                                 </div>
