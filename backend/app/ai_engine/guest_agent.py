@@ -568,14 +568,11 @@ async def create_guest_agent_graph(
     try:
         from agno.agent import Agent
 
-        effective_provider = (ai_provider or "").lower().strip()
-        if not effective_provider:
-            if ai_api_key.startswith("gsk_"):
-                effective_provider = "groq"
-            elif ai_api_key.startswith("sk-"):
-                effective_provider = "openai"
-            elif ai_api_key.startswith("AIza"):
-                effective_provider = "gemini"
+        from app.ai_engine.providers import (
+            normalize_provider, resolve_base_url, resolve_default_model,
+        )
+
+        effective_provider = normalize_provider(ai_provider, ai_api_key)
 
         if effective_provider in ("gemini", "google"):
             from agno.models.google import Gemini
@@ -597,13 +594,15 @@ async def create_guest_agent_graph(
             )
         else:
             from agno.models.openai import OpenAILike
-            default_base_url = "https://api.groq.com/openai/v1" if effective_provider == "groq" else None
             llm_model = OpenAILike(
                 # AI-04: the guest concierge is a scripted sales/booking flow and
                 # does not need a 70B model. Default to the ~10x cheaper 8B model.
-                id=ai_model or ("llama-3.1-8b-instant" if effective_provider == "groq" else "gpt-4o-mini"),
+                id=ai_model or resolve_default_model(effective_provider),
                 api_key=ai_api_key,
-                base_url=ai_base_url or default_base_url,
+                # AI-06: OpenRouter/Ollama are OpenAI-compatible but need their own
+                # base URL. This used to be None for anything that wasn't groq, so
+                # their keys were sent to api.openai.com and every call failed.
+                base_url=resolve_base_url(effective_provider, ai_base_url),
                 max_tokens=ai_max_tokens or 1024,
                 # AI-05: cache identical requests (e.g. repeated greetings) for a
                 # short window so common messages don't re-hit the LLM. Short TTL

@@ -287,14 +287,11 @@ async def chat_with_guest_ai(
                 ai_base_url_val = (getattr(integration_settings, 'ai_base_url', None) or getattr(hotel, 'ai_base_url', None))
                 fallback_max_tokens = _max_tokens or 1024
 
-                effective_provider = (effective_provider or "").lower().strip()
-                if not effective_provider:
-                    if target_api_key.startswith("gsk_"):
-                        effective_provider = "groq"
-                    elif target_api_key.startswith("sk-"):
-                        effective_provider = "openai"
-                    elif target_api_key.startswith("AIza"):
-                        effective_provider = "gemini"
+                from app.ai_engine.providers import (
+                    normalize_provider, resolve_base_url, resolve_default_model,
+                )
+
+                effective_provider = normalize_provider(effective_provider, target_api_key)
 
                 if effective_provider in ("gemini", "google"):
                     from agno.models.google import Gemini
@@ -312,16 +309,15 @@ async def chat_with_guest_ai(
                     )
                 else:
                     from agno.models.openai import OpenAILike
-                    default_base = "https://api.groq.com/openai/v1" if effective_provider == "groq" else None
                     fallback_llm = OpenAILike(
                         # AI-FIX: the no-tools fallback runs AFTER a failed paid
                         # call, so it must stay on the CHEAP 8B model. It used to
                         # default to the ~10x pricier 70B model, which meant every
                         # transient error doubled spend AND jumped to a costlier
                         # model — exactly the wrong direction during an error storm.
-                        id=ai_model_name or ("llama-3.1-8b-instant" if effective_provider == "groq" else "gpt-4o-mini"),
+                        id=ai_model_name or resolve_default_model(effective_provider),
                         api_key=target_api_key,
-                        base_url=ai_base_url_val or default_base,
+                        base_url=resolve_base_url(effective_provider, ai_base_url_val),
                         max_tokens=fallback_max_tokens,
                     )
 

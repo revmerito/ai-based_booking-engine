@@ -444,6 +444,85 @@ async def update_hotel_status(
     return data
 
 
+class BulkHotelAction(BaseModel):
+    """Payload for POST /hotels/bulk — matches the Super Admin Properties tab."""
+    hotel_ids: List[str]
+    action: str
+
+
+# Bounded so one request can never fan out into an unbounded write storm.
+_BULK_MAX_HOTELS = 100
+_BULK_ACTIONS = {"enable", "disable", "pause", "unpause"}
+
+
+@router.post("/hotels/bulk")
+async def bulk_hotel_action(
+    payload: BulkHotelAction, request: Request, session: DbSession,
+    super_admin: User = Depends(require_permission("superadmin.hotels.write")),
+):
+    """
+    Apply an activate/deactivate/pause/unpause action to several hotels at once.
+
+    The Super Admin Properties tab has always offered this, but the route was
+    dropped in the 2026-06-20 console scope reduction while the UI kept calling
+    it — so every bulk action 404'd. Deliberately does NOT support bulk delete:
+    deletion is irreversible and stays a single-hotel, explicitly-confirmed action.
+    """
+    if payload.action not in _BULK_ACTIONS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported bulk action '{payload.action}'. Allowed: {sorted(_BULK_ACTIONS)}",
+        )
+    if not payload.hotel_ids:
+        raise HTTPException(status_code=422, detail="hotel_ids must not be empty")
+    if len(payload.hotel_ids) > _BULK_MAX_HOTELS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Too many hotels in one request (max {_BULK_MAX_HOTELS})",
+        )
+
+    from app.core.utils.feature_flags import set_pause
+
+    processed, failed = 0, 0
+    client_ip = _get_client_ip(request)
+
+    for hotel_id in payload.hotel_ids:
+        try:
+            hotel = await session.get(Hotel, hotel_id)
+            if not hotel:
+                failed += 1
+                continue
+
+            if payload.action == "enable":
+                hotel.is_active = True
+            elif payload.action == "disable":
+                hotel.is_active = False
+            elif payload.action == "pause":
+                set_pause(hotel, True, "Paused via bulk admin action")
+            else:  # unpause
+                set_pause(hotel, False)
+
+            hotel.updated_at = datetime.utcnow()
+            session.add(hotel)
+            session.add(AuditLog(
+                user_id=super_admin.id,
+                user_email=super_admin.email,
+                hotel_id=hotel_id,
+                action="BULK_UPDATE_HOTEL",
+                description=f"Bulk '{payload.action}' applied to hotel '{hotel.name}'",
+                ip_address=client_ip,
+            ))
+            processed += 1
+        except Exception as exc:
+            # One bad hotel must not abort the whole batch, but never swallow
+            # silently — log it so a systemic failure is visible.
+            logger.warning("Bulk %s failed for hotel %s: %s", payload.action, hotel_id, exc)
+            failed += 1
+
+    await session.commit()
+    return {"processed": processed, "failed": failed, "action": payload.action}
+
+
 @router.delete("/hotels/{hotel_id}")
 async def delete_hotel(
     hotel_id: str, request: Request, session: DbSession,
