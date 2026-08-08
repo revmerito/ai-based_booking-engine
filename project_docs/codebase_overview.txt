@@ -1,0 +1,357 @@
+﻿=== API ENDPOINTS (200+) ===
+test_agy.py: "Find every route defined with @router.get, @router.post, @router.put, @router.delete, @router.patch. "
+agent.py: @router.get("/usage")
+agent.py: @router.post("/chat", response_model=ChatResponse, dependencies=[Depends(require_feature("feature_ai_agent"))])
+agent.py: @router.post("/chat/stream", dependencies=[Depends(require_feature("feature_ai_agent"))])
+agent.py: @router.post("/chat/confirm", response_model=ChatResponse, dependencies=[Depends(require_feature("feature_ai_agent"))])
+agent.py: @router.get("/sessions", dependencies=[Depends(require_feature("feature_ai_agent"))])
+agent.py: @router.get("/sessions/{session_id}", dependencies=[Depends(require_feature("feature_ai_agent"))])
+agent.py: @router.patch("/sessions/{session_id}/rename", dependencies=[Depends(require_feature("feature_ai_agent"))])
+agent.py: @router.delete("/sessions/{session_id}", dependencies=[Depends(require_feature("feature_ai_agent"))])
+analytics.py: @router.post("/track/start")
+analytics.py: @router.post("/track/ping")
+analytics.py: @router.post("/track/event")
+analytics.py: @router.get("/dashboard")
+analytics.py: @router.get("/dashboard/overview")
+analytics.py: @router.get("/dashboard/revenue")
+analytics.py: @router.get("/dashboard/traffic")
+analytics.py: @router.get("/dashboard/ai")
+analytics.py: @router.get("/dashboard/cancellations")
+analytics.py: @router.get("/dashboard/kpis")
+analytics.py: @router.get("/live/active")
+analytics.py: @router.get("/live/feed")
+analytics.py: @router.post("/share", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+analytics.py: @router.get("/share")
+analytics.py: @router.delete("/share/{link_id}", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+public_report.py: @router.get("/report/{token}")
+reports.py: @router.get("/dashboard")
+reports.py: @router.get("/occupancy")
+auth.py: @router.post("/onboarding")
+bookings.py: @router.get("", response_model=List[BookingRead])
+bookings.py: @router.post("", response_model=BookingRead, status_code=status.HTTP_201_CREATED)
+bookings.py: @router.get("/guests", response_model=List[GuestRead], tags=["Guests"])
+bookings.py: @router.get("/guests/stats", response_model=dict, tags=["Guests"])
+bookings.py: @router.get("/{booking_id}", response_model=BookingRead)
+bookings.py: @router.patch("/{booking_id}", response_model=BookingRead)
+hotels.py: @router.get("/me")
+hotels.py: @router.patch("/me", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+hotels.py: @router.post("/{hotel_id}/test-email-connection")
+leads.py: @router.get("/", response_model=List[Lead])
+leads.py: @router.patch("/{lead_id}", response_model=Lead)
+properties.py: @router.get("", response_model=List[PropertyRead])
+properties.py: @router.post("", response_model=PropertyRead, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+properties.py: @router.post("/switch/{hotel_id}", response_model=dict)
+read.py: @router.get("", response_model=List[Dict[str, Any]])
+read.py: @router.get("/blocks", response_model=List[RoomBlockRead])
+write.py: @router.post("/blocks", response_model=RoomBlockRead)
+write.py: @router.delete("/blocks/{block_id}")
+write.py: @router.post("/rates")
+write.py: @router.post("/weekend-update")
+write.py: @router.post("/copy")
+channel_manager.py: @router.get("/settings", response_model=ChannelSettingsRead)
+channel_manager.py: @router.put("/settings", response_model=ChannelSettingsRead, dependencies=[Depends(require_hotel_role("OWNER"))])
+channel_manager.py: @router.get("/mappings", response_model=List[MappingRead])
+channel_manager.py: @router.post("/mappings", response_model=MappingRead, dependencies=[Depends(require_hotel_role("OWNER"))])
+channel_manager.py: @router.get("/logs", response_model=List[ChannelLogRead])
+channel_manager.py: @router.post("/test-connection", dependencies=[Depends(require_hotel_role("OWNER"))])
+deps.py: @router.post("/", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+deps.py: @router.post("/", dependencies=[Depends(require_feature("feature_ai_agent"))])
+feature_flags.py: @router.post("/agent/chat")
+dashboard.py: @router.get("/stats")
+dashboard.py: @router.get("/recent-bookings")
+dashboard.py: @router.get("/rate-shopper")
+notifications.py: @router.get("", response_model=List[Notification])
+notifications.py: @router.patch("/{notification_id}/read", response_model=Notification)
+notifications.py: @router.post("/read-all", response_model=dict)
+addons.py: @router.get("", response_model=List[AddOn])
+addons.py: @router.post("", response_model=AddOn, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+addons.py: @router.patch("/{addon_id}", response_model=AddOn, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+addons.py: @router.delete("/{addon_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+social_proof.py: @router.get("", response_model=HotelSocialProofSettingsRead)
+social_proof.py: @router.put("", response_model=HotelSocialProofSettingsRead)
+users.py: @router.get("/me", response_model=UserRead)
+users.py: @router.get("", response_model=list[UserRead])
+users.py: @router.post("", response_model=UserRead)
+users.py: @router.patch("/me", response_model=UserRead)
+users.py: @router.patch("/me/password")
+bookings.py: @router.get("/booking-token")
+bookings.py: @router.post("/bookings", response_model=PublicBookingResponse)
+bookings.py: @router.post("/loyalty-offers", response_model=LoyaltyOfferCheckResponse)
+bookings.py: @router.post("/loyalty-check", response_model=LoyaltyCheckResponse)
+bookings.py: @router.post("/bookings/cancel-request", response_model=GuestCancelInfoResponse)
+bookings.py: @router.post("/bookings/cancel-confirm")
+chat.py: @router.post("/chat/warm/{hotel_slug}", status_code=204)
+chat.py: @router.post("/chat/guest", response_model=GuestChatResponse)
+chat.py: @router.post("/chat/guest/stream")
+hotels.py: @router.get("/hotels/slug/{hotel_slug}")
+hotels.py: @router.get("/hotels/slug/{hotel_slug}/widget-config", response_model=dict)
+hotels.py: @router.get("/hotels/{hotel_identifier}")
+hotels.py: @router.get("/hotels/{hotel_identifier}/seasonal-deal")
+hotels.py: @router.get("/chain/{chain_slug}")
+hotels.py: @router.get("/chain/{chain_slug}/recommendations")
+hotels.py: @router.get("/hotels/{hotel_identifier}/recommendations")
+payments.py: @router.post("/razorpay/create-order")
+payments.py: @router.post("/razorpay/verify")
+payments.py: @router.post("/razorpay/webhook")
+rooms.py: @router.get("/hotels/{hotel_identifier}/rooms", response_model=List[PublicRoomSearchResult])
+rooms.py: @router.get("/hotels/{hotel_slug}/calendar")
+rooms.py: @router.get("/hotels/{hotel_identifier}/addons", response_model=List[AddOn])
+sse.py: @router.get("/hotels/{hotel_id}/rate-updates")
+google.py: @router.get("/google/connect")
+google.py: @router.get("/google/callback")
+google.py: @router.get("/google/status")
+google.py: @router.delete("/google/disconnect")
+google.py: @router.get("/google/locations")
+google.py: @router.post("/google/locations/select")
+google.py: @router.get("/google/reviews")
+google.py: @router.post("/google/reviews/{review_id}/ai-reply")
+google.py: @router.post("/google/reviews/{review_id}/reply")
+settings.py: @router.get("/settings", response_model=IntegrationSettingsRead)
+settings.py: @router.put("/settings", response_model=IntegrationSettingsRead, dependencies=[Depends(require_hotel_role("OWNER"))])
+settings.py: @router.get("/api-keys", response_model=List[APIKeyRead])
+settings.py: @router.post("/api-keys", response_model=APIKeyWithSecret, dependencies=[Depends(require_hotel_role("OWNER"))])
+settings.py: @router.delete("/api-keys/{key_id}", dependencies=[Depends(require_hotel_role("OWNER"))])
+settings.py: @router.put("/api-keys/{key_id}/toggle", dependencies=[Depends(require_hotel_role("OWNER"))])
+settings.py: @router.get("/widget-code", response_model=WidgetCodeResponse)
+settings.py: @router.post("/test-ai", dependencies=[Depends(require_hotel_role("OWNER"))])
+settings.py: @router.post("/test-whatsapp", dependencies=[Depends(require_hotel_role("OWNER"))])
+whatsapp.py: @router.get("/whatsapp/webhook")
+whatsapp.py: @router.post("/whatsapp/webhook")
+loyalty.py: @router.get("/program", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER", "STAFF"))])
+loyalty.py: @router.put("/program", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+loyalty.py: @router.get("/guests", response_model=List[GuestLoyaltySummary], dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+loyalty.py: @router.put("/points-config", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+loyalty.py: @router.get("/offers", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER", "STAFF"))])
+loyalty.py: @router.post("/offers", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+loyalty.py: @router.put("/offers/{offer_id}", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+loyalty.py: @router.delete("/offers/{offer_id}", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+google_ads.py: @router.get("/feed/hotels.xml")
+google_ads.py: @router.get("/feed/pos.xml")
+google_ads.py: @router.get("/feed/ari.xml")
+google_ads.py: @router.post("/sync/push")
+payments.py: @router.get("", response_model=List[PaymentRead])
+payments.py: @router.post("", response_model=PaymentRead, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+payments.py: @router.post("/refund", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+promos.py: @router.get("/", response_model=List[PromoCode])
+promos.py: @router.post("/", response_model=PromoCode)
+promos.py: @router.delete("/{promo_id}")
+promos.py: @router.post("/validate")
+rates.py: @router.get("/plans", response_model=List[RatePlanRead])
+rates.py: @router.patch("/plans/{plan_id}", response_model=RatePlanRead, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+rates.py: @router.post("/plans", response_model=RatePlanRead, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+rates.py: @router.delete("/plans/{plan_id}", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+competitors.py: @router.get("", response_model=List[CompetitorRead])
+competitors.py: @router.post("", response_model=CompetitorRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+competitors.py: @router.delete("/{competitor_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+competitors.py: @router.post("/scrape", status_code=status.HTTP_202_ACCEPTED, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+pricing.py: @router.get("", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER", "STAFF"))])
+pricing.py: @router.post("", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+pricing.py: @router.put("/{rule_id}", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+pricing.py: @router.delete("/{rule_id}", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+recovery.py: @router.get("/abandoned", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER", "STAFF"))])
+recovery.py: @router.post("/run", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+recovery.py: @router.get("/settings", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER", "STAFF"))])
+recovery.py: @router.put("/settings", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+amenities.py: @router.get("", response_model=List[AmenityRead])
+amenities.py: @router.post("", response_model=AmenityRead, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+amenities.py: @router.delete("/{amenity_id}", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+amenities.py: @router.post("/seed-defaults", dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+rooms.py: @router.get("", response_model=List[RoomTypeRead])
+rooms.py: @router.post("", response_model=RoomTypeRead, status_code=status.HTTP_201_CREATED, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+rooms.py: @router.get("/{room_id}", response_model=RoomTypeRead)
+rooms.py: @router.patch("/{room_id}", response_model=RoomTypeRead, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+rooms.py: @router.delete("/{room_id}", status_code=status.HTTP_204_NO_CONTENT, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
+dashboard.py: @router.get("/info", response_model=Dict[str, Any])
+dashboard.py: @router.get("/widget-settings", response_model=Dict[str, Any])
+dashboard.py: @router.put("/widget-settings", response_model=Dict[str, Any])
+dashboard.py: @router.get("/analytics", response_model=Dict[str, Any])
+dashboard.py: @router.get("/guests", response_model=Dict[str, Any])
+dashboard.py: @router.get("/promos", response_model=List[PromoCode])
+dashboard.py: @router.post("/promos", response_model=PromoCode)
+dashboard.py: @router.delete("/promos/{promo_id}")
+dashboard.py: @router.get("/loyalty", response_model=LoyaltyProgram)
+dashboard.py: @router.put("/loyalty", response_model=LoyaltyProgram)
+dashboard.py: @router.get("/upsell", response_model=List[Dict[str, Any]])
+dashboard.py: @router.post("/upsell/broadcast", response_model=Dict[str, Any])
+dashboard.py: @router.delete("/upsell/{broadcast_id}")
+users.py: @router.get("/users", response_model=List[dict])
+users.py: @router.patch("/users/{user_id}/role")
+users.py: @router.patch("/users/{user_id}/status")
+users.py: @router.delete("/users/{user_id}")
+users.py: @router.post("/employees")
+users.py: @router.post("/hotels/{hotel_id}/users")
+users.py: @router.delete("/hotels/{hotel_id}/users/{user_id}")
+hotels.py: @router.get("/me/access")
+hotels.py: @router.get("/hotels", response_model=List[dict])
+hotels.py: @router.patch("/hotels/{hotel_id}/permissions")
+hotels.py: @router.patch("/hotels/{hotel_id}")
+hotels.py: @router.delete("/hotels/{hotel_id}")
+hotels.py: @router.post("/impersonate/{hotel_id}")
+hotels.py: @router.post("/social-proof/refresh")
+hotels.py: @router.post("/media/sweep-orphans")
+hotels.py: @router.post("/hotels/provision", status_code=201)
+sessions.py: @router.get("/sessions")
+sessions.py: @router.delete("/sessions/{user_id}")
+admin.py: @router.get("/stats")
+admin.py: @router.get("/subscriptions")
+admin.py: @router.post("/subscriptions")
+admin.py: @router.get("/users")
+admin.py: @router.get("/hotels")
+admin.py: @router.patch("/hotels/{hotel_id}")
+upload.py: @router.post("", response_model=dict)
+ws.py: @router.websocket("/ws/hotel")
+
+=== DATABASE MODELS (150+) ===
+agent.py: class ChatRequest(BaseModel):
+agent.py: class ChatResponse(BaseModel):
+agent.py: class ConfirmRequest(BaseModel):
+agent.py: class RenameSessionRequest(BaseModel):
+ai_usage.py: class AIUsageDaily(SQLModel, table=True):
+ai_usage.py: class AIUsageParticipant(SQLModel, table=True):
+models.py: class AnalyticsSession(SQLModel, table=True):
+models.py: class AnalyticsEvent(SQLModel, table=True):
+models.py: class ReportShareLink(SQLModel, table=True):
+models.py: class ShareLinkCreate(BaseModel):
+models.py: class SessionStartRequest(BaseModel):
+models.py: class SessionPingRequest(BaseModel):
+models.py: class EventTrackRequest(BaseModel):
+auth.py: class RegisterRequest(BaseModel):
+booking.py: class GuestBase(SQLModel):
+booking.py: class BookingRoom(SQLModel):
+booking.py: class BookingBase(SQLModel):
+booking.py: class BookingCreate(SQLModel):
+booking.py: class BookingUpdate(SQLModel):
+links.py: class UserHotelLink(SQLModel, table=True):
+timeline.py: class BookingTimeline(SQLModel, table=True):
+hotel.py: class Address(SQLModel):
+hotel.py: class ContactInfo(SQLModel):
+hotel.py: class HotelSettings(SQLModel):
+hotel.py: class HotelBase(SQLModel):
+hotel.py: class HotelCreate(SQLModel):
+hotel.py: class HotelUpdate(SQLModel):
+hotels.py: class TestEmailRequest(BaseModel):
+lead.py: class Lead(SQLModel, table=True):
+properties.py: class PropertyCreate(SQLModel):
+write.py: class RateUpdate(BaseModel):
+write.py: class WeekendUpdateRequest(BaseModel):
+write.py: class CopyCalendarRequest(BaseModel):
+channel_manager_model.py: class ChannelManagerSettings(SQLModel, table=True):
+channel_manager_model.py: class ChannelRoomMapping(SQLModel, table=True):
+channel_manager_model.py: class ChannelLog(SQLModel, table=True):
+channel_manager_model.py: class ChannelSettingsRead(BaseModel):
+channel_manager_model.py: class ChannelSettingsUpdate(BaseModel):
+channel_manager_model.py: class MappingCreate(BaseModel):
+channel_manager_model.py: class MappingRead(BaseModel):
+channel_manager_model.py: class ChannelLogRead(BaseModel):
+notification.py: class Notification(SQLModel, table=True):
+addon.py: class AddOn(SQLModel, table=True):
+addon.py: class AddOnCreate(SQLModel):
+addon.py: class AddOnUpdate(SQLModel):
+social_proof_model.py: class HotelSocialProofSettings(SQLModel, table=True):
+social_proof_model.py: class HotelSocialProofSettingsRead(SQLModel):
+social_proof_model.py: class HotelSocialProofSettingsUpdate(SQLModel):
+social_proof_model.py: class PublicSocialProofResponse(SQLModel):
+user.py: class UserBase(SQLModel):
+user.py: class UserCreate(SQLModel):
+user.py: class UserLogin(SQLModel):
+users.py: class TeamMemberCreate(BaseModel):
+users.py: class UserUpdateProfile(BaseModel):
+users.py: class UserChangePassword(BaseModel):
+chat.py: class RateOption(BaseModel):
+chat.py: class PublicGuestCreate(BaseModel):
+chat.py: class PublicRoomBooking(BaseModel):
+chat.py: class PublicAddOn(BaseModel):
+chat.py: class PublicBookingCreate(BaseModel):
+chat.py: class PublicBookingResponse(BaseModel):
+chat.py: class GuestChatRequest(BaseModel):
+chat.py: class GuestChatResponse(BaseModel):
+hotels.py: class RateOption(BaseModel):
+hotels.py: class PublicGuestCreate(BaseModel):
+hotels.py: class PublicRoomBooking(BaseModel):
+hotels.py: class PublicAddOn(BaseModel):
+hotels.py: class PublicBookingCreate(BaseModel):
+hotels.py: class PublicBookingResponse(BaseModel):
+payments.py: class RateOption(BaseModel):
+payments.py: class PublicGuestCreate(BaseModel):
+payments.py: class PublicRoomBooking(BaseModel):
+payments.py: class PublicAddOn(BaseModel):
+payments.py: class PublicBookingCreate(BaseModel):
+payments.py: class PublicBookingResponse(BaseModel):
+payments.py: class RazorpayOrderRequest(BaseModel):
+payments.py: class RazorpayVerifyRequest(BaseModel):
+payments.py: class RazorpayWebhookPayload(BaseModel):
+rooms.py: class RateOption(BaseModel):
+rooms.py: class PublicGuestCreate(BaseModel):
+rooms.py: class PublicRoomBooking(BaseModel):
+rooms.py: class PublicAddOn(BaseModel):
+rooms.py: class PublicBookingCreate(BaseModel):
+rooms.py: class PublicBookingResponse(BaseModel):
+_schemas.py: class RateOption(BaseModel):
+_schemas.py: class PublicGuestCreate(BaseModel):
+_schemas.py: class PublicRoomBooking(BaseModel):
+_schemas.py: class PublicAddOn(BaseModel):
+_schemas.py: class PublicBookingCreate(BaseModel):
+_schemas.py: class PublicBookingResponse(BaseModel):
+_schemas.py: class LoyaltyCheckRequest(BaseModel):
+_schemas.py: class LoyaltyOfferCheckRequest(BaseModel):
+_schemas.py: class LoyaltyOfferCheckResponse(BaseModel):
+_schemas.py: class LoyaltyCheckResponse(BaseModel):
+_schemas.py: class GuestCancelRequest(BaseModel):
+_schemas.py: class GuestCancelInfoResponse(BaseModel):
+integration.py: class APIKey(SQLModel, table=True):
+integration.py: class IntegrationSettings(SQLModel, table=True):
+integration.py: class APIKeyCreate(BaseModel):
+integration.py: class APIKeyRead(BaseModel):
+integration.py: class IntegrationSettingsRead(BaseModel):
+integration.py: class IntegrationSettingsUpdate(BaseModel):
+integration.py: class WidgetCodeResponse(BaseModel):
+loyalty.py: class LoyaltyProgramUpdate(BaseModel):
+loyalty.py: class GuestLoyaltySummary(BaseModel):
+loyalty.py: class PointsConfigUpdate(BaseModel):
+loyalty.py: class LoyaltyOfferCreate(BaseModel):
+loyalty.py: class LoyaltyOfferUpdate(BaseModel):
+loyalty_model.py: class LoyaltyProgram(SQLModel, table=True):
+loyalty_model.py: class LoyaltyOffer(SQLModel, table=True):
+loyalty_model.py: class GuestLoyalty(SQLModel, table=True):
+payment.py: class PaymentBase(SQLModel):
+payments.py: class RefundRequest(BaseModel):
+promo.py: class PromoCode(SQLModel, table=True):
+promo.py: class PromoCodeCreate(SQLModel):
+promos.py: class ValidatePromoRequest(BaseModel):
+rates_model.py: class RatePlanBase(SQLModel):
+rates_model.py: class RoomRate(SQLModel, table=True):
+rates_model.py: class RoomRateCreate(SQLModel):
+rates_model.py: class RoomRateRead(SQLModel):
+competitor.py: class CompetitorBase(SQLModel):
+competitor.py: class CompetitorRate(SQLModel, table=True):
+competitor.py: class CompetitorCreate(SQLModel):
+pricing.py: class PricingRuleCreate(BaseModel):
+pricing.py: class PricingRuleUpdate(BaseModel):
+pricing_model.py: class PricingRule(SQLModel, table=True):
+recovery.py: class RecoverySettings(BaseModel):
+amenity.py: class RoomAmenityLink(SQLModel, table=True):
+amenity.py: class Amenity(SQLModel, table=True):
+amenity.py: class AmenityCreate(BaseModel):
+amenity.py: class AmenityRead(BaseModel):
+room.py: class RoomPhoto(SQLModel):
+room.py: class Amenity(SQLModel):
+room.py: class RoomTypeBase(SQLModel):
+room.py: class RoomTypeUpdate(SQLModel):
+room.py: class RoomBlockBase(SQLModel):
+chain.py: class Chain(SQLModel, table=True):
+dashboard.py: class ChainWidgetSettingsUpdate(BaseModel):
+dashboard.py: class ChainPromoCreate(BaseModel):
+dashboard.py: class ChainLoyaltyUpdate(BaseModel):
+dashboard.py: class ChainUpsellBroadcastCreate(BaseModel):
+users.py: class SuperAdminUserCreate(BaseModel):
+users.py: class RoleUpdate(BaseModel):
+hotels.py: class ProvisionHotelRequest(BaseModel):
+platform_model.py: class HotelierApiKey(SQLModel, table=True):
+platform_model.py: class CustomDomain(SQLModel, table=True):
+platform_model.py: class EmailTemplate(SQLModel, table=True):
+platform_model.py: class SuperAdminRole(SQLModel, table=True):
+subscription.py: class Subscription(SQLModel, table=True):
+admin.py: class SubscriptionCreate(BaseModel):
+admin.py: class HotelAdminUpdate(BaseModel):
+audit.py: class AuditLog(SQLModel, table=True):
+audit.py: class SystemBroadcast(SQLModel, table=True):

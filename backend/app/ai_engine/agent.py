@@ -339,7 +339,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         Useful for "Who owes money?" or "Payment follow-up".
         """
         from app.ai_engine.tools.finance import logic_get_pending_payments
-        pending = await logic_get_pending_payments(session, user.id)
+        pending = await logic_get_pending_payments(session, user.hotel_id)
 
         if not pending:
             return "Great news! No pending payments. All confirmed bookings are fully paid."
@@ -369,7 +369,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
             except ValueError:
                 return "Invalid date format. Please use YYYY-MM-DD."
 
-        rev = await logic_get_daily_revenue(session, user.id, target_date)
+        rev = await logic_get_daily_revenue(session, user.hotel_id, target_date)
         return f"📅 Revenue for **{target_date.isoformat()}**: **₹{rev}**"
 
     async def get_todays_arrivals() -> str:
@@ -378,7 +378,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         Useful for reception: "Who is checking in?"
         """
         from app.ai_engine.tools.operations import logic_get_todays_arrivals
-        arrivals = await logic_get_todays_arrivals(session, user.id)
+        arrivals = await logic_get_todays_arrivals(session, user.hotel_id)
 
         if not arrivals:
             return "No arrivals scheduled for today."
@@ -394,7 +394,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         Useful for billing: "Who is leaving?"
         """
         from app.ai_engine.tools.operations import logic_get_todays_departures
-        departures = await logic_get_todays_departures(session, user.id)
+        departures = await logic_get_todays_departures(session, user.hotel_id)
 
         if not departures:
             return "No departures scheduled for today."
@@ -411,7 +411,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         Returns their VIP status, total spend, and visit history.
         """
         from app.ai_engine.tools.guest_inventory import logic_find_guest
-        guests = await logic_find_guest(session, user.id, query_str)
+        guests = await logic_find_guest(session, user.hotel_id, query_str)
 
         if not guests:
             return "No guest found matching that query."
@@ -443,7 +443,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         except ValueError:
              return "Invalid date format. Use YYYY-MM-DD."
 
-        return await logic_block_room(session, user.id, room_type_name, s_date, e_date, reason)
+        return await logic_block_room(session, user.hotel_id, room_type_name, s_date, e_date, reason)
 
 
     async def get_pending_approvals() -> str:
@@ -453,7 +453,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         awaiting the hotelier's decision. Only act if the hotelier explicitly asks.
         """
         from app.ai_engine.tools.operations import logic_get_pending_bookings
-        pending = await logic_get_pending_bookings(session, user.id)
+        pending = await logic_get_pending_bookings(session, user.hotel_id)
 
         if not pending:
             return "No bookings are waiting for confirmation."

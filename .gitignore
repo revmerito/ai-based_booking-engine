@@ -50,3 +50,4 @@ decodo-api-docs/
 
 # Machine-local graphify interpreter path (not portable across environments)
 graphify-out/.graphify_python
+.playwright-mcp/

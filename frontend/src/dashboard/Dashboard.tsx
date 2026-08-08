@@ -105,7 +105,7 @@ export function DashboardPage() {
         <Card className="shadow-none border-border">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
             <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Arrivals</CardTitle>
-            <CalendarCheck className="h-4 w-4 text-blue-600" />
+            <CalendarCheck className="h-4 w-4 text-primary" />
           </CardHeader>
           <CardContent>
             {isStatsLoading ? (
@@ -170,23 +170,23 @@ export function DashboardPage() {
         </Card>
 
         {/* Revenue */}
-        <Card className="shadow-none border-border bg-blue-50/30">
+        <Card className="shadow-none border-border bg-primary/5">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-semibold text-blue-700 uppercase tracking-wider">Revenue</CardTitle>
-            <CreditCard className="h-4 w-4 text-blue-600" />
+            <CardTitle className="text-xs font-semibold text-primary uppercase tracking-wider">Revenue</CardTitle>
+            <CreditCard className="h-4 w-4 text-primary" />
           </CardHeader>
           <CardContent>
             {isStatsLoading ? (
-              <div className="h-9 w-24 bg-blue-100 animate-pulse rounded" />
+              <div className="h-9 w-24 bg-primary/20 animate-pulse rounded" />
             ) : (
-              <div className="text-3xl font-bold text-blue-700">
+              <div className="text-3xl font-bold text-primary">
                 <AnimatedCounter
                   value={stats?.today_revenue || 0}
                   formatter={(val) => `₹${val.toLocaleString('en-IN')}`}
                 />
               </div>
             )}
-            <div className="flex items-center text-xs mt-1 text-blue-600/70">
+            <div className="flex items-center text-xs mt-1 text-primary/70">
               <span>Today's total earnings</span>
             </div>
           </CardContent>
@@ -236,7 +236,7 @@ export function DashboardPage() {
                         <Badge variant="outline" className={cn(
                           "text-[10px] uppercase px-2 py-0 h-5",
                           booking.status === 'confirmed' ? 'text-green-600 bg-green-50 border-green-100' :
-                          booking.status === 'checked_in' ? 'text-blue-600 bg-blue-50 border-blue-100' :
+                          booking.status === 'checked_in' ? 'text-primary bg-primary/10 border-primary/20' :
                           booking.status === 'cancelled' ? 'text-red-600 bg-red-50 border-red-100' :
                           booking.status === 'cancel_requested' ? 'text-orange-600 bg-orange-50 border-orange-100' :
                           booking.status === 'checked_out' ? 'text-gray-600 bg-gray-50 border-gray-100' :
@@ -260,7 +260,7 @@ export function DashboardPage() {
         <div className="space-y-6">
 
           {/* Action Required */}
-          <Card className="shadow-none border-border border-l-4 border-l-blue-600">
+          <Card className="shadow-none border-border border-l-4 border-l-primary">
             <CardHeader className="pb-2">
               <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Action Needed</CardTitle>
             </CardHeader>
@@ -269,10 +269,10 @@ export function DashboardPage() {
                 <div className="text-3xl font-bold text-foreground">
                   <AnimatedCounter value={stats?.pending_bookings || 0} />
                 </div>
-                <Badge className="bg-blue-600">Pending</Badge>
+                <Badge className="bg-primary text-primary-foreground hover:bg-primary/90">Pending</Badge>
               </div>
               <p className="text-xs text-muted-foreground mb-4">Confirm bookings to secure your revenue.</p>
-              <Button className="w-full bg-blue-600 hover:bg-blue-700 h-9 text-xs font-bold" asChild>
+              <Button className="w-full bg-primary hover:bg-primary/90 h-9 text-xs font-bold" asChild>
                 <Link to="/bookings?status=pending">Review All</Link>
               </Button>
             </CardContent>

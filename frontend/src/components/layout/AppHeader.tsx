@@ -230,7 +230,7 @@ export function AppHeader() {
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" className="h-10 pl-1 pr-2 gap-2 rounded-lg hover:bg-muted/30 border border-transparent transition-all">
               <Avatar className="h-8 w-8 rounded-lg shadow-sm">
-                <AvatarFallback className="bg-blue-600 text-white text-[10px] font-bold uppercase">
+                <AvatarFallback className="bg-primary text-primary-foreground text-[10px] font-bold uppercase">
                   {userInitials}
                 </AvatarFallback>
               </Avatar>
