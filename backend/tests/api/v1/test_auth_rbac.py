@@ -226,3 +226,36 @@ class TestDeactivatedEntities:
             assert r.status_code in (401, 403)
         finally:
             app.dependency_overrides.pop(get_current_user, None)
+
+
+# ─── Superadmin router base safety net ────────────────────────────────────────
+
+class TestSuperadminRouterBaseDependency:
+    """
+    Regression guard for the router-level defense-in-depth added in
+    app/superadmin/__init__.py: every route under /superadmin/* must require at
+    least SUPER_ADMIN role, even one that forgets its own require_permission()
+    dependency. Previously each route opted into protection individually — a
+    route added without an explicit dependency was reachable by any
+    authenticated user, not just admins.
+    """
+
+    def test_superadmin_router_has_base_super_admin_dependency(self):
+        from app.superadmin import router as superadmin_router
+        from app.superadmin.hotels.hotels import get_super_admin
+
+        dependants = [d.dependency for d in superadmin_router.dependencies]
+        assert get_super_admin in dependants, (
+            "superadmin.router must declare get_super_admin as a router-level "
+            "dependency so every included route is protected by default"
+        )
+
+    async def test_owner_role_cannot_reach_superadmin_routes(self, auth_client: AsyncClient):
+        """A regular hotelier (OWNER) must never reach any /superadmin/* route,
+        even ones this test doesn't know the exact permission requirement for."""
+        r = await auth_client.get("/api/v1/superadmin/hotels")
+        assert r.status_code == 403
+
+    async def test_unauthenticated_cannot_reach_superadmin_routes(self, client: AsyncClient):
+        r = await client.get("/api/v1/superadmin/hotels")
+        assert r.status_code == 401

@@ -1,6 +1,6 @@
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
-from .hotels.hotels import router as hotels_router
+from .hotels.hotels import router as hotels_router, get_super_admin
 from .dashboard.users import router as users_router
 
 # Keep cross-used MODELS imported at startup so create_all builds their tables
@@ -20,6 +20,17 @@ from .chains.chain import Chain  # noqa: F401 — hotel & user chain association
 # kept (subscriptions.subscription.Subscription, chains.chain.Chain,
 # platform.platform_model TAB_PERMISSIONS/SuperAdminRole, platform.sessions token
 # helpers) — only their admin routers/pages are gone.
-router = APIRouter(prefix="/superadmin", tags=["Super Admin"])
+#   Base safety net (2026-08-03): every route under /superadmin/* now requires
+#   at minimum SUPER_ADMIN role, enforced here at the router level — not just
+#   per-route via require_permission(). A route added later without its own
+#   explicit permission dependency previously fell open to any authenticated
+#   user; now the worst case is "any super admin", never "any logged-in user".
+#   Fine-grained require_permission() checks on individual routes are unchanged
+#   and still layer on top of this for specific actions.
+router = APIRouter(
+    prefix="/superadmin",
+    tags=["Super Admin"],
+    dependencies=[Depends(get_super_admin)],
+)
 router.include_router(hotels_router)
 router.include_router(users_router)
