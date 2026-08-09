@@ -109,6 +109,24 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
         }
     });
 
+    // Verify a saved AI key actually works, without leaving the console.
+    const [aiTestResult, setAiTestResult] = useState<{ status: string; message: string } | null>(null);
+    const testAiMutation = useMutation({
+        mutationFn: () => apiClient.post<{ status: string; message: string }>(
+            `/superadmin/hotels/${hotel.id}/test-ai`, {}
+        ),
+        onSuccess: (res) => {
+            setAiTestResult(res);
+            if (res.status === 'success') toast.success('AI connection OK');
+            else toast.error(res.message);
+        },
+        onError: (err: any) => {
+            const message = err?.message || 'AI test failed';
+            setAiTestResult({ status: 'error', message });
+            toast.error(message);
+        },
+    });
+
     const handleSaveIntegrations = () => {
         // Secret keys are never sent back to the client (redacted server-side), so
         // a blank field ALWAYS means "keep what's stored" — there is no "clear"
@@ -734,6 +752,36 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                         onChange={(e) => setAiMaxTokens(e.target.value)}
                                         className="h-10 rounded-xl"
                                     />
+                                </div>
+
+                                {/* Save first, then verify — the test runs against the STORED
+                                    config, not whatever is currently typed in these fields. */}
+                                <div className="pt-2 border-t border-border space-y-2">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        onClick={() => testAiMutation.mutate()}
+                                        disabled={testAiMutation.isPending || !hotel.ai_api_key_set}
+                                        className="w-full h-10 rounded-xl font-bold gap-2"
+                                    >
+                                        <BrainCircuit className="w-4 h-4" />
+                                        {testAiMutation.isPending ? 'Testing…' : 'Test AI Connection'}
+                                    </Button>
+                                    {!hotel.ai_api_key_set && (
+                                        <p className="text-[10px] text-muted-foreground">
+                                            Save an AI API key first, then test it.
+                                        </p>
+                                    )}
+                                    {aiTestResult && (
+                                        <p className={cn(
+                                            'text-[11px] font-semibold rounded-lg px-3 py-2 border',
+                                            aiTestResult.status === 'success'
+                                                ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+                                                : 'bg-red-50 text-red-700 border-red-200'
+                                        )}>
+                                            {aiTestResult.message}
+                                        </p>
+                                    )}
                                 </div>
                             </div>
                         </div>

@@ -3,7 +3,7 @@ import {
   ChevronLeft, ChevronRight, Edit2, Lock,
   BedDouble, BarChart3, RefreshCw, Sliders,
   CheckCircle2, AlertTriangle, Sparkles,
-  CalendarDays
+  CalendarDays, Copy
 } from 'lucide-react';
 import { useState, useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
@@ -31,6 +31,7 @@ import { cn } from '@/core/lib/utils';
 import { BulkUpdateDialog } from '@/rooms/components/availability/BulkUpdateDialog';
 import { ManageOccupancyDialog } from '@/rooms/components/availability/ManageOccupancyDialog';
 import { WeekendUpdateDialog } from '@/rooms/components/availability/WeekendUpdateDialog';
+import { CopyCalendarDialog } from '@/rooms/components/availability/CopyCalendarDialog';
 
 
 interface AvailabilityDay {
@@ -65,6 +66,7 @@ export function AvailabilityPage() {
   const [selectedRoomType, setSelectedRoomType] = useState('all');
   const [isBulkDialogOpen, setIsBulkDialogOpen] = useState(false);
   const [isWeekendDialogOpen, setIsWeekendDialogOpen] = useState(false);
+  const [isCopyDialogOpen, setIsCopyDialogOpen] = useState(false);
   const [selectedCell, setSelectedCell] = useState<{ room: { id: string; name: string }; date: Date; price?: number } | null>(null);
   const [isManageDialogOpen, setIsManageDialogOpen] = useState(false);
   const [hoveredCell, setHoveredCell] = useState<string | null>(null);
@@ -167,6 +169,15 @@ export function AvailabilityPage() {
             >
               <CalendarDays className="h-3.5 w-3.5" />
               Update Weekends
+            </Button>
+            <Button
+              variant="outline"
+              size="sm"
+              className="gap-2 h-9 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50/50"
+              onClick={() => setIsCopyDialogOpen(true)}
+            >
+              <Copy className="h-3.5 w-3.5" />
+              Copy Dates
             </Button>
             <Button
               size="sm"
@@ -459,6 +470,13 @@ export function AvailabilityPage() {
       <WeekendUpdateDialog
         open={isWeekendDialogOpen}
         onOpenChange={setIsWeekendDialogOpen}
+        roomTypes={availabilityData.map(r => ({ id: r.id, name: r.name, totalInventory: r.totalInventory }))}
+        onSuccess={() => fetchAvailability(true)}
+      />
+
+      <CopyCalendarDialog
+        open={isCopyDialogOpen}
+        onOpenChange={setIsCopyDialogOpen}
         roomTypes={availabilityData.map(r => ({ id: r.id, name: r.name, totalInventory: r.totalInventory }))}
         onSuccess={() => fetchAvailability(true)}
       />

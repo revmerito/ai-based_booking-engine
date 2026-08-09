@@ -23,6 +23,13 @@ from app.system.audit import AuditLog
 from app.superadmin.hotels.hotels import get_super_admin, _get_client_ip, require_permission
 
 logger = logging.getLogger(__name__)
+# NOTE: this router is intentionally NOT registered in app/superadmin/__init__.py.
+# The module is still imported for its helpers — record_session() and
+# is_token_revoked() are called on every authenticated request from
+# app/core/auth/deps.py, so this file must not be deleted. The two routes below
+# (list active sessions / force-logout a user) are dead until someone builds UI
+# for them; wire them into the superadmin router at that point rather than
+# shipping an endpoint nothing can reach.
 router = APIRouter()
 
 SESSION_TTL = 60 * 60 * 24 * 7  # 7 days

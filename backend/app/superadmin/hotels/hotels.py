@@ -444,6 +444,63 @@ async def update_hotel_status(
     return data
 
 
+@router.post("/hotels/{hotel_id}/test-ai")
+async def test_hotel_ai_connection(
+    hotel_id: str, session: DbSession,
+    super_admin: User = Depends(require_permission("superadmin.hotels.write")),
+):
+    """
+    Send a one-line prompt through a specific hotel's AI config so staff can
+    verify a key right after saving it.
+
+    The hotelier-facing /integration/test-ai only ever tests the caller's OWN
+    hotel, which is useless from the Super Admin console where staff configure
+    other hotels — hence this hotel-scoped variant.
+    """
+    from app.ai_engine.guest_agent import create_guest_agent_graph
+    from app.core.auth.vault import get_hotel_ai_key
+    from app.integration.integration import IntegrationSettings
+
+    hotel = await session.get(Hotel, hotel_id)
+    if not hotel:
+        raise HTTPException(status_code=404, detail="Hotel not found")
+
+    int_settings = (await session.execute(
+        select(IntegrationSettings).where(IntegrationSettings.hotel_id == hotel_id)
+    )).scalar_one_or_none()
+
+    # Always resolve through Vault — the plaintext column is cleared once a key
+    # is stored there, so reading it directly reports a false "missing key".
+    api_key = await get_hotel_ai_key(session, int_settings, hotel)
+    if not api_key:
+        return {"status": "error", "message": "No AI API key configured for this hotel."}
+
+    provider = getattr(int_settings, "ai_provider", None) or hotel.ai_provider
+    model = getattr(int_settings, "ai_model", None) or hotel.ai_model
+    base_url = getattr(int_settings, "ai_base_url", None) or hotel.ai_base_url
+
+    try:
+        agent = await create_guest_agent_graph(
+            session, hotel_id, provider, api_key, model, base_url, hotel.name,
+        )
+        if not agent:
+            return {"status": "error", "message": "Agent failed to initialise — check the Model ID."}
+
+        from agno.agent import Message
+        result = await agent.arun([Message(role="user", content="Respond with 'Ready' only.")])
+        return {
+            "status": "success",
+            "message": f"Connection successful. AI replied: {(result.content or '').strip()[:120]}",
+        }
+    except Exception:
+        # Never leak the key or raw provider error text to the console.
+        logger.exception("Super-admin AI connection test failed for hotel %s", hotel_id)
+        return {
+            "status": "error",
+            "message": "Connection failed. Check the provider, model ID and API key.",
+        }
+
+
 class BulkHotelAction(BaseModel):
     """Payload for POST /hotels/bulk — matches the Super Admin Properties tab."""
     hotel_ids: List[str]
