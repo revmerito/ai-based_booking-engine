@@ -190,20 +190,55 @@ async def change_password(
     session: DbSession
 ):
     """
-    Change user password.
+    Change the signed-in user's password.
+
+    Login is verified by Supabase Auth, not by our local `hashed_password`
+    column — so updating only the local hash would report success while the
+    user still had to sign in with their OLD password. Supabase is therefore
+    the source of truth here and is updated FIRST; the local hash is kept in
+    sync afterwards so the two never drift.
     """
-    # 1. Verify current password
+    import asyncio
+
+    # 1. Verify the current password against our local hash. Users are created
+    #    with the same password in both stores, so this stays a valid check and
+    #    keeps us from calling out to Supabase on a bad guess.
     if not security.verify_password(password_data.current_password, current_user.hashed_password):
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Incorrect password"
         )
-    
-    # 2. Update with new password hash
-    current_user.hashed_password = security.get_password_hash(password_data.new_password)
-    
+
+    new_password = (password_data.new_password or "").strip()
+    if len(new_password) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be at least 8 characters",
+        )
+
+    # 2. Update Supabase Auth — the credential store that actually gates login.
+    #    If this fails we must NOT touch the local hash, otherwise the two
+    #    stores diverge and the user is locked out of a working password.
+    if current_user.supabase_id:
+        try:
+            from app.core.db.supabase import get_supabase
+            supabase_client = get_supabase()
+            await asyncio.to_thread(
+                supabase_client.auth.admin.update_user_by_id,
+                current_user.supabase_id,
+                {"password": new_password},
+            )
+        except Exception as exc:
+            logger.error("Supabase password update failed for user %s: %s", current_user.id, exc)
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Could not update your password right now. Please try again.",
+            )
+
+    # 3. Mirror it locally so the current-password check keeps working.
+    current_user.hashed_password = security.get_password_hash(new_password)
     session.add(current_user)
     await session.commit()
-    
+
     return {"message": "Password updated successfully"}
 

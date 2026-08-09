@@ -124,6 +124,65 @@ class TestSaveIntegrationSettings:
         assert r.status_code == 403
 
 
+# ─── Per-hotel AI connection test ────────────────────────────────────────────
+
+class TestHotelAiConnectionTest:
+    """POST /superadmin/hotels/{id}/test-ai — lets staff verify a key they just
+    saved. The hotelier-facing /integration/test-ai only tests the caller's own
+    hotel, which is useless from the console."""
+
+    async def test_requires_auth(self, client: AsyncClient, seeded_hotel: Hotel):
+        r = await client.post(f"/api/v1/superadmin/hotels/{seeded_hotel.id}/test-ai")
+        assert r.status_code == 401
+
+    async def test_regular_owner_forbidden(self, auth_client: AsyncClient, seeded_hotel: Hotel):
+        r = await auth_client.post(f"/api/v1/superadmin/hotels/{seeded_hotel.id}/test-ai")
+        assert r.status_code == 403
+
+    async def test_unknown_hotel_returns_404(self, super_admin_client: AsyncClient):
+        r = await super_admin_client.post(f"/api/v1/superadmin/hotels/{uuid.uuid4()}/test-ai")
+        assert r.status_code == 404
+
+    async def test_hotel_without_key_reports_error_not_crash(
+        self, super_admin_client: AsyncClient, bulk_hotels: list[Hotel]
+    ):
+        """No key configured must be a clean 200 + error status, never a 500."""
+        r = await super_admin_client.post(
+            f"/api/v1/superadmin/hotels/{bulk_hotels[0].id}/test-ai"
+        )
+        assert r.status_code == 200
+        body = r.json()
+        assert body["status"] == "error"
+        assert "no ai api key" in body["message"].lower()
+
+    async def test_resolves_key_through_vault_not_raw_column(
+        self, super_admin_client: AsyncClient, bulk_hotels: list[Hotel], monkeypatch
+    ):
+        """Regression: reading hotel.ai_api_key directly reported a false
+        'missing key' for every hotel whose secret had moved into Vault."""
+        hotel_id = bulk_hotels[1].id
+        called = {}
+
+        async def fake_get_hotel_ai_key(session, int_settings, hotel):
+            called["hit"] = True
+            return "gsk_vaultresolvedkey"
+
+        async def fake_create_agent(*args, **kwargs):
+            return None  # stop before any real network call
+
+        monkeypatch.setattr("app.core.auth.vault.get_hotel_ai_key", fake_get_hotel_ai_key)
+        monkeypatch.setattr(
+            "app.ai_engine.guest_agent.create_guest_agent_graph", fake_create_agent
+        )
+
+        r = await super_admin_client.post(f"/api/v1/superadmin/hotels/{hotel_id}/test-ai")
+        assert r.status_code == 200
+        assert called.get("hit") is True, "must resolve the key via Vault helper"
+        # agent returned None → reported as an init error, not "key missing"
+        assert r.json()["status"] == "error"
+        assert "no ai api key" not in r.json()["message"].lower()
+
+
 # ─── Bulk hotel actions ──────────────────────────────────────────────────────
 
 class TestBulkHotelAction:

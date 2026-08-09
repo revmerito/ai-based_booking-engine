@@ -4,7 +4,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { Alert, AlertDescription } from '@/components/ui/alert';
-import { Plus, Trash2, Copy, Key, Loader2 } from 'lucide-react';
+import { Plus, Trash2, Copy, Key, Loader2, Power, PowerOff } from 'lucide-react';
 import { useState } from 'react';
 
 interface ApiKey {
@@ -24,10 +24,11 @@ interface ApiKeysTabProps {
     apiKeys: ApiKey[];
     onCreateKey: (name: string) => Promise<CreatedKey | void>;
     onDeleteKey: (id: string) => Promise<void>;
+    onToggleKey: (id: string) => Promise<void>;
     copyToClipboard: (text: string) => void;
 }
 
-export const ApiKeysTab = ({ apiKeys, onCreateKey, onDeleteKey, copyToClipboard }: ApiKeysTabProps) => {
+export const ApiKeysTab = ({ apiKeys, onCreateKey, onDeleteKey, onToggleKey, copyToClipboard }: ApiKeysTabProps) => {
     const [showNewKeyDialog, setShowNewKeyDialog] = useState(false);
     const [newKeyName, setNewKeyName] = useState('');
     const [createdKey, setCreatedKey] = useState<CreatedKey | null>(null);
@@ -139,13 +140,27 @@ export const ApiKeysTab = ({ apiKeys, onCreateKey, onDeleteKey, copyToClipboard 
                                         Used: {key.request_count} times
                                     </p>
                                 </div>
-                                <Button
-                                    variant="ghost"
-                                    size="sm"
-                                    onClick={() => onDeleteKey(key.id)}
-                                >
-                                    <Trash2 className="w-4 h-4 text-destructive" />
-                                </Button>
+                                <div className="flex items-center gap-1">
+                                    {/* Disable is the reversible alternative to deleting a key —
+                                        revoke access now, re-enable later without re-issuing it. */}
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => onToggleKey(key.id)}
+                                        title={key.is_active ? 'Disable this key' : 'Enable this key'}
+                                    >
+                                        {key.is_active
+                                            ? <PowerOff className="w-4 h-4 text-amber-600" />
+                                            : <Power className="w-4 h-4 text-emerald-600" />}
+                                    </Button>
+                                    <Button
+                                        variant="ghost"
+                                        size="sm"
+                                        onClick={() => onDeleteKey(key.id)}
+                                    >
+                                        <Trash2 className="w-4 h-4 text-destructive" />
+                                    </Button>
+                                </div>
                             </div>
                         ))
                     )}
