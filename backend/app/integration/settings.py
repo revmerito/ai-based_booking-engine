@@ -16,6 +16,7 @@ from app.core.cache.cache import invalidate_cache
 from app.core.utils.config import get_settings
 from app.core.cache.redis_client import redis_client
 from app.brand_console.hotel import Hotel
+from app.core.utils.http import HTTP_TIMEOUT
 from app.integration.integration import (
     APIKey, APIKeyCreate, APIKeyRead, APIKeyWithSecret,
     IntegrationSettings, IntegrationSettingsRead, IntegrationSettingsUpdate,
@@ -326,7 +327,7 @@ async def test_whatsapp_connection(current_user: CurrentUser, session: DbSession
         return {"status": "error", "message": "WhatsApp API Key or Phone ID is missing. Please save settings first."}
 
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
             resp = await client.get(
                 f"https://graph.facebook.com/v21.0/{wa_phone_id}",
                 headers={"Authorization": f"Bearer {wa_token}"},

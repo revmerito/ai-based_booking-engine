@@ -6,6 +6,7 @@ import httpx
 import json
 from supabase import create_client, Client
 from app.core.utils.config import get_settings
+from app.core.utils.http import HTTP_TIMEOUT
 
 logger = logging.getLogger(__name__)
 settings = get_settings()
@@ -19,7 +20,7 @@ async def get_jwks():
         return _jwks_cache
 
     jwks_url = f"{settings.SUPABASE_URL}/auth/v1/.well-known/jwks.json"
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         resp = await client.get(jwks_url)
         _jwks_cache = resp.json()
     return _jwks_cache

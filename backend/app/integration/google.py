@@ -31,6 +31,7 @@ router = APIRouter()
 import hmac
 import hashlib
 import time
+from app.core.utils.http import HTTP_TIMEOUT
 
 _STATE_TTL_SECONDS = 600  # 10 minutes to complete the consent flow
 
@@ -65,7 +66,7 @@ async def _refresh_google_token(settings: IntegrationSettings) -> str | None:
     if not settings.google_business_refresh_token:
         return None
     config = get_settings()
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         resp = await client.post("https://oauth2.googleapis.com/token", data={
             "client_id": config.GOOGLE_CLIENT_ID,
             "client_secret": config.GOOGLE_CLIENT_SECRET,
@@ -112,7 +113,7 @@ async def google_oauth_callback(code: str, state: str, session: DbSession):
     else:
         frontend_redirect = "https://app.staybooker.ai/reviews"
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         try:
             response = await client.post("https://oauth2.googleapis.com/token", data={
                 "client_id": config.GOOGLE_CLIENT_ID,
@@ -157,7 +158,7 @@ async def google_connection_status(current_user: CurrentUser, session: DbSession
 
     email = None
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
             resp = await client.get(
                 "https://www.googleapis.com/oauth2/v2/userinfo",
                 headers={"Authorization": f"Bearer {settings.google_business_access_token}"},
@@ -221,7 +222,7 @@ async def get_google_locations(current_user: CurrentUser, session: DbSession):
     headers = {"Authorization": f"Bearer {settings.google_business_access_token}"}
     all_locations = []
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         # Fetch all accounts
         accounts_resp = await client.get(
             "https://mybusinessaccountmanagement.googleapis.com/v1/accounts",
@@ -336,7 +337,7 @@ async def get_google_reviews(request: Request, current_user: CurrentUser, sessio
 
     headers = {"Authorization": f"Bearer {access_token}"}
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         # Check if token is valid, if not refresh
         reviews_resp = await client.get(
             f"https://mybusiness.googleapis.com/v4/accounts/{account_id}/locations/{location_id}/reviews",
@@ -423,7 +424,7 @@ Reply:"""
 
         config = get_settings()
         if config.GROQ_API_KEY:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
                 resp = await client.post(
                     "https://api.groq.com/openai/v1/chat/completions",
                     headers={"Authorization": f"Bearer {config.GROQ_API_KEY}", "Content-Type": "application/json"},
@@ -470,7 +471,7 @@ async def post_google_review_reply(
     }
     reply_url = f"https://mybusiness.googleapis.com/v4/accounts/{account_id}/locations/{location_id}/reviews/{review_id}/reply"
 
-    async with httpx.AsyncClient() as client:
+    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
         resp = await client.put(reply_url, headers=headers, json={"comment": reply_text})
         if resp.status_code == 401:
             new_token = await _refresh_google_token(settings)

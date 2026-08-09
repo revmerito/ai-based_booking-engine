@@ -99,20 +99,40 @@ async def check_subscription_expiry() -> dict:
             )
         )).scalars().all()
 
+        # Batch the hotel + owner lookups. This used to run two queries per
+        # expiring subscription (N+1); with a few hundred hotels renewing in the
+        # same week that is hundreds of round-trips on a scheduled job that
+        # holds a pooled connection the whole time.
+        hotel_ids = [s.hotel_id for s in expiring]
+        hotels_by_id = {}
+        owners_by_hotel = {}
+        if hotel_ids:
+            hotels_by_id = {
+                h.id: h for h in (await session.execute(
+                    select(Hotel).where(Hotel.id.in_(hotel_ids))
+                )).scalars().all()
+            }
+            for u in (await session.execute(
+                select(User).where(User.hotel_id.in_(hotel_ids), User.role == UserRole.OWNER)
+            )).scalars().all():
+                # A hotel can have more than one OWNER; keep the first, matching
+                # the previous scalar_one_or_none()-style single-recipient behaviour.
+                owners_by_hotel.setdefault(u.hotel_id, u)
+
+        # Resolve the email service once rather than per subscription.
+        from app.services.email_service import get_email_service
+        email_service = await get_email_service()
+
         for sub in expiring:
             try:
-                hotel = await session.get(Hotel, sub.hotel_id)
+                hotel = hotels_by_id.get(sub.hotel_id)
                 if not hotel:
                     continue
-                owner = (await session.execute(
-                    select(User).where(User.hotel_id == sub.hotel_id, User.role == UserRole.OWNER)
-                )).scalar_one_or_none()
+                owner = owners_by_hotel.get(sub.hotel_id)
                 if not owner:
                     continue
 
                 days_left = (sub.end_date - now).days
-                from app.services.email_service import get_email_service
-                email_service = await get_email_service()
                 await email_service.send_email(
                     to_email=owner.email,
                     to_name=owner.name,
