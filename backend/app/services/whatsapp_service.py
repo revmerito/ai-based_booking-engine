@@ -3,6 +3,7 @@ from typing import Optional
 import httpx
 
 from app.core.utils.config import get_settings
+from app.core.utils.http import HTTP_TIMEOUT
 
 logger = logging.getLogger(__name__)
 
@@ -46,7 +47,7 @@ class WhatsAppService:
         }
 
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
                 response = await client.post(url, headers=headers, json=payload, timeout=10.0)
                 if response.status_code in (200, 201):
                     logger.info("Successfully sent WhatsApp message to %s", clean_phone)
@@ -95,7 +96,7 @@ class WhatsAppService:
         }
 
         try:
-            async with httpx.AsyncClient() as client:
+            async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
                 response = await client.post(url, headers=headers, json=payload, timeout=10.0)
                 if response.status_code in (200, 201):
                     logger.info("Successfully sent WhatsApp template %s to %s", template_name, clean_phone)

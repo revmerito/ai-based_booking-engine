@@ -1,5 +1,6 @@
 import httpx
 import logging
+from app.core.utils.http import HTTP_TIMEOUT
 
 logger = logging.getLogger(__name__)
 
@@ -11,7 +12,7 @@ async def sync_to_google_sheet(webhook_url: str, data: dict):
         return
     
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
             response = await client.post(webhook_url, json=data, timeout=10.0)
             if response.status_code >= 400:
                 logger.error(f"Failed to sync to Google Sheet: {response.text}")

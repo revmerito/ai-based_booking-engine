@@ -2,7 +2,7 @@
 Payments Router
 """
 from typing import List, Optional
-from fastapi import Depends, APIRouter, HTTPException, status, Request
+from fastapi import Depends, APIRouter, HTTPException, status, Request, Query
 from sqlmodel import select
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel
@@ -19,11 +19,28 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/payments", tags=["Payments"])
 
 @router.get("", response_model=List[PaymentRead])
-async def get_payments(current_user: CurrentUser, session: DbSession):
-    """Get all payments for the hotel"""
+async def get_payments(
+    current_user: CurrentUser,
+    session: DbSession,
+    limit: int = Query(200, ge=1, le=500),
+    offset: int = Query(0, ge=0),
+):
+    """
+    Payments for the hotel, newest first.
+
+    Bounded: this used to select every payment row the hotel had ever taken,
+    so the query and the JSON response both grew without limit as a property
+    aged. Existing callers that pass nothing keep working — they just get the
+    most recent page instead of the entire table.
+    """
     # Optimised query - prefetch booking and guest in a single roundtrip to resolve N+1 issue
-    query = select(Payment).where(Payment.hotel_id == current_user.hotel_id).options(
-        selectinload(Payment.booking).selectinload(Booking.guest)
+    query = (
+        select(Payment)
+        .where(Payment.hotel_id == current_user.hotel_id)
+        .options(selectinload(Payment.booking).selectinload(Booking.guest))
+        .order_by(Payment.created_at.desc())
+        .limit(limit)
+        .offset(offset)
     )
     result = await session.execute(query)
     payments = result.scalars().all()
