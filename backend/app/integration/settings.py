@@ -16,6 +16,7 @@ from app.core.cache.cache import invalidate_cache
 from app.core.utils.config import get_settings
 from app.core.cache.redis_client import redis_client
 from app.brand_console.hotel import Hotel
+from app.core.utils.http import HTTP_TIMEOUT
 from app.integration.integration import (
     APIKey, APIKeyCreate, APIKeyRead, APIKeyWithSecret,
     IntegrationSettings, IntegrationSettingsRead, IntegrationSettingsUpdate,
@@ -269,6 +270,7 @@ Place this just before the closing </body> tag.
 async def test_ai_connection(current_user: CurrentUser, session: DbSession):
     """Test AI credentials by sending a simple prompt."""
     from app.ai_engine.guest_agent import create_guest_agent_graph
+    from app.core.auth.vault import get_hotel_ai_key
 
     query = select(IntegrationSettings).where(IntegrationSettings.hotel_id == current_user.hotel_id)
     res = await session.execute(query)
@@ -277,7 +279,11 @@ async def test_ai_connection(current_user: CurrentUser, session: DbSession):
     hotel = await session.get(Hotel, current_user.hotel_id)
 
     effective_provider = (getattr(settings, "ai_provider", None) or getattr(hotel, "ai_provider", None))
-    effective_api_key = (getattr(settings, "ai_api_key", None) or getattr(hotel, "ai_api_key", None))
+    # Resolve through Vault, not the raw column. Once a key is stored in Vault the
+    # plaintext column is cleared, so reading it directly reported "API Key is
+    # missing" for every hotel whose key had been migrated — even though the agent
+    # itself resolves the key correctly via this same helper.
+    effective_api_key = await get_hotel_ai_key(session, settings, hotel)
     effective_model = (getattr(settings, "ai_model", None) or getattr(hotel, "ai_model", None))
     effective_base_url = (getattr(settings, "ai_base_url", None) or getattr(hotel, "ai_base_url", None))
 
@@ -321,7 +327,7 @@ async def test_whatsapp_connection(current_user: CurrentUser, session: DbSession
         return {"status": "error", "message": "WhatsApp API Key or Phone ID is missing. Please save settings first."}
 
     try:
-        async with httpx.AsyncClient() as client:
+        async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
             resp = await client.get(
                 f"https://graph.facebook.com/v21.0/{wa_phone_id}",
                 headers={"Authorization": f"Bearer {wa_token}"},

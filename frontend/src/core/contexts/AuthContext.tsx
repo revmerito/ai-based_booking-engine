@@ -107,15 +107,15 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
               }
             }
             console.warn('Backend unreachable on init, using Supabase session fallback:', err);
-            // Set minimal user from session — don't sign out
-            const admin_emails = ["tech.revmerito@gmail.com", "techrevmerito@gmail.com"];
-            const userEmail = session.user.email?.toLowerCase() || '';
-            const fallbackRole = admin_emails.includes(userEmail) ? 'SUPER_ADMIN' : 'OWNER';
+            // Minimal user from session — don't sign out. Role stays at the
+            // lowest tier: it belongs to the backend (users table), never to a
+            // hardcoded email list in shipped frontend code. See the matching
+            // note in signIn below.
             setUser({
               id: session.user.id,
               email: session.user.email || '',
               name: session.user.user_metadata?.name || session.user.email?.split('@')[0] || 'User',
-              role: fallbackRole as any,
+              role: 'STAFF' as any,
               hotel_id: '',
               created_at: session.user.created_at,
               updated_at: session.user.updated_at || session.user.created_at,
@@ -202,16 +202,19 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         setUser(currentUser);
       } catch (backendErr) {
         console.warn('Backend user fetch failed, using Supabase session data:', backendErr);
-        // Set minimal user from Supabase session so app can proceed
-        const admin_emails = ["tech.revmerito@gmail.com", "techrevmerito@gmail.com"];
-        const userEmail = data.user.email?.toLowerCase() || '';
-        const fallbackRole = admin_emails.includes(userEmail) ? 'SUPER_ADMIN' : 'OWNER';
-
+        // Minimal user from the Supabase session so the app can still render a
+        // signed-in shell. Role is deliberately the LOWEST tier: it is decided
+        // by the backend from the users table, never guessed here. This used to
+        // hand out SUPER_ADMIN based on a hardcoded email list — which shipped
+        // the founder's address in the public JS bundle and showed the whole
+        // admin console to anyone matching it whenever the API was down. The
+        // API enforces the real role regardless, so guessing high only ever
+        // produced a UI full of controls that 403 on click.
         setUser({
           id: data.user.id,
           email: data.user.email || '',
           name: data.user.user_metadata?.name || data.user.email?.split('@')[0] || 'User',
-          role: fallbackRole as any,
+          role: 'STAFF' as any,
           hotel_id: '',
           created_at: data.user.created_at,
           updated_at: data.user.updated_at || data.user.created_at,

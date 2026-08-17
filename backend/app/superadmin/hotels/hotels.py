@@ -447,6 +447,142 @@ async def update_hotel_status(
     return data
 
 
+@router.post("/hotels/{hotel_id}/test-ai")
+async def test_hotel_ai_connection(
+    hotel_id: str, session: DbSession,
+    super_admin: User = Depends(require_permission("superadmin.hotels.write")),
+):
+    """
+    Send a one-line prompt through a specific hotel's AI config so staff can
+    verify a key right after saving it.
+
+    The hotelier-facing /integration/test-ai only ever tests the caller's OWN
+    hotel, which is useless from the Super Admin console where staff configure
+    other hotels — hence this hotel-scoped variant.
+    """
+    from app.ai_engine.guest_agent import create_guest_agent_graph
+    from app.core.auth.vault import get_hotel_ai_key
+    from app.integration.integration import IntegrationSettings
+
+    hotel = await session.get(Hotel, hotel_id)
+    if not hotel:
+        raise HTTPException(status_code=404, detail="Hotel not found")
+
+    int_settings = (await session.execute(
+        select(IntegrationSettings).where(IntegrationSettings.hotel_id == hotel_id)
+    )).scalar_one_or_none()
+
+    # Always resolve through Vault — the plaintext column is cleared once a key
+    # is stored there, so reading it directly reports a false "missing key".
+    api_key = await get_hotel_ai_key(session, int_settings, hotel)
+    if not api_key:
+        return {"status": "error", "message": "No AI API key configured for this hotel."}
+
+    provider = getattr(int_settings, "ai_provider", None) or hotel.ai_provider
+    model = getattr(int_settings, "ai_model", None) or hotel.ai_model
+    base_url = getattr(int_settings, "ai_base_url", None) or hotel.ai_base_url
+
+    try:
+        agent = await create_guest_agent_graph(
+            session, hotel_id, provider, api_key, model, base_url, hotel.name,
+        )
+        if not agent:
+            return {"status": "error", "message": "Agent failed to initialise — check the Model ID."}
+
+        from agno.agent import Message
+        result = await agent.arun([Message(role="user", content="Respond with 'Ready' only.")])
+        return {
+            "status": "success",
+            "message": f"Connection successful. AI replied: {(result.content or '').strip()[:120]}",
+        }
+    except Exception:
+        # Never leak the key or raw provider error text to the console.
+        logger.exception("Super-admin AI connection test failed for hotel %s", hotel_id)
+        return {
+            "status": "error",
+            "message": "Connection failed. Check the provider, model ID and API key.",
+        }
+
+
+class BulkHotelAction(BaseModel):
+    """Payload for POST /hotels/bulk — matches the Super Admin Properties tab."""
+    hotel_ids: List[str]
+    action: str
+
+
+# Bounded so one request can never fan out into an unbounded write storm.
+_BULK_MAX_HOTELS = 100
+_BULK_ACTIONS = {"enable", "disable", "pause", "unpause"}
+
+
+@router.post("/hotels/bulk")
+async def bulk_hotel_action(
+    payload: BulkHotelAction, request: Request, session: DbSession,
+    super_admin: User = Depends(require_permission("superadmin.hotels.write")),
+):
+    """
+    Apply an activate/deactivate/pause/unpause action to several hotels at once.
+
+    The Super Admin Properties tab has always offered this, but the route was
+    dropped in the 2026-06-20 console scope reduction while the UI kept calling
+    it — so every bulk action 404'd. Deliberately does NOT support bulk delete:
+    deletion is irreversible and stays a single-hotel, explicitly-confirmed action.
+    """
+    if payload.action not in _BULK_ACTIONS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Unsupported bulk action '{payload.action}'. Allowed: {sorted(_BULK_ACTIONS)}",
+        )
+    if not payload.hotel_ids:
+        raise HTTPException(status_code=422, detail="hotel_ids must not be empty")
+    if len(payload.hotel_ids) > _BULK_MAX_HOTELS:
+        raise HTTPException(
+            status_code=422,
+            detail=f"Too many hotels in one request (max {_BULK_MAX_HOTELS})",
+        )
+
+    from app.core.utils.feature_flags import set_pause
+
+    processed, failed = 0, 0
+    client_ip = _get_client_ip(request)
+
+    for hotel_id in payload.hotel_ids:
+        try:
+            hotel = await session.get(Hotel, hotel_id)
+            if not hotel:
+                failed += 1
+                continue
+
+            if payload.action == "enable":
+                hotel.is_active = True
+            elif payload.action == "disable":
+                hotel.is_active = False
+            elif payload.action == "pause":
+                set_pause(hotel, True, "Paused via bulk admin action")
+            else:  # unpause
+                set_pause(hotel, False)
+
+            hotel.updated_at = datetime.utcnow()
+            session.add(hotel)
+            session.add(AuditLog(
+                user_id=super_admin.id,
+                user_email=super_admin.email,
+                hotel_id=hotel_id,
+                action="BULK_UPDATE_HOTEL",
+                description=f"Bulk '{payload.action}' applied to hotel '{hotel.name}'",
+                ip_address=client_ip,
+            ))
+            processed += 1
+        except Exception as exc:
+            # One bad hotel must not abort the whole batch, but never swallow
+            # silently — log it so a systemic failure is visible.
+            logger.warning("Bulk %s failed for hotel %s: %s", payload.action, hotel_id, exc)
+            failed += 1
+
+    await session.commit()
+    return {"processed": processed, "failed": failed, "action": payload.action}
+
+
 @router.delete("/hotels/{hotel_id}")
 async def delete_hotel(
     hotel_id: str, request: Request, session: DbSession,

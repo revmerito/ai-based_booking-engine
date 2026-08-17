@@ -917,14 +917,11 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
     if user.hotel and user.hotel.address:
         hotel_city = user.hotel.address.get("city", "Unknown City")
 
-    effective_provider = (target_provider or "").lower().strip()
-    if not effective_provider:
-        if target_api_key.startswith("gsk_"):
-            effective_provider = "groq"
-        elif target_api_key.startswith("sk-"):
-            effective_provider = "openai"
-        elif target_api_key.startswith("AIza"):
-            effective_provider = "gemini"
+    from app.ai_engine.providers import (
+        normalize_provider, resolve_base_url, resolve_default_model,
+    )
+
+    effective_provider = normalize_provider(target_provider, target_api_key)
 
     # If the user put an OpenAI key but left base_url and model blank, they defaulted to Groq. Fix it here:
     if effective_provider == "openai":
@@ -950,9 +947,12 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
     else:
         from agno.models.openai import OpenAILike
         llm_model = OpenAILike(
-            id=target_model,
+            id=target_model or resolve_default_model(effective_provider),
             api_key=target_api_key,
-            base_url=target_base_url,
+            # AI-06: OpenRouter/Ollama need their own base URL — previously anything
+            # that wasn't groq/openai fell through with whatever target_base_url
+            # happened to be (often None → api.openai.com) and failed at runtime.
+            base_url=resolve_base_url(effective_provider, target_base_url),
             max_tokens=effective_max_tokens,
         )
 

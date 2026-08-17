@@ -192,6 +192,16 @@ const IntegrationPage = () => {
         }
     };
 
+    const toggleAPIKey = async (keyId: string) => {
+        try {
+            await apiClient.put(`/integration/api-keys/${keyId}/toggle`, {});
+            loadKeysData();
+            toast.success('API key updated');
+        } catch (error) {
+            toast.error(error instanceof ApiClientError ? error.message : 'Failed to update API key');
+        }
+    };
+
     const deleteAPIKey = async (keyId: string) => {
         if (!confirm('Are you sure you want to delete this API key? This action cannot be undone.')) {
             return;
@@ -255,7 +265,7 @@ const IntegrationPage = () => {
                             <Loader2 className="w-8 h-8 animate-spin text-primary" />
                         </div>
                     ) : (
-                        <ApiKeysTab apiKeys={apiKeys} onCreateKey={createAPIKey} onDeleteKey={deleteAPIKey} copyToClipboard={copyToClipboard} />
+                        <ApiKeysTab apiKeys={apiKeys} onCreateKey={createAPIKey} onDeleteKey={deleteAPIKey} onToggleKey={toggleAPIKey} copyToClipboard={copyToClipboard} />
                     )}
                 </TabsContent>
 

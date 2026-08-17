@@ -11,24 +11,13 @@ export interface RegisterResponse {
 
 export const authApi = {
   /**
-   * Supabase signup ke baad, backend me hotel aur user profile banane ke liye.
-   */
-  register: async (name: string, hotelName: string): Promise<RegisterResponse> => {
-    return apiClient.post<RegisterResponse>('/auth/register', {
-      name,
-      hotel_name: hotelName,
-    });
-  },
-
-  /**
-   * Unified Registration - Auth aur Profile ek saath backend se.
-   */
-  registerFull: async (data: any): Promise<RegisterResponse> => {
-    return apiClient.post<RegisterResponse>('/auth/register-full', data);
-  },
-
-  /**
    * Onboarding - Hotel setup after signup/login.
+   *
+   * NOTE: `register` and `registerFull` used to live here, pointing at
+   * /auth/register and /auth/register-full. Neither route exists on the
+   * backend (self-signup was replaced by the invite-only /request-access
+   * flow) and nothing called them, so they were removed rather than left
+   * as a trap for the next caller.
    */
   onboarding: async (hotelName: string): Promise<RegisterResponse> => {
     return apiClient.post<RegisterResponse>('/auth/onboarding', {

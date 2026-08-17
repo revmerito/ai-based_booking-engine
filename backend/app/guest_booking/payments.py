@@ -23,6 +23,7 @@ from app.core.utils.time import utcnow
 from app.core.utils.limiter import limiter
 from app.core.utils.feature_flags import assert_hotel_not_paused
 from app.guest_booking._booking_helpers import _update_guest_loyalty
+from app.core.utils.http import HTTP_TIMEOUT
 
 router = APIRouter(prefix="/public", tags=["Public"])
 logger = logging.getLogger(__name__)
@@ -431,7 +432,7 @@ async def verify_razorpay_payment(
                 if integration and integration.whatsapp_api_key and integration.whatsapp_phone_number_id and guest.phone:
                     import httpx
                     wa_message = f"✅ Booking Confirmed!\n\nDear {guest.first_name},\nYour booking #{booking.booking_number} at {hotel.name} is confirmed.\n\nCheck-in: {booking.check_in}\nCheck-out: {booking.check_out}\nTotal: ₹{booking.total_amount:,.0f}\n\nThank you for choosing us!"
-                    async with httpx.AsyncClient() as client:
+                    async with httpx.AsyncClient(timeout=HTTP_TIMEOUT) as client:
                         await client.post(
                             f"https://graph.facebook.com/v19.0/{integration.whatsapp_phone_number_id}/messages",
                             headers={"Authorization": f"Bearer {integration.whatsapp_api_key}", "Content-Type": "application/json"},
