@@ -173,10 +173,6 @@ class Settings(BaseSettings):
     # Razorpay Payment Gateway
     RAZORPAY_KEY_ID: Optional[str] = None
     RAZORPAY_KEY_SECRET: Optional[str] = None
-    # Webhook secret for verifying X-Razorpay-Signature on incoming webhooks.
-    # Configure this in the Razorpay Dashboard → Webhooks → "Secret" field.
-    # NEVER reuse RAZORPAY_KEY_SECRET for this — it is a separate signing key.
-    RAZORPAY_WEBHOOK_SECRET: Optional[str] = None
 
     # Sentry Error Monitoring
     SENTRY_DSN: Optional[str] = None

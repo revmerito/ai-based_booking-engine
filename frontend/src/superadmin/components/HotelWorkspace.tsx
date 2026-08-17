@@ -66,6 +66,12 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
     const [whatsappBusinessAccountId, setWhatsappBusinessAccountId] = useState(hotel.settings?.whatsapp_business_account_id || '');
     const [brevoApiKey, setBrevoApiKey] = useState(hotel.settings?.brevo_api_key || '');
 
+    // Razorpay State — each hotel settles into its own Razorpay account, so
+    // key_id/key_secret/webhook_secret are all per-hotel (no platform fallback).
+    const [razorpayKeyId, setRazorpayKeyId] = useState(hotel.settings?.razorpay_key_id || '');
+    const [razorpayKeySecret, setRazorpayKeySecret] = useState('');
+    const [razorpayWebhookSecret, setRazorpayWebhookSecret] = useState('');
+
     // SMTP State
     const [smtpHost, setSmtpHost] = useState(hotel.settings?.smtp_host || '');
     const [smtpPort, setSmtpPort] = useState(hotel.settings?.smtp_port || '');
@@ -85,6 +91,9 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
         setWhatsappPhoneNumberId(hotel.settings?.whatsapp_phone_number_id || '');
         setWhatsappBusinessAccountId(hotel.settings?.whatsapp_business_account_id || '');
         setBrevoApiKey(hotel.settings?.brevo_api_key || '');
+        setRazorpayKeyId(hotel.settings?.razorpay_key_id || '');
+        setRazorpayKeySecret('');
+        setRazorpayWebhookSecret('');
         setSmtpHost(hotel.settings?.smtp_host || '');
         setSmtpPort(hotel.settings?.smtp_port || '');
         setSmtpUsername(hotel.settings?.smtp_username || '');
@@ -130,6 +139,9 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                 whatsapp_business_account_id: whatsappBusinessAccountId || null,
                 whatsapp_api_key: secret(whatsappApiKey),
                 brevo_api_key: secret(brevoApiKey),
+                razorpay_key_id: razorpayKeyId || null,
+                razorpay_key_secret: secret(razorpayKeySecret),
+                razorpay_webhook_secret: secret(razorpayWebhookSecret),
                 smtp_host: smtpHost || null,
                 smtp_port: smtpPort ? Number(smtpPort) : null,
                 smtp_username: smtpUsername || null,
@@ -730,6 +742,55 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                         className="h-10 rounded-xl"
                                     />
                                 </div>
+                            </div>
+                        </div>
+                    </div>
+
+                    {/* Razorpay Payment Gateway */}
+                    <div className="border border-border rounded-2xl p-6 bg-background space-y-4 max-w-xl">
+                        <div className="flex items-center gap-2 pb-2 border-b border-border">
+                            <CreditCard className="w-5 h-5 text-emerald-600" />
+                            <h3 className="text-sm font-black text-foreground">Razorpay Payment Gateway</h3>
+                        </div>
+                        <p className="text-[10px] text-muted-foreground -mt-2">
+                            Strictly per-hotel — each property settles into its own Razorpay account. No platform-shared key.
+                        </p>
+                        <div className="space-y-4">
+                            <div className="space-y-1">
+                                <Label className="text-xs font-bold">Key ID</Label>
+                                <Input
+                                    placeholder="e.g. rzp_live_xxxxxxxxxxxx"
+                                    value={razorpayKeyId}
+                                    onChange={(e) => setRazorpayKeyId(e.target.value)}
+                                    className="h-10 rounded-xl"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                    <Label className="text-xs font-bold">Key Secret</Label>
+                                    <SecretStatus isSet={!!hotel.settings?.has_razorpay_secret} />
+                                </div>
+                                <Input
+                                    type="password"
+                                    placeholder={hotel.settings?.has_razorpay_secret ? '•••••• Configured — leave blank to keep' : 'Key Secret'}
+                                    value={razorpayKeySecret}
+                                    onChange={(e) => setRazorpayKeySecret(e.target.value)}
+                                    className="h-10 rounded-xl"
+                                />
+                            </div>
+                            <div className="space-y-1">
+                                <div className="flex items-center justify-between gap-2">
+                                    <Label className="text-xs font-bold">Webhook Secret</Label>
+                                    <SecretStatus isSet={!!hotel.settings?.has_razorpay_webhook_secret} />
+                                </div>
+                                <Input
+                                    type="password"
+                                    placeholder={hotel.settings?.has_razorpay_webhook_secret ? '•••••• Configured — leave blank to keep' : 'Razorpay Dashboard → Webhooks → Secret'}
+                                    value={razorpayWebhookSecret}
+                                    onChange={(e) => setRazorpayWebhookSecret(e.target.value)}
+                                    className="h-10 rounded-xl"
+                                />
+                                <p className="text-[10px] text-muted-foreground">Used to verify incoming payment webhooks for this hotel. Never reuse the Key Secret here.</p>
                             </div>
                         </div>
                     </div>

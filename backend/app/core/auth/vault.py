@@ -29,6 +29,7 @@ _VAULT_RETRY_INTERVAL: float = 60.0  # retry after 60 s on failure
 # Maps: plain-text settings key → vault_id settings key
 _SETTINGS_VAULT_MAP = {
     "razorpay_key_secret": "razorpay_key_secret_vault_id",
+    "razorpay_webhook_secret": "razorpay_webhook_secret_vault_id",
     "whatsapp_api_key": "whatsapp_api_key_vault_id",
     "smtp_password": "smtp_password_vault_id",
 }

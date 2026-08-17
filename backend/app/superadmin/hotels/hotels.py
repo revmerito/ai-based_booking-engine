@@ -165,6 +165,7 @@ _SECRET_RESPONSE_KEYS = {
     "brevo_api_key",
     "smtp_password", "smtp_password_vault_id",
     "razorpay_key_secret", "razorpay_key_secret_vault_id",
+    "razorpay_webhook_secret", "razorpay_webhook_secret_vault_id",
     "ai_api_key", "ai_api_key_vault_id",
 }
 
@@ -180,7 +181,7 @@ _SECRET_RESPONSE_KEYS = {
 # remove a secret the client must send the explicit CLEAR sentinel.
 SECRET_KEEP_SENTINEL = "__KEEP__"
 SECRET_CLEAR_SENTINEL = "__CLEAR__"
-_SETTINGS_SECRET_FIELDS = {"whatsapp_api_key", "brevo_api_key", "smtp_password", "razorpay_key_secret"}
+_SETTINGS_SECRET_FIELDS = {"whatsapp_api_key", "brevo_api_key", "smtp_password", "razorpay_key_secret", "razorpay_webhook_secret"}
 
 
 def _secret_hint(value: Optional[str]) -> Optional[str]:
@@ -235,6 +236,7 @@ async def list_hotels(session: DbSession, super_admin: User = Depends(require_pe
         safe_settings = {k: v for k, v in settings_dict.items() if k not in _SECRET_RESPONSE_KEYS}
         safe_settings["has_smtp_password"] = bool(settings_dict.get("smtp_password") or settings_dict.get("smtp_password_vault_id"))
         safe_settings["has_razorpay_secret"] = bool(settings_dict.get("razorpay_key_secret") or settings_dict.get("razorpay_key_secret_vault_id"))
+        safe_settings["has_razorpay_webhook_secret"] = bool(settings_dict.get("razorpay_webhook_secret") or settings_dict.get("razorpay_webhook_secret_vault_id"))
         final_result.append({
             "id": hotel.id,
             "name": hotel.name,
@@ -438,6 +440,7 @@ async def update_hotel_status(
     data["settings"] = {k: v for k, v in h_settings.items() if k not in _SECRET_RESPONSE_KEYS}
     data["settings"]["has_smtp_password"] = bool(h_settings.get("smtp_password") or h_settings.get("smtp_password_vault_id"))
     data["settings"]["has_razorpay_secret"] = bool(h_settings.get("razorpay_key_secret") or h_settings.get("razorpay_key_secret_vault_id"))
+    data["settings"]["has_razorpay_webhook_secret"] = bool(h_settings.get("razorpay_webhook_secret") or h_settings.get("razorpay_webhook_secret_vault_id"))
     data["ai_api_key_set"] = bool(hotel.ai_api_key or getattr(hotel, "ai_api_key_vault_id", None))
     data["whatsapp_api_key_set"] = bool(h_settings.get("whatsapp_api_key") or h_settings.get("whatsapp_api_key_vault_id"))
     data["brevo_api_key_set"] = bool(h_settings.get("brevo_api_key"))

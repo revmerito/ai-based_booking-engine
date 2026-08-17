@@ -19,7 +19,6 @@ from app.integration.integration import IntegrationSettings
 from app.core.cache.redis_client import redis_client
 import json
 from app.services.email_service import get_email_service
-from app.core.utils.config import get_settings
 from app.core.utils.time import utcnow
 from app.core.utils.limiter import limiter
 from app.core.utils.feature_flags import assert_hotel_not_paused
@@ -136,7 +135,6 @@ def generate_booking_number() -> str:
 
 # --- Razorpay Integration ---
 import razorpay
-from app.core.utils.config import get_settings
 
 # Patch Razorpay Client to fix Python 3.12+/3.13+ strict header validation issue (Illegal header value due to trailing space in User-Agent)
 def patched_update_user_agent_header(self, options):
@@ -509,21 +507,15 @@ async def razorpay_webhook(
     is best-effort. Even if the user closes the browser mid-checkout, this endpoint
     will still flip the booking to CONFIRMED.
 
-    Signature verification: HMAC-SHA256(RAZORPAY_WEBHOOK_SECRET, raw_body) compared
-    against the X-Razorpay-Signature header (constant-time compare). This prevents
-    forged webhooks from malicious actors.
+    Signature verification: HMAC-SHA256(<hotel's own webhook secret>, raw_body)
+    compared against the X-Razorpay-Signature header (constant-time compare).
+    Each hotel configures its own Razorpay account (own key_id/key_secret) so
+    each hotel also has its own webhook secret — there is no shared platform
+    secret. We must parse the body to find which hotel a delivery belongs to
+    before we know which secret to check it against; nothing state-changing
+    happens until AFTER that hotel-specific signature check passes below.
     """
-    settings = get_settings()
-    webhook_secret = settings.RAZORPAY_WEBHOOK_SECRET
-    if not webhook_secret:
-        logger.error("Razorpay webhook received but RAZORPAY_WEBHOOK_SECRET is not configured")
-        raise HTTPException(status_code=500, detail="Webhook secret not configured")
-
     raw_body = await request.body()
-    if not _verify_razorpay_webhook_signature(raw_body, x_razorpay_signature or "", webhook_secret):
-        logger.warning("Razorpay webhook signature verification failed (signature header missing or invalid)")
-        raise HTTPException(status_code=400, detail="Invalid webhook signature")
-
     try:
         event = json.loads(raw_body.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
@@ -531,6 +523,42 @@ async def razorpay_webhook(
         raise HTTPException(status_code=400, detail="Invalid webhook payload")
 
     event_type = event.get("event", "")
+    _payload_for_routing = event.get("payload", {}) or {}
+    _payment_for_routing = (_payload_for_routing.get("payment") or {}).get("entity") or {}
+    _order_for_routing = (_payload_for_routing.get("order") or {}).get("entity") or {}
+    _routing_order_id = _payment_for_routing.get("order_id") or _order_for_routing.get("id")
+    _routing_receipt = _order_for_routing.get("receipt")
+
+    routing_booking = None
+    if _routing_receipt:
+        routing_booking = await session.get(Booking, _routing_receipt)
+    if not routing_booking and _routing_order_id:
+        from app.payments.payment import Payment as _Payment
+        _res = await session.execute(
+            select(_Payment).where(_Payment.reference_number == _routing_order_id)
+        )
+        _existing = _res.scalar_one_or_none()
+        if _existing:
+            routing_booking = await session.get(Booking, _existing.booking_id)
+
+    if not routing_booking:
+        logger.warning(f"Razorpay webhook '{event_type}' for unknown order {_routing_order_id} — acking")
+        return {"status": "ignored", "reason": "unknown order"}
+
+    routing_hotel = await session.get(Hotel, routing_booking.hotel_id)
+    from app.core.auth.vault import resolve_settings_secrets
+    hotel_settings = await resolve_settings_secrets(session, (routing_hotel.settings if routing_hotel else {}) or {})
+    webhook_secret = hotel_settings.get("razorpay_webhook_secret")
+    if not webhook_secret:
+        logger.error(
+            "Razorpay webhook for hotel %s has no razorpay_webhook_secret configured — acking",
+            routing_booking.hotel_id,
+        )
+        raise HTTPException(status_code=503, detail="Webhook secret not configured for this property")
+
+    if not _verify_razorpay_webhook_signature(raw_body, x_razorpay_signature or "", webhook_secret):
+        logger.warning("Razorpay webhook signature verification failed (signature header missing or invalid)")
+        raise HTTPException(status_code=400, detail="Invalid webhook signature")
 
     # PAY-2: replay protection. Razorpay stamps each delivery with a unique
     # X-Razorpay-Event-Id. A captured (validly-signed) webhook body could
@@ -547,34 +575,13 @@ async def razorpay_webhook(
             logger.info("Razorpay webhook duplicate event %s — acking", x_razorpay_event_id)
             return {"status": "ignored", "reason": "duplicate_event"}
 
-    payload = event.get("payload", {}) or {}
-    payment_entity = (payload.get("payment") or {}).get("entity") or {}
-    order_entity = (payload.get("order") or {}).get("entity") or {}
-
-    razorpay_order_id = payment_entity.get("order_id") or order_entity.get("id")
+    # Already resolved above (needed to route to the right hotel's webhook
+    # secret before the signature could even be checked).
+    payment_entity = _payment_for_routing
+    order_entity = _order_for_routing
+    razorpay_order_id = _routing_order_id
     razorpay_payment_id = payment_entity.get("id")
-    if not razorpay_order_id:
-        # We can't do anything useful without an order id; ack to stop Razorpay retrying.
-        logger.info(f"Razorpay webhook '{event_type}' missing order_id — acking")
-        return {"status": "ignored", "reason": "no order_id"}
-
-    # Resolve the booking via the receipt (we use the order receipt = booking id).
-    receipt = order_entity.get("receipt")
-    booking = None
-    if receipt:
-        booking = await session.get(Booking, receipt)
-    if not booking and razorpay_order_id:
-        # Fallback: look up via the Payment record we wrote from /verify (if any).
-        from app.payments.payment import Payment
-        stmt = select(Payment).where(Payment.reference_number == razorpay_order_id)
-        result = await session.execute(stmt)
-        existing_payment = result.scalar_one_or_none()
-        if existing_payment:
-            booking = await session.get(Booking, existing_payment.booking_id)
-
-    if not booking:
-        logger.warning(f"Razorpay webhook '{event_type}' for unknown order {razorpay_order_id} — acking")
-        return {"status": "ignored", "reason": "unknown order"}
+    booking = routing_booking
 
     if event_type in ("payment.captured", "order.paid"):
         # PAY-1: validate the captured amount from the (signed) payload against
