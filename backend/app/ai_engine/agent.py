@@ -133,6 +133,13 @@ GOAL: Help the hotelier manage bookings, revenue, and tasks directly and profess
 - Hotel Location: {city}
 """
 
+# Shared across the team instructions AND every sub-agent's own instructions —
+# sub-agents (Finance/Booking/Operations/General) run with their own short
+# instructions string, NOT the Team's SYSTEM_PROMPT above, so this must be
+# appended to each of them individually or a sub-agent composing its own
+# summary (rather than echoing a tool's pre-formatted string) has no currency
+# to anchor on and the model guesses — DeepSeek guessed ¥ (Yen) for an INR hotel.
+CURRENCY_RULE = "\nAll monetary amounts are in Indian Rupees. ALWAYS use the ₹ symbol — never $, ¥, or any other currency symbol."
 async def create_agent_executor(session: AsyncSession, user: User, user_query: Optional[str] = None):
     """
     Creates an Agent Graph instance with tools bound to the current user and database session.
@@ -1008,7 +1015,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         role="Handles all revenue, billing, and financial reporting queries",
         model=llm_model,
         tools=finance_tools,
-        instructions="You are a hotel finance specialist. Always use tables/charts for revenue data. Never start responses with 'Let me check/fetch/search' — jump directly to the result.",
+        instructions="You are a hotel finance specialist. Always use tables/charts for revenue data. Never start responses with 'Let me check/fetch/search' — jump directly to the result." + CURRENCY_RULE,
         user_id=str(user.id),
         **agent_caps,
     )
@@ -1026,6 +1033,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
             "that exact booking number — never cancel pending bookings to 'clean up' "
             "or in bulk on your own initiative. "
             "Never start responses with 'Let me check/fetch/search' — jump directly to the result."
+            + CURRENCY_RULE
         ),
         user_id=str(user.id),
         **agent_caps,
@@ -1042,6 +1050,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
             "clearly state the change you intend to make. The system will pause and ask "
             "the hotelier to confirm before it is applied — so never assume consent. "
             "Never start responses with 'Let me check/fetch/search' — jump directly to the result."
+            + CURRENCY_RULE
         ),
         user_id=str(user.id),
         **agent_caps,
@@ -1052,7 +1061,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         role="Handles web search, weather, events, and reports",
         model=llm_model,
         tools=general_tools,
-        instructions="You are a general assistant.",
+        instructions="You are a general assistant." + CURRENCY_RULE,
         user_id=str(user.id),
         **agent_caps,
     )
