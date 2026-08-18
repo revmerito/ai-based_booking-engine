@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useToast } from "@/components/ui/use-toast";
-import { apiClient } from "@/core/api/client";
+import { apiClient, ApiClientError } from "@/core/api/client";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useSearchParams } from 'react-router-dom';
@@ -381,11 +381,17 @@ const AgentPage = () => {
         e.stopPropagation();
         try {
             await apiClient.delete(`/agent/sessions/${sessionId}`);
-            setSessions(prev => prev.filter(s => s.session_id !== sessionId));
-            if (activeSessionId === sessionId) clearChat();
-        } catch {
-            toast({ title: "Error", description: "Could not delete chat", variant: "destructive" });
+        } catch (error) {
+            // 404 means the session is already gone (e.g. deleted from another tab
+            // with a stale sidebar still showing it) — that's the outcome the
+            // hotelier wanted, not a failure, so don't scare them with an error.
+            if (!(error instanceof ApiClientError) || error.status !== 404) {
+                toast({ title: "Error", description: "Could not delete chat", variant: "destructive" });
+                return;
+            }
         }
+        setSessions(prev => prev.filter(s => s.session_id !== sessionId));
+        if (activeSessionId === sessionId) clearChat();
     };
 
     const startRename = (s: ChatSession, e: React.MouseEvent) => {

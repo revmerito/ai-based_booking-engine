@@ -1074,6 +1074,17 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         add_history_to_context=True,
         num_history_runs=10,
         members=[finance_agent, booking_agent, ops_agent, general_agent],
+        # Every query here maps to exactly one specialist — there's never a need
+        # for the leader to fan a query out to multiple members and synthesize
+        # their results. Default (coordinate-style) behavior costs 3-4 sequential
+        # LLM calls per message: leader routes, leader crafts a task for the
+        # member, member responds, leader synthesizes. respond_directly=True
+        # skips the synthesis call (the member's answer IS the final answer);
+        # determine_input_for_members=False skips the task-crafting call (the
+        # member gets the raw user message, same as it always relied on anyway).
+        # Cuts a DeepSeek response from ~15-25s to ~2 LLM round-trips.
+        respond_directly=True,
+        determine_input_for_members=False,
         **agent_caps,
         instructions=SYSTEM_PROMPT.format(
             current_date=date.today().isoformat(),
