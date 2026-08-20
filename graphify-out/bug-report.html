@@ -1,0 +1,789 @@
+<title>Booking Engine Defect Ledger</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,500;0,6..72,600;1,6..72,400&family=Public+Sans:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;700&display=swap">
+
+<style>
+  :root {
+    --ground:      #fbfaf8;
+    --surface:     #ffffff;
+    --ink:         #16212a;
+    --muted:       #5f6d78;
+    --faint:       #8b959d;
+    --rule:        #e0ddd7;
+    --rule-strong: #c8c4bc;
+    --brass:       #8a6420;
+    --brass-soft:  #f0e7d6;
+
+    --sev-critical: #9d2226;
+    --sev-high:     #b0600f;
+    --sev-medium:   #6f6318;
+    --sev-low:      #4c6674;
+
+    --sev-critical-bg: #f8e9e9;
+    --sev-high-bg:     #fbeee1;
+    --sev-medium-bg:   #f4f1df;
+    --sev-low-bg:      #e9eef1;
+
+    --display: "Newsreader", Georgia, "Times New Roman", serif;
+    --body:    "Public Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", Helvetica, Arial, sans-serif;
+    --mono:    "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --ground:      #131b22;
+      --surface:     #18222b;
+      --ink:         #e4e8ea;
+      --muted:       #9aa6b0;
+      --faint:       #71808b;
+      --rule:        #2a353d;
+      --rule-strong: #3c4a54;
+      --brass:       #c9a05c;
+      --brass-soft:  #2b2418;
+
+      --sev-critical: #e8767a;
+      --sev-high:     #dd9750;
+      --sev-medium:   #c3b45f;
+      --sev-low:      #8fb0c0;
+
+      --sev-critical-bg: #2c1a1b;
+      --sev-high-bg:     #2b2016;
+      --sev-medium-bg:   #262316;
+      --sev-low-bg:      #1a242a;
+    }
+  }
+
+  :root[data-theme="dark"] {
+    --ground:      #131b22;
+    --surface:     #18222b;
+    --ink:         #e4e8ea;
+    --muted:       #9aa6b0;
+    --faint:       #71808b;
+    --rule:        #2a353d;
+    --rule-strong: #3c4a54;
+    --brass:       #c9a05c;
+    --brass-soft:  #2b2418;
+
+    --sev-critical: #e8767a;
+    --sev-high:     #dd9750;
+    --sev-medium:   #c3b45f;
+    --sev-low:      #8fb0c0;
+
+    --sev-critical-bg: #2c1a1b;
+    --sev-high-bg:     #2b2016;
+    --sev-medium-bg:   #262316;
+    --sev-low-bg:      #1a242a;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    background: var(--ground);
+    color: var(--ink);
+    font-family: var(--body);
+    font-size: 16px;
+    line-height: 1.6;
+    margin: 0;
+    padding: 0 24px 96px;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  .wrap { max-width: 860px; margin: 0 auto; }
+
+  /* ---------- masthead ---------- */
+
+  .masthead {
+    padding: 72px 0 28px;
+    border-bottom: 2px solid var(--ink);
+  }
+
+  .eyebrow {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 500;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: var(--brass);
+    margin: 0 0 20px;
+  }
+
+  h1 {
+    font-family: var(--display);
+    font-size: clamp(38px, 6.5vw, 60px);
+    font-weight: 500;
+    line-height: 1.04;
+    letter-spacing: -0.02em;
+    text-wrap: balance;
+    margin: 0 0 18px;
+  }
+
+  .standfirst {
+    font-family: var(--display);
+    font-size: 19px;
+    line-height: 1.55;
+    color: var(--muted);
+    max-width: 60ch;
+    margin: 0;
+  }
+
+  .meta {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px 28px;
+    margin-top: 28px;
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--faint);
+  }
+  .meta span b {
+    color: var(--muted);
+    font-weight: 500;
+  }
+
+  /* ---------- tally ---------- */
+
+  .tally {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1px;
+    background: var(--rule);
+    border: 1px solid var(--rule);
+    margin: 40px 0 8px;
+  }
+  .tally-cell {
+    background: var(--surface);
+    padding: 18px 16px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+  }
+  .tally-n {
+    font-family: var(--display);
+    font-size: 34px;
+    font-weight: 600;
+    line-height: 1;
+    font-variant-numeric: tabular-nums;
+  }
+  .tally-l {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    letter-spacing: 0.11em;
+    text-transform: uppercase;
+    color: var(--muted);
+  }
+  .tally-cell[data-sev="critical"] .tally-n { color: var(--sev-critical); }
+  .tally-cell[data-sev="high"]     .tally-n { color: var(--sev-high); }
+  .tally-cell[data-sev="medium"]   .tally-n { color: var(--sev-medium); }
+  .tally-cell[data-sev="low"]      .tally-n { color: var(--sev-low); }
+
+  .tally-note {
+    font-size: 13.5px;
+    color: var(--faint);
+    margin: 0 0 56px;
+  }
+
+  /* ---------- section ---------- */
+
+  .band {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    margin: 64px 0 4px;
+    padding-bottom: 10px;
+    border-bottom: 1px solid var(--rule-strong);
+  }
+  .band h2 {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    margin: 0;
+  }
+  .band .count {
+    font-family: var(--mono);
+    font-size: 12px;
+    color: var(--faint);
+    margin-left: auto;
+    font-variant-numeric: tabular-nums;
+  }
+  .band[data-sev="critical"] h2 { color: var(--sev-critical); }
+  .band[data-sev="high"]     h2 { color: var(--sev-high); }
+  .band[data-sev="medium"]   h2 { color: var(--sev-medium); }
+  .band[data-sev="low"]      h2 { color: var(--sev-low); }
+
+  /* ---------- finding ---------- */
+
+  .finding {
+    border-bottom: 1px solid var(--rule);
+    padding: 30px 0 32px 20px;
+    border-left: 3px solid var(--rule);
+  }
+  .finding[data-sev="critical"] { border-left-color: var(--sev-critical); }
+  .finding[data-sev="high"]     { border-left-color: var(--sev-high); }
+  .finding[data-sev="medium"]   { border-left-color: var(--sev-medium); }
+  .finding[data-sev="low"]      { border-left-color: var(--sev-low); }
+
+  .f-head {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .f-id {
+    font-family: var(--mono);
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .f-title {
+    font-family: var(--display);
+    font-size: 23px;
+    font-weight: 600;
+    line-height: 1.25;
+    letter-spacing: -0.011em;
+    text-wrap: balance;
+    margin: 0;
+    flex: 1 1 340px;
+  }
+
+  .loc {
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
+    margin: 0 0 18px;
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.5;
+  }
+  .loc a, .loc span {
+    color: var(--brass);
+    text-decoration: none;
+    word-break: break-all;
+  }
+
+  dl { margin: 0; display: grid; gap: 12px; }
+  dt {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.13em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin-bottom: 3px;
+  }
+  dd { margin: 0; max-width: 68ch; }
+  dd + dt { margin-top: 4px; }
+
+  code {
+    font-family: var(--mono);
+    font-size: 0.855em;
+    background: var(--brass-soft);
+    color: var(--ink);
+    padding: 1px 5px;
+    border-radius: 2px;
+    word-break: break-word;
+  }
+
+  pre {
+    font-family: var(--mono);
+    font-size: 12.5px;
+    line-height: 1.65;
+    background: var(--surface);
+    border: 1px solid var(--rule);
+    border-left: 2px solid var(--rule-strong);
+    padding: 13px 16px;
+    margin: 10px 0 0;
+    overflow-x: auto;
+  }
+  pre code { background: none; padding: 0; font-size: inherit; }
+
+  .flag {
+    display: inline-block;
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    padding: 2px 7px;
+    border-radius: 2px;
+  }
+  .flag[data-sev="critical"] { color: var(--sev-critical); background: var(--sev-critical-bg); }
+  .flag[data-sev="high"]     { color: var(--sev-high);     background: var(--sev-high-bg); }
+  .flag[data-sev="medium"]   { color: var(--sev-medium);   background: var(--sev-medium-bg); }
+  .flag[data-sev="low"]      { color: var(--sev-low);      background: var(--sev-low-bg); }
+
+  /* ---------- closing ---------- */
+
+  .closing {
+    margin-top: 72px;
+    padding-top: 28px;
+    border-top: 2px solid var(--ink);
+  }
+  .closing h2 {
+    font-family: var(--display);
+    font-size: 27px;
+    font-weight: 500;
+    letter-spacing: -0.015em;
+    margin: 0 0 14px;
+  }
+  .closing p { color: var(--muted); max-width: 66ch; margin: 0 0 12px; }
+  .closing ul { color: var(--muted); max-width: 66ch; padding-left: 20px; margin: 0; }
+  .closing li { margin-bottom: 7px; }
+
+  @media (max-width: 620px) {
+    body { padding: 0 18px 72px; }
+    .masthead { padding-top: 48px; }
+    .tally { grid-template-columns: repeat(2, 1fr); }
+    .finding { padding-left: 15px; }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    * { animation: none !important; transition: none !important; }
+  }
+</style>
+
+<div class="wrap">
+
+  <header class="masthead">
+    <p class="eyebrow">Correctness &amp; Security Audit</p>
+    <h1>Booking Engine Defect Ledger</h1>
+    <p class="standfirst">Twenty defects in the guest-facing booking, payment, and cancellation paths — each one traced to a line, with the failing input written out so you can reproduce it before you fix it.</p>
+    <div class="meta">
+      <span><b>Repo</b> ai-based_booking-engine</span>
+      <span><b>Commit</b> 9e6d397</span>
+      <span><b>Scope</b> backend/app</span>
+      <span><b>Date</b> 2026-08-20</span>
+    </div>
+  </header>
+
+  <div class="tally">
+    <div class="tally-cell" data-sev="critical"><span class="tally-n">5</span><span class="tally-l">Critical</span></div>
+    <div class="tally-cell" data-sev="high"><span class="tally-n">3</span><span class="tally-l">High</span></div>
+    <div class="tally-cell" data-sev="medium"><span class="tally-n">4</span><span class="tally-l">Medium</span></div>
+    <div class="tally-cell" data-sev="low"><span class="tally-n">8</span><span class="tally-l">Low</span></div>
+  </div>
+  <p class="tally-note">Ordered by severity — worth working top-down. The payment and price-tampering paths are already well hardened; nearly everything below sits in the seams <em>between</em> those hardened pieces, where two code paths disagree about the same fact.</p>
+
+  <!-- ================= CRITICAL ================= -->
+
+  <div class="band" data-sev="critical"><h2>Critical</h2><span class="count">BUG-01 – BUG-05</span></div>
+
+  <article class="finding" data-sev="critical">
+    <div class="f-head">
+      <span class="f-id">BUG-01</span>
+      <h3 class="f-title">Guest sets their own cancellation fee via <code>price_per_night</code></h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/guest_booking/bookings.py:571 — stores the client's dict</span>
+      <span>backend/app/guest_booking/bookings.py:256 — validates <code>total_price</code> only</span>
+      <span>backend/app/guest_booking/cancellation.py:60 — fee derived from it</span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>A guest cancels <em>after</em> the free-cancellation window and still receives a 100% refund, with the booking recording a ₹0 late fee.</dd>
+
+      <dt>Cause</dt>
+      <dd>The server carefully recomputes every room's nightly and total into <code>server_room_charges</code>, then throws the nightly away: line 571 persists <code>room.model_dump()</code> — the <em>client's</em> submitted fields — into <code>booking.rooms</code>. Only <code>total_price</code> is ever checked against the recomputation (line 256); <code>price_per_night</code> is never validated. Months later, the cancellation engine reads that unvalidated number back as authoritative.</dd>
+
+      <dt>Failing input</dt>
+      <dd>Post a booking whose <code>total_price</code> matches the server's figure exactly (so the tolerance check at 256 passes) but with <code>price_per_night: 0</code>. Cancel one hour before check-in:
+        <pre><code>cancellation_fee = min(price_per_night, booking.total_amount)
+                  = min(0, 24000)  →  0
+refund_amount    = paid_amount - 0  →  full refund</code></pre>
+      </dd>
+
+      <dt>Fix</dt>
+      <dd>At line 571, overwrite the client's price fields with the server's own: <code>room_dict["price_per_night"] = server_room_charges[i]["nightly"]</code> and likewise <code>total_price</code>. The correct values are already computed and sitting in scope.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="critical">
+    <div class="f-head">
+      <span class="f-id">BUG-02</span>
+      <h3 class="f-title">Repeating one room type in the payload overbooks it</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/guest_booking/bookings.py:145–152 — bookings fetched once, before the loop</span>
+      <span>backend/app/guest_booking/bookings.py:222–223 — the per-room availability check</span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>A room type with one unit left sells five units in a single request. The <code>SELECT … FOR UPDATE</code> on <code>RoomType</code> does not catch it, because there is no second transaction — the overbooking happens inside one.</dd>
+
+      <dt>Cause</dt>
+      <dd><code>overlapping_bookings</code> is read once at line 145, before the per-room loop begins. Inside the loop, <code>booked_on_day</code> counts only <em>persisted</em> bookings, so rooms claimed earlier in this same payload are invisible. Each of the five iterations independently sees <code>available == 1</code> and passes.</dd>
+
+      <dt>Failing input</dt>
+      <dd><code>rooms: [A, A, A, A, A]</code> where room type <code>A</code> has <code>total_inventory - booked - blocked == 1</code>.</dd>
+
+      <dt>Fix</dt>
+      <dd>Carry a running tally across loop iterations — <code>claimed[(rt.id, day)] += 1</code> — and subtract it in the availability expression at line 222, so iteration <em>n</em> sees the <em>n−1</em> rooms this same request already took.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="critical">
+    <div class="f-head">
+      <span class="f-id">BUG-03</span>
+      <h3 class="f-title">Webhook marks an event processed before the commit that processes it</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/guest_booking/payments.py:572–578 — replay key claimed up front</span>
+      <span>backend/app/guest_booking/payments.py:654 — the commit that can still fail</span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>Money is captured at Razorpay, the booking stays <code>PENDING</code> forever, and every gateway retry is cheerfully acked as a duplicate. This is a silent revenue-loss path — no error surfaces anywhere.</dd>
+
+      <dt>Cause</dt>
+      <dd>Line 572 claims <code>rzp_webhook_evt:{event_id}</code> for 24 h as the <em>first</em> step. If anything downstream throws — the <code>session.commit()</code> at 654, a DB failover, a pool timeout — Razorpay redelivers with the <strong>same</strong> <code>X-Razorpay-Event-Id</code>, line 575 sees the key already present, and returns <code>duplicate_event</code>. The retry budget is consumed by an attempt that never did the work.</dd>
+
+      <dt>Fix</dt>
+      <dd>Claim the key only after the commit succeeds, or claim it with a short TTL and extend it to 24 h on success. Deleting the key in an exception handler around the commit is the smallest change that restores the retry.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="critical">
+    <div class="f-head">
+      <span class="f-id">BUG-04</span>
+      <h3 class="f-title">The session &ldquo;token prefix&rdquo; is the same 16 characters for every user</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/core/auth/deps.py:223 — <code>token_prefix = token[:16]</code></span>
+      <span>backend/app/superadmin/platform/sessions.py:40, 52, 113 — keyed on it</span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>Two effects. Live today: the active-session list shows one row per user no matter how many devices they use, and every login overwrites the previous device's record. Latent: force-logging-out a single user would log out <strong>every user on the platform</strong> for seven days.</dd>
+
+      <dt>Cause</dt>
+      <dd>The first 16 characters of a JWT are the base64 of its header's first 12 bytes — <code>{"alg":"HS25</code> — which is identical across all HS256 tokens. Verified against three header variants including differing <code>kid</code> values:
+        <pre><code>{"alg":"HS256","typ":"JWT"}              → eyJhbGciOiJIUzI1
+{"alg":"HS256","typ":"JWT","kid":"abc123"} → eyJhbGciOiJIUzI1
+{"alg":"HS256","typ":"JWT","kid":"zzz999"} → eyJhbGciOiJIUzI1</code></pre>
+        So <code>revoked_token:eyJhbGciOiJIUzI1</code> is a single global key that <code>is_token_revoked</code> checks on every authenticated request.</dd>
+
+      <dt>Mitigating today</dt>
+      <dd>The mass-logout is not yet reachable: <code>DELETE /sessions/{user_id}</code> is deliberately unmounted (see the <code>sessions.py</code> docstring). The corruption of session tracking is live, and the mass-logout arms itself the moment anyone wires up that route.</dd>
+
+      <dt>Fix</dt>
+      <dd>Key on a hash of the whole token — <code>hashlib.sha256(token.encode()).hexdigest()[:32]</code> — which is per-token, per-device, and doesn't put raw token material in Redis keys.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="critical">
+    <div class="f-head">
+      <span class="f-id">BUG-05</span>
+      <h3 class="f-title">Cancellation reports <code>refund_status: "refunded"</code> without refunding anything</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/guest_booking/cancellation.py:57 — returns <code>"refunded"</code></span>
+      <span>backend/app/guest_booking/bookings.py:1069–1134 — writes it, emails the guest, never refunds</span>
+      <span>backend/app/payments/payments.py:121 — <code>create_razorpay_refund</code>, never called from this path</span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>A guest cancels inside the free window, is emailed a refund amount, sees status <em>refunded</em> — and no money moves. The discrepancy surfaces days later as a chargeback or a support ticket.</dd>
+
+      <dt>Cause</dt>
+      <dd>Line 57 reports the terminal state <code>"refunded"</code> when it has only <em>computed</em> a refund. <code>public_cancel_confirm</code> persists that string and dispatches the guest email, but no call to <code>create_razorpay_refund</code> exists anywhere in the guest cancellation path. The late-cancellation branch is honest — it returns <code>"pending"</code> — which makes the free-cancellation branch's wording look like a slip rather than a decision.</dd>
+
+      <dt>Fix</dt>
+      <dd>Decide which this is. If refunds are processed manually by the hotelier, return <code>"pending"</code> at line 57 and reword the guest email. If they should be automatic, call <code>create_razorpay_refund</code> from <code>public_cancel_confirm</code> and set the status from its result.</dd>
+    </dl>
+  </article>
+
+  <!-- ================= HIGH ================= -->
+
+  <div class="band" data-sev="high"><h2>High</h2><span class="count">BUG-06 – BUG-08</span></div>
+
+  <article class="finding" data-sev="high">
+    <div class="f-head">
+      <span class="f-id">BUG-06</span>
+      <h3 class="f-title">Cancel endpoints answer before verifying the guest's email</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/guest_booking/bookings.py:1041, 1043 — early returns</span>
+      <span>backend/app/guest_booking/bookings.py:1047 — the email check, reached too late</span>
+      <span>backend/app/guest_booking/bookings.py:997–1005 — same ordering in <code>cancel-request</code></span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>Anyone holding a booking number — no email required — learns whether it exists and what state it is in.</dd>
+
+      <dt>Cause</dt>
+      <dd>Both handlers look the booking up, branch on its status, and return, all before comparing <code>guest.email</code> to the submitted address at line 1047. The 404-vs-403 split leaks existence; the <code>already_cancelled</code> and <code>already_requested</code> returns leak state. Booking numbers are <code>BK{YYYYMMDD}{6 hex}</code> — dated and only 24 bits of entropy — so the guessing is not hypothetical, and the <code>PUB-01</code> rate limit slows enumeration without preventing a targeted probe.</dd>
+
+      <dt>Fix</dt>
+      <dd>Move the guest-email comparison directly after the booking lookup, before any status branch. Return an identical 404 for both &ldquo;no such booking&rdquo; and &ldquo;email doesn't match&rdquo;.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="high">
+    <div class="f-head">
+      <span class="f-id">BUG-07</span>
+      <h3 class="f-title">Search and checkout disagree about which bookings occupy a room</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/guest_booking/rooms.py:267 — <code>status != CANCELLED</code></span>
+      <span>backend/app/guest_booking/bookings.py:148 — <code>status in (CONFIRMED, PENDING, CHECKED_IN)</code></span>
+      <span>backend/app/guest_booking/rooms.py:280 vs bookings.py:157 — <code>&lt;=</code> vs <code>&lt;</code> on block start</span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>Two opposite failures from one inconsistency. Search hides rooms that checkout will happily sell (lost revenue), and a <code>CANCEL_REQUESTED</code> booking that the hotelier then <em>denies</em> leaves the property overbooked.</dd>
+
+      <dt>Cause</dt>
+      <dd>Search treats every non-cancelled booking as occupying inventory, so <code>CHECKED_OUT</code> and <code>CANCEL_REQUESTED</code> both consume a room. Checkout counts only three statuses, so <code>CANCEL_REQUESTED</code> — a booking that is still live until a human approves the cancellation — is treated as free inventory and resold. The room-block window differs by a day at the same time: search's <code>start_date &lt;= check_out</code> counts a block beginning the day the guest leaves; checkout's <code>start_date &lt; check_out</code> does not.</dd>
+
+      <dt>Fix</dt>
+      <dd>Extract one <code>OCCUPYING_STATUSES</code> constant and one date-overlap helper, and call them from both paths. <code>CANCEL_REQUESTED</code> belongs in the occupying set — the room isn't free until the cancellation is approved.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="high">
+    <div class="f-head">
+      <span class="f-id">BUG-08</span>
+      <h3 class="f-title">Promo usage and loyalty points are spent on unpaid bookings</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/guest_booking/bookings.py:407 — <code>promo.current_usage += 1</code></span>
+      <span>backend/app/guest_booking/bookings.py:526 — <code>points_balance -= points_used</code></span>
+      <span>backend/app/guest_booking/bookings.py:588 — committed at status <code>PENDING</code></span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>A guest opens checkout, applies a promo code, and closes the tab. The promo's usage counter is permanently consumed and their loyalty points are permanently gone — no payment was ever made.</dd>
+
+      <dt>Cause</dt>
+      <dd>Both counters are decremented and committed while the booking is still <code>PENDING</code>. Nothing releases them: there is no expiry sweep for abandoned bookings and no compensating write on the failure path. A 100-use promo can be exhausted by 100 abandoned checkouts.</dd>
+
+      <dt>Fix</dt>
+      <dd>Move both mutations to the confirmation transition — the <code>/verify</code> handler and the webhook — alongside the existing <code>_update_guest_loyalty</code> call, so they land only when payment does. Failing that, add a sweep that releases them for bookings left <code>PENDING</code> past a TTL.</dd>
+    </dl>
+  </article>
+
+  <!-- ================= MEDIUM ================= -->
+
+  <div class="band" data-sev="medium"><h2>Medium</h2><span class="count">BUG-09 – BUG-12</span></div>
+
+  <article class="finding" data-sev="medium">
+    <div class="f-head">
+      <span class="f-id">BUG-09</span>
+      <h3 class="f-title">Booking idempotency lock is a read-then-write race</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/guest_booking/bookings.py:115 — <code>get_value</code></span>
+      <span>backend/app/guest_booking/bookings.py:122 — <code>set_value</code></span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>A double-clicked submit, or a client retry, creates two bookings for the same guest, room type, and date.</dd>
+
+      <dt>Cause</dt>
+      <dd>The check and the claim are separate operations, so two concurrent requests both read &ldquo;no key&rdquo; and both proceed. This is precisely the race that <code>payments.py:160</code> documents having fixed with atomic <code>set_nx_ex</code> — the same fix was never applied here. The <code>FOR UPDATE</code> on <code>RoomType</code> serializes the inventory read but does nothing to stop two distinct bookings from being written.</dd>
+
+      <dt>Fix</dt>
+      <dd>Replace lines 115–122 with <code>await redis_client.set_nx_ex(idempotency_key, "locked", expire=30)</code> and 409 when it returns false, matching the payments path. While you're there: the lock is never released on any path, so a guest whose booking legitimately fails is locked out for the full 30 s — release it in the failure handlers.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="medium">
+    <div class="f-head">
+      <span class="f-id">BUG-10</span>
+      <h3 class="f-title"><code>settings</code> and <code>h_settings</code> can be read before assignment</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/guest_booking/bookings.py:291 — assigned only inside <code>if hotel:</code></span>
+      <span>backend/app/guest_booking/bookings.py:294–307, 542 — used unconditionally</span>
+      <span>backend/app/guest_booking/bookings.py:377 — same shape for <code>h_settings</code></span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd><code>UnboundLocalError</code> → a generic 500 from the catch-all at line 1077, with the real cause hidden from the guest and from the log message.</dd>
+
+      <dt>Cause</dt>
+      <dd>There is no module-level <code>settings</code> in this file — the module binds <code>app_settings</code> at line 51 — so when <code>session.get(Hotel, hotel_id)</code> returns <code>None</code>, the name at line 294 was never bound. Reachable whenever a <code>RoomType</code> outlives its hotel row.</dd>
+
+      <dt>Fix</dt>
+      <dd>Initialize <code>settings = {}</code> and <code>h_settings = {}</code> before the guards, or raise an explicit 404 when the hotel is missing rather than falling through with a half-initialized scope.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="medium">
+    <div class="f-head">
+      <span class="f-id">BUG-11</span>
+      <h3 class="f-title">AI price tool matches rooms by unanchored wildcard and takes the first hit</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/ai_engine/tools/actions.py:121 — <code>RoomType.name.ilike(f"%{room_name}%")</code></span>
+      <span>backend/app/ai_engine/tools/actions.py:124 — <code>.scalars().first()</code></span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>The hotelier approves &ldquo;set Deluxe to ₹4,000&rdquo; and Deluxe Suite is repriced instead — the confirmation dialog showed the room they meant, and the query picked a different one.</dd>
+
+      <dt>Cause</dt>
+      <dd>Two compounding issues. The pattern is unanchored, so <code>"Deluxe"</code> also matches <code>"Deluxe Suite"</code>, and <code>.first()</code> without an <code>ORDER BY</code> resolves the ambiguity arbitrarily — the winner can change between runs. Separately, <code>room_name</code> is interpolated straight into a <code>LIKE</code> pattern, so <code>%</code> and <code>_</code> from the model's output act as wildcards; <code>room_name="%"</code> matches the entire inventory and reprices whichever row comes back first. Not SQL injection — the value is parameterized — but the caller does not control which room it edits.</dd>
+
+      <dt>Fix</dt>
+      <dd>Escape <code>%</code>, <code>_</code> and <code>\</code> in <code>room_name</code> before building the pattern; prefer an exact case-insensitive match and fall back to prefix. When more than one row matches, return the candidate list and ask, rather than silently editing one.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="medium">
+    <div class="f-head">
+      <span class="f-id">BUG-12</span>
+      <h3 class="f-title">Payment locks leak on the error paths that need a retry most</h3>
+    </div>
+    <div class="loc">
+      <span>backend/app/guest_booking/payments.py:273–274 — hotel missing / paused</span>
+      <span>backend/app/guest_booking/payments.py:454 — signature failure</span>
+      <span>backend/app/guest_booking/payments.py:191–192 — same shape in create-order</span>
+    </div>
+    <dl>
+      <dt>Symptom</dt>
+      <dd>A guest whose verification fails once is locked out of retrying for 120 s and sees a bare 409 — mid-checkout, holding a captured payment.</dd>
+
+      <dt>Cause</dt>
+      <dd>Most failure branches in this handler carefully call <code>redis_client.delete_value(lock_key)</code> first. Three do not: the <code>Hotel not found</code> raise at 273, the <code>assert_hotel_not_paused</code> raise at 274, and the <code>SignatureVerificationError</code> handler at 454. The <code>except HTTPException: raise</code> passthrough forwards them without cleanup.</dd>
+
+      <dt>Fix</dt>
+      <dd>Wrap the handler body in <code>try/finally</code> and release the lock in <code>finally</code> on every non-success exit, rather than repeating the delete at each raise site.</dd>
+    </dl>
+  </article>
+
+  <!-- ================= LOW ================= -->
+
+  <div class="band" data-sev="low"><h2>Low</h2><span class="count">BUG-13 – BUG-20</span></div>
+
+  <article class="finding" data-sev="low">
+    <div class="f-head">
+      <span class="f-id">BUG-13</span>
+      <h3 class="f-title">Public room cache is read and invalidated but never written</h3>
+    </div>
+    <div class="loc"><span>backend/app/guest_booking/rooms.py:162 — the read · rates.py:22, calendar/helpers.py:35 — the invalidations</span></div>
+    <dl>
+      <dt>Cause</dt>
+      <dd>No <code>set_value</code> for <code>public:rooms:*</code> exists anywhere in the codebase — the comment at <code>rooms.py:170</code> (&ldquo;Cache removed to allow instant updates&rdquo;) records the write being deleted, but the read and both invalidation call sites were left in place. Every public search always misses and runs the full six-query fan-out.</dd>
+      <dt>Fix</dt>
+      <dd>Delete the dead read and both <code>delete_pattern</code> calls, or restore the write with a short TTL. Right now the code reads as if caching is on, which will mislead the next person who profiles this endpoint.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="low">
+    <div class="f-head">
+      <span class="f-id">BUG-14</span>
+      <h3 class="f-title">Webhook skips its amount check when the payload amount is absent</h3>
+    </div>
+    <div class="loc"><span>backend/app/guest_booking/payments.py:598</span></div>
+    <dl>
+      <dt>Cause</dt>
+      <dd><code>if paid_paise and paid_paise != expected_paise</code> — a zero or missing amount is falsy, so the guard is skipped entirely and line 626 then sets <code>paid_amount = booking.total_amount</code>, marking the booking fully paid on no evidence of amount.</dd>
+      <dt>Fix</dt>
+      <dd>Treat a missing amount as a validation failure, not a pass: reject when <code>paid_paise</code> is falsy <em>or</em> mismatched.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="low">
+    <div class="f-head">
+      <span class="f-id">BUG-15</span>
+      <h3 class="f-title">Webhook confirms booking existence before checking the signature</h3>
+    </div>
+    <div class="loc"><span>backend/app/guest_booking/payments.py:535–547</span></div>
+    <dl>
+      <dt>Cause</dt>
+      <dd>Routing to the right hotel's secret genuinely requires parsing the body first — that part is unavoidable and is documented. But the handler returns a <em>distinguishable</em> response for an unknown order (<code>{"status":"ignored","reason":"unknown order"}</code>) versus a known one (503 or 400), giving an unauthenticated caller a booking-ID oracle at 300 requests/minute.</dd>
+      <dt>Fix</dt>
+      <dd>Return an identical <code>200 {"status":"ok"}</code> for unknown orders, missing secrets, and bad signatures alike. Keep the detail in the logs.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="low">
+    <div class="f-head">
+      <span class="f-id">BUG-16</span>
+      <h3 class="f-title">Cancellation policy is read from <code>rooms[0]</code> for the whole booking</h3>
+    </div>
+    <div class="loc"><span>backend/app/guest_booking/cancellation.py:23</span></div>
+    <dl>
+      <dt>Cause</dt>
+      <dd>A booking mixing a refundable room with a non-refundable one is judged entirely by whichever room happens to be first in the list — in either direction, depending on order.</dd>
+      <dt>Fix</dt>
+      <dd>Compute the fee per room and sum, rather than treating the first room's terms as the booking's terms.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="low">
+    <div class="f-head">
+      <span class="f-id">BUG-17</span>
+      <h3 class="f-title">Non-refundable fee is charged against money never collected</h3>
+    </div>
+    <div class="loc"><span>backend/app/guest_booking/cancellation.py:31</span></div>
+    <dl>
+      <dt>Cause</dt>
+      <dd><code>cancellation_fee = booking.total_amount</code> ignores <code>paid_amount</code>. A pay-at-property booking that was never paid records a full-value retained fee, inflating whatever reporting reads that column.</dd>
+      <dt>Fix</dt>
+      <dd>Cap the retained fee at <code>booking.paid_amount</code>, or record the uncollected portion separately as a receivable.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="low">
+    <div class="f-head">
+      <span class="f-id">BUG-18</span>
+      <h3 class="f-title"><code>_update_guest_loyalty</code> swallows exceptions that poison the session</h3>
+    </div>
+    <div class="loc"><span>backend/app/guest_booking/_booking_helpers.py:118</span></div>
+    <dl>
+      <dt>Cause</dt>
+      <dd>The bare <code>except Exception</code> is meant to keep loyalty tracking from breaking a confirmation, and for pure-Python errors it does. But a failure during a flush leaves the SQLAlchemy transaction unusable, so the caller's next <code>commit()</code> fails with <code>PendingRollbackError</code> — and the original cause is already buried in a warning.</dd>
+      <dt>Fix</dt>
+      <dd>Use a nested transaction (<code>session.begin_nested()</code>) so a loyalty failure rolls back only its own savepoint and leaves the outer booking transaction intact.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="low">
+    <div class="f-head">
+      <span class="f-id">BUG-19</span>
+      <h3 class="f-title">Loyalty milestones fire only on exact equality</h3>
+    </div>
+    <div class="loc"><span>backend/app/guest_booking/_booking_helpers.py:88</span></div>
+    <dl>
+      <dt>Cause</dt>
+      <dd><code>total_completed_bookings == m.get("milestone_bookings", 0)</code> misses any guest who was already past the threshold when the hotelier configured it — they will never receive that reward. A milestone dict missing the key silently compares against <code>0</code> and can never match.</dd>
+      <dt>Fix</dt>
+      <dd>Track which milestones a guest has been awarded and grant any newly-reached-or-passed one, rather than testing for a single exact count.</dd>
+    </dl>
+  </article>
+
+  <article class="finding" data-sev="low">
+    <div class="f-head">
+      <span class="f-id">BUG-20</span>
+      <h3 class="f-title">Lead-time pricing uses server-local <code>date.today()</code></h3>
+    </div>
+    <div class="loc"><span>backend/app/guest_booking/bookings.py:184</span></div>
+    <dl>
+      <dt>Cause</dt>
+      <dd>Every other timestamp in this module goes through <code>utcnow()</code>; <code>lead_time_days</code> alone uses local time. On a non-UTC server this shifts lead-time pricing rules by a day near midnight — quietly, and only for some bookings.</dd>
+      <dt>Fix</dt>
+      <dd>Use <code>utcnow().date()</code> for consistency with the rest of the module. Worth checking the same expression at <code>bookings.py:380</code>.</dd>
+    </dl>
+  </article>
+
+  <!-- ================= CLOSING ================= -->
+
+  <section class="closing">
+    <h2>Notes on scope</h2>
+    <p>This pass covered the guest-facing booking, payment, cancellation, auth, and AI-tool paths — where money and inventory move. Everything listed was traced to a line and reasoned through against the surrounding code; nothing here is a pattern match.</p>
+    <p>Two things worth saying plainly:</p>
+    <ul>
+      <li><strong>The obvious attacks are already closed.</strong> Client-supplied totals, cross-tenant rate plans, negative add-ons, promo over-redemption, payment-amount tampering, and webhook signature forgery all have real, working guards with comments explaining them. BUG-01 matters precisely <em>because</em> that hardening exists — one field slipped through the net that caught everything around it.</li>
+      <li><strong>Most remaining defects are disagreements between two code paths</strong>, not mistakes within one: search versus checkout on what occupies a room (BUG-07), payments versus bookings on how to take a lock (BUG-09), the fee engine versus the booking writer on whose <code>price_per_night</code> is authoritative (BUG-01). Fixing those by extracting one shared definition will prevent the next one as well as the current one.</li>
+    </ul>
+    <p>Not covered: the frontend beyond the checkout payload, the channel-manager and rate-shopper integrations, and the superadmin surface. Those are worth a separate pass.</p>
+  </section>
+
+</div>
