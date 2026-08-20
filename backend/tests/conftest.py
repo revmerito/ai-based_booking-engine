@@ -63,6 +63,38 @@ async def init_test_db():
 
 
 # ---------------------------------------------------------------------------
+# Rate limiter isolation
+# ---------------------------------------------------------------------------
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limiter():
+    """Give every test a fresh rate-limit budget.
+
+    slowapi's storage is process-global, so tests hitting the same endpoint
+    from 127.0.0.1 share one counter. Tight limits (e.g. /public/bookings at
+    5/minute) meant simply ADDING a test could push unrelated tests over the
+    limit and fail them with 429 — a suite where test count is load-bearing.
+    Tests that assert limiting behaviour still exercise it within their own
+    test, since the reset happens between tests, not during one.
+    """
+    from app.core.utils.limiter import limiter
+
+    def _reset():
+        try:
+            limiter.reset()
+        except Exception:
+            storage = getattr(limiter, "_storage", None) or getattr(
+                getattr(limiter, "limiter", None), "storage", None
+            )
+            if storage is not None and hasattr(storage, "reset"):
+                storage.reset()
+
+    _reset()
+    yield
+    _reset()
+
+
+# ---------------------------------------------------------------------------
 # Seeded hotel + user (created once per session)
 # ---------------------------------------------------------------------------
 

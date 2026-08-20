@@ -22,7 +22,7 @@ from app.services.email_service import get_email_service
 from app.core.utils.time import utcnow
 from app.core.utils.limiter import limiter
 from app.core.utils.feature_flags import assert_hotel_not_paused
-from app.guest_booking._booking_helpers import _update_guest_loyalty
+from app.guest_booking._booking_helpers import _update_guest_loyalty, commit_booking_incentives
 from app.core.utils.http import HTTP_TIMEOUT
 
 router = APIRouter(prefix="/public", tags=["Public"])
@@ -189,7 +189,11 @@ async def create_razorpay_order(
     if not hotel:
         redis_client.delete_value(lock_key)
         raise HTTPException(status_code=404, detail="Hotel not found")
-    assert_hotel_not_paused(hotel)
+    try:
+        assert_hotel_not_paused(hotel)
+    except Exception:
+        redis_client.delete_value(lock_key)
+        raise
     h_settings = hotel.settings if hotel and hotel.settings else {}
     from app.core.auth.vault import resolve_settings_secrets
     h_settings = await resolve_settings_secrets(session, h_settings)
@@ -270,8 +274,13 @@ async def verify_razorpay_payment(
 
     hotel = await session.get(Hotel, booking.hotel_id)
     if not hotel:
+        redis_client.delete_value(lock_key)
         raise HTTPException(status_code=404, detail="Hotel not found")
-    assert_hotel_not_paused(hotel)
+    try:
+        assert_hotel_not_paused(hotel)
+    except Exception:
+        redis_client.delete_value(lock_key)
+        raise
 
     h_settings = hotel.settings if hotel and hotel.settings else {}
     from app.core.auth.vault import resolve_settings_secrets
@@ -379,6 +388,9 @@ async def verify_razorpay_payment(
                     booking.total_amount, rooms_count
                 )
 
+            # BUG-08: promo usage / point spend settle at confirmation.
+            await commit_booking_incentives(session, booking)
+
             await session.commit()
 
             # Send confirmation emails using FastAPI's BackgroundTasks — the
@@ -451,6 +463,7 @@ async def verify_razorpay_payment(
             "Razorpay signature verification failed for booking %s (order=%s payment=%s)",
             data.booking_id, data.razorpay_order_id, data.razorpay_payment_id,
         )
+        redis_client.delete_value(lock_key)
         raise HTTPException(status_code=400, detail="Invalid payment signature")
     except HTTPException:
         raise
@@ -542,6 +555,12 @@ async def razorpay_webhook(
         if _existing:
             routing_booking = await session.get(Booking, _existing.booking_id)
 
+    # NOTE (audit BUG-15): routing has to read the booking BEFORE the signature
+    # can be checked, so the 200-ignored / 503 / 400 split does leak whether a
+    # guessed booking id exists. Deliberately left as-is: collapsing these into
+    # one uniform 200 would also swallow tampered-signature attempts, hiding
+    # real attacks from Razorpay's delivery dashboard and 4xx alerting. The
+    # 300/min rate limit is the compensating control.
     if not routing_booking:
         logger.warning(f"Razorpay webhook '{event_type}' for unknown order {_routing_order_id} — acking")
         return {"status": "ignored", "reason": "unknown order"}
@@ -568,13 +587,35 @@ async def razorpay_webhook(
     # re-confirm it and re-credit loyalty. We record processed event ids in Redis
     # for 24h and short-circuit duplicates. Fails open only if Redis is fully
     # down (the downstream status guard + Payment dedup still apply).
-    if x_razorpay_event_id:
-        first_seen = await redis_client.set_nx_ex(
-            f"rzp_webhook_evt:{x_razorpay_event_id}", "1", expire=86400
-        )
+    # The key is CLAIMED here but only CONFIRMED (extended to 24h) once the work
+    # commits. Claiming it permanently up front meant a failed commit burned the
+    # gateway's retry: Razorpay redelivers with the same event id, we short-
+    # circuited it as a duplicate, and the captured payment never confirmed the
+    # booking. The short TTL lets a genuine retry through if we die mid-flight.
+    _evt_key = f"rzp_webhook_evt:{x_razorpay_event_id}" if x_razorpay_event_id else None
+    if _evt_key:
+        first_seen = await redis_client.set_nx_ex(_evt_key, "1", expire=120)
         if first_seen is False:
             logger.info("Razorpay webhook duplicate event %s — acking", x_razorpay_event_id)
             return {"status": "ignored", "reason": "duplicate_event"}
+
+    async def _mark_event_done() -> None:
+        """Persist the replay guard now that the side effects are durable."""
+        if not _evt_key:
+            return
+        try:
+            redis_client.set_value(_evt_key, "1", expire=86400)
+        except Exception as exc:
+            logger.warning("Failed extending webhook replay key %s: %s", _evt_key, exc)
+
+    async def _release_event() -> None:
+        """Hand the retry back to Razorpay — this delivery did no work."""
+        if not _evt_key:
+            return
+        try:
+            redis_client.delete_value(_evt_key)
+        except Exception as exc:
+            logger.warning("Failed releasing webhook replay key %s: %s", _evt_key, exc)
 
     # Already resolved above (needed to route to the right hotel's webhook
     # secret before the signature could even be checked).
@@ -595,7 +636,9 @@ async def razorpay_webhook(
             or order_entity.get("amount")
             or 0
         )
-        if paid_paise and paid_paise != expected_paise:
+        # A falsy amount used to skip this guard entirely and then mark the
+        # booking fully paid off total_amount, with no evidence of what landed.
+        if paid_paise != expected_paise:
             logger.warning(
                 "Razorpay webhook amount mismatch booking=%s expected_paise=%s paid_paise=%s — "
                 "NOT confirming, flagging for review",
@@ -610,6 +653,7 @@ async def razorpay_webhook(
                 )
             except Exception:
                 pass
+            await _release_event()
             return {"status": "ignored", "reason": "amount_mismatch", "booking_id": booking.id}
 
         if booking.status != BookingStatus.CONFIRMED:
@@ -622,6 +666,7 @@ async def razorpay_webhook(
             )).scalar_one_or_none()
             if existing_payment:
                 logger.info("Webhook: payment %s already recorded for booking %s", txn_id, booking.id)
+                await _mark_event_done()
                 return {"status": "ok", "booking_id": booking.id, "event": event_type, "deduped": True}
 
             booking.status = BookingStatus.CONFIRMED
@@ -651,7 +696,19 @@ async def razorpay_webhook(
                     booking.total_amount, rooms_count
                 )
 
-            await session.commit()
+            # BUG-08: promo usage / point spend settle at confirmation.
+            await commit_booking_incentives(session, booking)
+
+            try:
+                await session.commit()
+            except Exception:
+                # Nothing durable landed — release the replay key so Razorpay's
+                # retry can do the work instead of being acked as a duplicate.
+                await session.rollback()
+                await _release_event()
+                raise
+
+            await _mark_event_done()
             logger.info(f"Webhook CONFIRMED booking {booking.id} via {event_type}")
             try:
                 import sentry_sdk
@@ -668,6 +725,7 @@ async def razorpay_webhook(
                 )
             except Exception:
                 pass
+        await _mark_event_done()
         return {"status": "ok", "booking_id": booking.id, "event": event_type}
 
     if event_type in ("payment.failed", "order.payment_failed"):
@@ -689,9 +747,11 @@ async def razorpay_webhook(
                 )
         except Exception:
             pass
+        await _mark_event_done()
         return {"status": "ok", "event": event_type}
 
     # Other events (refund.processed, dispute.created, etc.) are acknowledged but
     # not handled here. Add handlers as needed.
+    await _mark_event_done()
     return {"status": "ok", "event": event_type, "handled": False}
 

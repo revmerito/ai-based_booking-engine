@@ -150,6 +150,13 @@ class Booking(BookingBase, table=True):
     # Abandoned-booking recovery: timestamp of the last recovery nudge sent
     # (WhatsApp/email). NULL = never nudged. Prevents re-spamming the guest.
     recovery_sent_at: Optional[datetime] = Field(default=None)
+
+    # True once this booking's promo usage and loyalty-point spend have been
+    # applied. Promo/point consumption happens at CONFIRMATION, not creation —
+    # an abandoned PENDING checkout must not burn a limited promo or the
+    # guest's points. Also makes the apply idempotent across the two
+    # confirmation paths (/razorpay/verify and the webhook).
+    incentives_committed: bool = Field(default=False)
     
     # Relationships
     hotel: Optional["Hotel"] = Relationship(back_populates="bookings")

@@ -18,7 +18,7 @@ _migration_logger = logging.getLogger(__name__)
 # Bump this integer whenever new inline patches are added below.
 # First boot after a bump re-runs the full patch loop; all subsequent boots
 # read this version from _staybooker_schema_version and return in < 1 s.
-_SCHEMA_PATCH_VERSION = 13
+_SCHEMA_PATCH_VERSION = 14
 
 
 def _is_idempotent_migration_error(err: Exception) -> bool:
@@ -168,7 +168,10 @@ async def init_db():
     for col, col_type in [
         ("cancellation_fee", "NUMERIC DEFAULT 0.00"),
         ("refund_amount", "NUMERIC DEFAULT 0.00"),
-        ("refund_status", "VARCHAR(50) DEFAULT 'none'")
+        ("refund_status", "VARCHAR(50) DEFAULT 'none'"),
+        # Promo/point spend is applied at confirmation, not creation; this flag
+        # records that it happened so the two confirmation paths can't double-apply.
+        ("incentives_committed", "BOOLEAN DEFAULT FALSE"),
     ]:
         try:
             async with engine.begin() as conn:

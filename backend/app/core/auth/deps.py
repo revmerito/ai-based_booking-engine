@@ -219,8 +219,15 @@ async def get_current_active_user(
     if current_user.hotel and not current_user.hotel.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Hotel is deactivated")
 
-    # Check if token has been force-revoked by superadmin
-    token_prefix = token[:16] if token else ""
+    # Per-token session fingerprint. This used to be token[:16], which is the
+    # base64 of the JWT header's first 12 bytes — literally the same constant
+    # ("eyJhbGciOiJIUzI1") for every HS256 token regardless of kid. That
+    # collapsed all of a user's devices into one Redis key, and made the
+    # superadmin force-logout write a single global revocation key that would
+    # have logged out every user on the platform. Hash the whole token instead:
+    # per-token, per-device, and no raw token material in Redis keys.
+    import hashlib
+    token_prefix = hashlib.sha256(token.encode()).hexdigest()[:32] if token else ""
     try:
         from app.superadmin.platform.sessions import is_token_revoked, record_session
         if is_token_revoked(token_prefix):
