@@ -116,16 +116,36 @@ async def logic_update_room_price(session, user, room_name: str, new_price: floa
     if new_price > 1000000:
         return "ERROR: Price seems unreasonably high. Maximum allowed is 10,00,000."
     
+    # LIKE-pattern injection guard: room_name comes from the model's tool call,
+    # so an unescaped "%" or "_" acts as a wildcard — room_name="%" matched the
+    # entire inventory and repriced whichever row came back first.
+    escaped = room_name.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+
+    # Exact (case-insensitive) match wins; only fall back to a contains-search
+    # when nothing matches exactly, so "Deluxe" can't silently reprice
+    # "Deluxe Suite" while the confirmation dialog showed the room they meant.
     query = select(RoomType).where(
         RoomType.hotel_id == user.hotel_id,
-        RoomType.name.ilike(f"%{room_name}%")
+        RoomType.name.ilike(escaped, escape="\\"),
     )
-    result = await session.execute(query)
-    room = result.scalars().first()
-    
-    if not room:
+    matches = (await session.execute(query)).scalars().all()
+    if not matches:
+        query = select(RoomType).where(
+            RoomType.hotel_id == user.hotel_id,
+            RoomType.name.ilike(f"%{escaped}%", escape="\\"),
+        ).order_by(RoomType.name)
+        matches = (await session.execute(query)).scalars().all()
+
+    if not matches:
         return f"Room '{room_name}' not found."
-    
+    if len(matches) > 1:
+        names = ", ".join(f"'{m.name}'" for m in matches[:10])
+        return (
+            f"ERROR: '{room_name}' matches {len(matches)} room types ({names}). "
+            "Ask which one they mean and call this again with the exact name."
+        )
+    room = matches[0]
+
     old_price = room.base_price
     room.base_price = new_price
     session.add(room)

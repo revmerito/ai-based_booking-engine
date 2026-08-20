@@ -41,7 +41,16 @@ from ._schemas import (
     PublicBookingCreate,
     PublicBookingResponse,
 )
-from ._booking_helpers import generate_booking_number, _update_guest_loyalty
+from ._booking_helpers import (
+    generate_booking_number,
+    _update_guest_loyalty,
+    commit_booking_incentives,
+)
+from app.bookings.inventory import (
+    OCCUPYING_STATUSES,
+    block_covers_day,
+    booking_covers_day,
+)
 from app.revenue.rate_signals import bump_rate_version
 
 import logging
@@ -111,19 +120,32 @@ async def create_public_booking(
     room_type_id = booking_data.rooms[0].room_type_id
     idempotency_key = f"booking_lock:{booking_data.guest.email}:{room_type_id}:{booking_data.check_in}"
 
+    # Atomic claim (SET NX EX). The previous get-then-set was racy: two
+    # concurrent submits both read "no key" and both created a booking. Same
+    # fix already applied to the payment locks in guest_booking/payments.py.
+    lock_acquired = False
     try:
-        is_locked = redis_client.get_value(idempotency_key)
-        if is_locked:
+        lock_acquired = await redis_client.set_nx_ex(idempotency_key, "locked", expire=30)
+        if lock_acquired is False:
             logger.warning(f"Duplicate booking attempt blocked: {idempotency_key}")
             raise HTTPException(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="A booking attempt is already in progress. Please wait a moment.",
             )
-        redis_client.set_value(idempotency_key, "locked", expire=30)
     except HTTPException:
         raise
     except Exception as e:
         logger.error(f"Redis idempotency check failed: {e}")
+
+    def _release_booking_lock() -> None:
+        """Free the idempotency slot so a guest whose booking failed can retry
+        immediately instead of waiting out the 30s TTL."""
+        if not lock_acquired:
+            return
+        try:
+            redis_client.delete_value(idempotency_key)
+        except Exception as exc:
+            logger.warning(f"Failed releasing booking lock {idempotency_key}: {exc}")
 
     try:
         # Lock RoomTypes to prevent race conditions during inventory check
@@ -145,7 +167,7 @@ async def create_public_booking(
         overlapping_bookings = (await session.execute(
             select(Booking).where(
                 Booking.hotel_id == hotel_id,
-                Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.PENDING, BookingStatus.CHECKED_IN]),
+                Booking.status.in_(OCCUPYING_STATUSES),
                 and_(Booking.check_in < booking_data.check_out, Booking.check_out > booking_data.check_in),
             )
         )).scalars().all()
@@ -181,7 +203,16 @@ async def create_public_booking(
                 PricingRule.is_active == True,  # noqa: E712
             )
         )).scalars().all()
-        lead_time_days = (booking_data.check_in - date.today()).days
+        # utcnow() everywhere in this module — date.today() is server-local and
+        # shifted lead-time pricing by a day near midnight on non-UTC hosts.
+        lead_time_days = (booking_data.check_in - utcnow().date()).days
+
+        # Rooms already claimed by EARLIER entries in THIS payload, keyed by
+        # (room_type_id, day). overlapping_bookings is a snapshot taken before
+        # this loop, so without this tally a payload repeating the same room
+        # type N times passes the availability check N times against a single
+        # remaining unit.
+        claimed_in_request: dict = {}
 
         # Per-room: availability check + server-side price recomputation.
         # server_room_charges retains the SERVER-computed total/nightly per room
@@ -210,16 +241,18 @@ async def create_public_booking(
 
                 booked_on_day = sum(
                     1 for b in overlapping_bookings
-                    if b.check_in <= curr_day < b.check_out
+                    if booking_covers_day(b.check_in, b.check_out, curr_day)
                     for rb in b.rooms
                     if rb.get("room_type_id") == rt.id
                 )
                 blocked_on_day = sum(
                     bl.blocked_count for bl in overlapping_blocks
-                    if bl.room_type_id == rt.id and bl.start_date <= curr_day <= bl.end_date
+                    if bl.room_type_id == rt.id
+                    and block_covers_day(bl.start_date, bl.end_date, curr_day)
                 )
+                claimed_on_day = claimed_in_request.get((rt.id, d_str), 0)
 
-                available = rt.total_inventory - booked_on_day - blocked_on_day
+                available = rt.total_inventory - booked_on_day - blocked_on_day - claimed_on_day
                 if available <= 0:
                     raise HTTPException(
                         status_code=status.HTTP_409_CONFLICT,
@@ -241,6 +274,10 @@ async def create_public_booking(
                     occupancy_pct=occupancy_pct,
                     lead_time_days=lead_time_days,
                 )
+                # This room now holds a unit for this night, so later entries in
+                # the same payload see one fewer.
+                claimed_in_request[(rt.id, d_str)] = claimed_on_day + 1
+
                 nightly_total = dynamic_price + plan_modifier
                 extra_adults = max(0, room_req.guests - rt.base_occupancy)
                 if extra_adults > 0:
@@ -286,9 +323,12 @@ async def create_public_booking(
             await session.flush()
 
         hotel = await session.get(Hotel, hotel_id)
-        if hotel:
-            assert_hotel_not_paused(hotel)
-            settings = hotel.settings or {}
+        # A RoomType that outlived its hotel row left `settings` unbound and
+        # turned every read below into an UnboundLocalError 500. Fail cleanly.
+        if not hotel:
+            raise HTTPException(status_code=404, detail="Hotel not found")
+        assert_hotel_not_paused(hotel)
+        settings = hotel.settings or {}
 
         # Validate payment mode
         hotel_payment_mode = settings.get("payment_mode", "both")
@@ -371,11 +411,10 @@ async def create_public_booking(
         tax_amount = round(room_tax_amount + addon_tax_amount, 2)
         total_before_discount = subtotal_amount + tax_amount
 
-        hotel_model = await session.get(Hotel, hotel_id)
-        if hotel_model:
-            assert_hotel_not_paused(hotel_model)
-            h_settings = hotel_model.settings or {}
-        chain_id = hotel_model.chain_id if hotel_model else None
+        # `hotel` was already fetched, pause-checked and proven non-None above;
+        # this used to re-fetch the same row and bind a dead `h_settings` that
+        # was overwritten before its first read.
+        chain_id = hotel.chain_id
 
         # Promo code discount
         from datetime import date as _date
@@ -404,8 +443,10 @@ async def create_public_booking(
                 else:
                     discount_amount = promo.discount_value
                 discount_amount = min(discount_amount, total_before_discount)
-                promo.current_usage = (promo.current_usage or 0) + 1
-                session.add(promo)
+                # Usage is bumped at CONFIRMATION (commit_booking_incentives),
+                # not here — an abandoned PENDING checkout must not burn a
+                # limited promo. The FOR UPDATE above still serialises the
+                # max_usage read against concurrent redemptions.
 
         # Seasonal auto-apply promotion. Only when the guest didn't already get a
         # discount from a typed code. We pick the best in-window deal for this
@@ -435,8 +476,7 @@ async def create_public_booking(
                     best_promo = ap
             if best_promo:
                 discount_amount = best_discount
-                best_promo.current_usage = (best_promo.current_usage or 0) + 1
-                session.add(best_promo)
+                # Usage bumped at confirmation, same as the typed-code path.
                 effective_promo_code = best_promo.code or best_promo.name
 
         # Stay-offer discount (night-threshold upsell). Computed entirely server-side
@@ -522,9 +562,10 @@ async def create_public_booking(
             )
             redeemable_value = booking_data.redeem_points * point_value
             points_redeemed = min(redeemable_value, total_before_discount - discount_amount)
+            # Balance is debited at CONFIRMATION (commit_booking_incentives).
+            # Deducting here meant an abandoned checkout silently ate the
+            # guest's points with nothing to give them back.
             points_used = points_redeemed / point_value if point_value > 0 else points_redeemed
-            loyal.points_balance = float(loyal.points_balance) - points_used
-            session.add(loyal)
 
         # Never allow the charge to go negative (stacked discounts/points are
         # each capped above, but clamp as a final guard).
@@ -541,7 +582,7 @@ async def create_public_booking(
         # Build rooms list with frozen cancellation policy
         hotel_policy = settings.get("cancellation_policy")
         rooms_list = []
-        for room in booking_data.rooms:
+        for room_idx, room in enumerate(booking_data.rooms):
             rt = locked_room_types.get(room.room_type_id)
             cancellation_policy = rt.cancellation_policy if rt else None
             is_refundable = True
@@ -569,6 +610,13 @@ async def create_public_booking(
                         if is_refundable else "Non-refundable"
                     )
             room_dict = room.model_dump()
+            # Persist the SERVER-recomputed money, never the client's. Only
+            # total_price was validated against the recomputation above;
+            # price_per_night went in unchecked and is read back later by
+            # calculate_cancellation_fee as the authoritative nightly rate, so a
+            # submitted price_per_night of 0 bought a free late cancellation.
+            room_dict["total_price"] = server_room_charges[room_idx]["total"]
+            room_dict["price_per_night"] = server_room_charges[room_idx]["nightly"]
             room_dict["cancellation_policy"] = cancellation_policy
             room_dict["is_refundable"] = is_refundable
             room_dict["cancellation_hours"] = cancellation_hours
@@ -603,6 +651,8 @@ async def create_public_booking(
         if booking_data.payment_method == "pay_at_property":
             booking.status = BookingStatus.CONFIRMED
             session.add(booking)
+            # Confirmed on the spot, so the promo/point spend settles now.
+            await commit_booking_incentives(session, booking)
             await _update_guest_loyalty(session, hotel_id, guest.email, booking.total_amount, len(booking_data.rooms))
             await session.commit()
 
@@ -671,8 +721,12 @@ async def create_public_booking(
         )
 
     except HTTPException:
+        # Sold out, price moved, validation rejected — all retryable, so hand the
+        # idempotency slot back instead of making the guest wait out the TTL.
+        _release_booking_lock()
         raise
     except Exception as e:
+        _release_booking_lock()
         logger.exception("Public booking error")
         raise HTTPException(status_code=500, detail="Booking could not be completed. Please try again.")
 
@@ -993,16 +1047,20 @@ async def public_cancel_request(request: Request, data: GuestCancelRequest, sess
     booking = (await session.execute(
         select(Booking).where(Booking.booking_number == data.booking_number)
     )).scalar_one_or_none()
-    if not booking:
+    # Verify the guest BEFORE branching on status. The status checks used to run
+    # first, so a 404-vs-400 split told anyone holding a guessed booking number
+    # whether it existed and what state it was in, with no email required.
+    # Booking numbers are BK{YYYYMMDD}{6-hex} — dated and only 24 bits of
+    # entropy — so the same opaque 404 now covers "no such booking" and
+    # "email doesn't match".
+    guest = await session.get(Guest, booking.guest_id) if booking else None
+    if not booking or not guest or guest.email.lower().strip() != data.email.lower().strip():
         raise HTTPException(status_code=404, detail="Booking not found")
+
     if booking.status == BookingStatus.CANCELLED:
         raise HTTPException(status_code=400, detail="Booking is already cancelled")
     if booking.status == BookingStatus.CANCEL_REQUESTED:
         raise HTTPException(status_code=400, detail="Cancellation request is already pending approval")
-
-    guest = await session.get(Guest, booking.guest_id)
-    if not guest or guest.email.lower().strip() != data.email.lower().strip():
-        raise HTTPException(status_code=403, detail="Invalid guest email verification")
 
     from app.guest_booking.cancellation import calculate_cancellation_fee
     fee, refund, ref_status = calculate_cancellation_fee(booking)
@@ -1035,16 +1093,15 @@ async def public_cancel_confirm(request: Request, data: GuestCancelRequest, sess
     booking = (await session.execute(
         select(Booking).where(Booking.booking_number == data.booking_number).with_for_update()
     )).scalar_one_or_none()
-    if not booking:
+    # Guest verification precedes every status branch — see cancel-request.
+    guest = await session.get(Guest, booking.guest_id) if booking else None
+    if not booking or not guest or guest.email.lower().strip() != data.email.lower().strip():
         raise HTTPException(status_code=404, detail="Booking not found")
+
     if booking.status == BookingStatus.CANCELLED:
         return {"status": "already_cancelled", "message": "Booking is already cancelled"}
     if booking.status == BookingStatus.CANCEL_REQUESTED:
         return {"status": "already_requested", "message": "Cancellation request is already pending approval"}
-
-    guest = await session.get(Guest, booking.guest_id)
-    if not guest or guest.email.lower().strip() != data.email.lower().strip():
-        raise HTTPException(status_code=403, detail="Invalid guest email verification")
 
     from app.guest_booking.cancellation import calculate_cancellation_fee
     fee, refund, ref_status = calculate_cancellation_fee(booking)

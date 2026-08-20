@@ -11,6 +11,7 @@ from app.core.auth.deps import DbSession
 from app.brand_console.hotel import Hotel, HotelRead
 from app.rooms.room import RoomType, RoomTypeRead, RoomBlock
 from app.bookings.booking import Booking, BookingStatus, Guest
+from app.bookings.inventory import OCCUPYING_STATUSES
 from app.rate_plans.rates_model import RatePlan, RoomRate
 from app.rate_plans.promo import PromoCode
 from app.core.utils.time import utcnow
@@ -157,14 +158,10 @@ async def search_public_rooms(
 
     # Short-lived cache for public searches to prevent DB hammering
     # Keys include all search parameters
-    cache_key = f"public:rooms:{hotel_id}:{check_in}:{check_out}:{guests}:{adults}:{children}:{rooms_count}:{promo_code}"
-    try:
-        cached = redis_client.get_value(cache_key)
-        if cached:
-            return json.loads(cached)
-    except Exception as e:
-        logger.error(f"Failed to get rooms cache: {e}")
-
+    # NOTE: there is deliberately no `public:rooms:*` cache here. The write was
+    # removed to let inventory/rate edits show up instantly; the read was left
+    # behind and could never hit, so it was pure overhead. clear_availability_cache()
+    # still busts the key pattern harmlessly for older deploys.
     from datetime import timedelta
     def addDays(d, num):
         return d + timedelta(days=num)
@@ -262,9 +259,12 @@ async def search_public_rooms(
     # If no rate plans exist, virtual "Standard Rate" will be generated per room below
 
     # 2. Get overlapping bookings
+    # Same occupancy rule as checkout (app/bookings/inventory.py). This used to
+    # be "anything not CANCELLED", which counted CHECKED_OUT stays as occupied
+    # and hid rooms checkout would still sell.
     booking_query = select(Booking).where(
         Booking.hotel_id == hotel_id,
-        Booking.status != BookingStatus.CANCELLED,
+        Booking.status.in_(OCCUPYING_STATUSES),
         and_(
             Booking.check_in < check_out,
             Booking.check_out > check_in
@@ -274,10 +274,13 @@ async def search_public_rooms(
     existing_bookings = booking_result.scalars().all()
 
     # 3. Get overlapping blocks
+    # start_date < check_out (not <=): a block starting the morning the guest
+    # leaves does not touch any night of this stay. Checkout already used <,
+    # so search was reporting a day more unavailability than checkout enforced.
     block_query = select(RoomBlock).where(
         RoomBlock.hotel_id == hotel_id,
         and_(
-            RoomBlock.start_date <= check_out,
+            RoomBlock.start_date < check_out,
             RoomBlock.end_date >= check_in
         )
     )

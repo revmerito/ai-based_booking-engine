@@ -578,7 +578,39 @@ class TestPublicCancellation:
             "booking_number": info["booking_number"],
             "email": "hacker@evil.com",   # wrong email
         })
-        assert r.status_code == 403
+        # 404, not 403: a wrong email must be indistinguishable from a booking
+        # number that doesn't exist, or the endpoint confirms which guessed
+        # booking numbers are real.
+        assert r.status_code == 404
+
+    async def test_cancel_request_unknown_booking_looks_identical(self, client: AsyncClient, seeded_hotel: Hotel):
+        """Wrong email and unknown booking number must be indistinguishable."""
+        info = await self._create_confirmed_booking(seeded_hotel)
+
+        wrong_email = await client.post("/api/v1/public/bookings/cancel-request", json={
+            "booking_number": info["booking_number"],
+            "email": "hacker@evil.com",
+        })
+        unknown = await client.post("/api/v1/public/bookings/cancel-request", json={
+            "booking_number": "BK20260101ZZZZZZ",
+            "email": "hacker@evil.com",
+        })
+        assert wrong_email.status_code == unknown.status_code == 404
+        assert wrong_email.json() == unknown.json()
+
+    async def test_cancel_confirm_does_not_leak_status_without_email(self, client: AsyncClient, seeded_hotel: Hotel):
+        """Cancelling, then probing with a wrong email, must not reveal that the
+        booking is already cancelled."""
+        info = await self._create_confirmed_booking(seeded_hotel)
+        first = await client.post("/api/v1/public/bookings/cancel-confirm", json=info)
+        assert first.status_code == 200
+
+        probe = await client.post("/api/v1/public/bookings/cancel-confirm", json={
+            "booking_number": info["booking_number"],
+            "email": "hacker@evil.com",
+        })
+        assert probe.status_code == 404
+        assert "already_cancelled" not in probe.text
 
     async def test_cancel_confirm_cancels_booking(self, client: AsyncClient, seeded_hotel: Hotel):
         info = await self._create_confirmed_booking(seeded_hotel)
