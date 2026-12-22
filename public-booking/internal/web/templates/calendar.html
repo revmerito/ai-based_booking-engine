@@ -1,0 +1,9 @@
+{{define "calendar"}}
+<details class="panel" id="calendar-preview">
+  <summary>{{t $.Language "Flexible dates and starting rates"}}</summary>
+  <p>Prices are previews per room per night. Your selected stay's final price, occupancy, policies and tax are checked at checkout.</p>
+  <label>{{t $.Language "Calendar month"}}<input id="calendar-month" type="month" value="{{.Month}}"></label>
+  <p id="calendar-status" role="status" aria-live="polite"></p>
+  <div id="calendar-days" class="calendar-grid" aria-label="Daily starting rates"></div>
+</details>
+{{end}}

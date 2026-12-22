@@ -37,9 +37,14 @@ reportlab
 requests
 requests-cache
 retry-requests
-sentry-sdk[fastapi]
+# Keep the configured 2.x privacy API; 3.x removes send_default_pii and changes
+# collection defaults. Upgrade the integration explicitly before taking 3.x.
+sentry-sdk[fastapi]>=2.64,<3
 slowapi
-sqlmodel
+# Preserve the existing UTC-naive PostgreSQL schema shared with Go. SQLModel
+# 0.0.45 changes inferred datetime storage; upgrade with an explicit DB migration.
+sqlmodel==0.0.44
+sqlalchemy[asyncio]
 supabase
 user-agents
 scrapling

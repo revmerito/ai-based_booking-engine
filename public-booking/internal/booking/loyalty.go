@@ -1,0 +1,91 @@
+package booking
+
+import (
+	"context"
+	"crypto/rand"
+	"fmt"
+	"strings"
+
+	"github.com/jackc/pgx/v5"
+)
+
+func awardLoyalty(ctx context.Context, tx pgx.Tx, id string) error {
+	b, err := one(ctx, tx, `SELECT jsonb_build_object('hotel_id',h.id,'chain_id',h.chain_id,'email',g.email,'total',b.total_amount,'rooms',b.rooms) FROM bookings b JOIN hotels h ON h.id=b.hotel_id JOIN guests g ON g.id=b.guest_id WHERE b.id=$1`, id)
+	if err != nil {
+		return err
+	}
+	programs, err := objects(ctx, tx, `SELECT to_jsonb(p) FROM loyalty_programs p WHERE is_active=true AND (hotel_id=$1 OR ($2<>'' AND chain_id=$2)) ORDER BY hotel_id NULLS LAST,id LIMIT 1`, str(b, "hotel_id", ""), str(b, "chain_id", ""))
+	if err != nil {
+		return err
+	}
+	if len(programs) == 0 {
+		return nil
+	}
+	p := programs[0]
+	tag, err := tx.Exec(ctx, `INSERT INTO public_loyalty_awards(booking_id) VALUES($1) ON CONFLICT DO NOTHING`, id)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() == 0 {
+		return nil
+	}
+	scope := str(b, "chain_id", str(b, "hotel_id", ""))
+	email := strings.ToLower(str(b, "email", ""))
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, scope+":"+email+":loyalty"); err != nil {
+		return err
+	}
+	wallets, err := objects(ctx, tx, `SELECT to_jsonb(l) FROM guest_loyalty l WHERE lower(guest_email)=$1 AND (($2<>'' AND chain_id=$2) OR ($2='' AND hotel_id=$3)) ORDER BY id FOR UPDATE`, email, str(b, "chain_id", ""), str(b, "hotel_id", ""))
+	if err != nil {
+		return err
+	}
+	if len(wallets) > 1 {
+		return fault(503, "Duplicate guest wallets require reconciliation")
+	}
+	var wallet object
+	if len(wallets) == 0 {
+		wallet = object{"id": rand.Text(), "total_completed_bookings": 0.0, "rewards_earned": 0.0}
+		_, err = tx.Exec(ctx, `INSERT INTO guest_loyalty(id,hotel_id,chain_id,guest_email,total_completed_bookings,total_rooms_booked,total_spend,rewards_earned,points_balance,created_at,updated_at) VALUES($1,$2,NULLIF($3,''),$4,0,0,0,0,0,now(),now())`, str(wallet, "id", ""), str(b, "hotel_id", ""), str(b, "chain_id", ""), email)
+		if err != nil {
+			return err
+		}
+	} else {
+		wallet = wallets[0]
+	}
+	points := 0.0
+	if flag(p, "points_enabled", false) {
+		points = num(b, "total", 0) * max(0, num(p, "points_per_currency", 0))
+	}
+	rooms, _ := b["rooms"].([]any)
+	completed := int(num(wallet, "total_completed_bookings", 0)) + 1
+	if _, err = tx.Exec(ctx, `UPDATE guest_loyalty SET total_completed_bookings=total_completed_bookings+1,total_rooms_booked=total_rooms_booked+$2,total_spend=total_spend+$3,points_balance=points_balance+$4,last_booking_at=now(),updated_at=now() WHERE id=$1`, str(wallet, "id", ""), len(rooms), num(b, "total", 0), points); err != nil {
+		return err
+	}
+	if _, err = tx.Exec(ctx, `UPDATE bookings SET loyalty_points_earned=$2 WHERE id=$1`, id, points); err != nil {
+		return err
+	}
+	milestones, _ := p["milestones"].([]any)
+	if len(milestones) == 0 && num(p, "milestone_bookings", 0) > 0 {
+		milestones = []any{object{"milestone_bookings": num(p, "milestone_bookings", 0), "reward_type": str(p, "reward_type", "percentage"), "reward_value": num(p, "reward_value", 10)}}
+	}
+	for _, item := range milestones {
+		m, ok := item.(map[string]any)
+		if !ok || int(num(m, "milestone_bookings", 0)) != completed {
+			continue
+		}
+		kind, value := str(m, "reward_type", "percentage"), num(m, "reward_value", 10)
+		if kind == "free_night" {
+			kind = "percentage"
+			value = 100
+		}
+		code := "LOYAL-" + strings.ToUpper(rand.Text()[:12]) + fmt.Sprintf("-%d", completed)
+		_, err = tx.Exec(ctx, `INSERT INTO promo_codes(id,hotel_id,chain_id,code,description,discount_type,discount_value,start_date,end_date,max_usage,current_usage,is_active,auto_apply,created_at) VALUES($1,$2,NULLIF($3,''),$4,$5,$6,$7,CURRENT_DATE,CURRENT_DATE+180,1,0,true,false,now())`, rand.Text(), str(b, "hotel_id", ""), str(b, "chain_id", ""), code, "Loyalty reward for "+email, kind, value)
+		if err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE guest_loyalty SET rewards_earned=rewards_earned+1 WHERE id=$1`, str(wallet, "id", "")); err != nil {
+			return err
+		}
+		break
+	}
+	return nil
+}

@@ -13,6 +13,8 @@ class Settings(BaseSettings):
     
     # Database - Supabase (Production Cloud)
     DATABASE_URL: str = "postgresql+asyncpg://postgres:postgres@127.0.0.1:5433/hotelier_hub"
+    # Server-to-server webhook routing only; all native payment logic stays in Go.
+    PUBLIC_BOOKING_GO_URL: str = ""
 
     # Connection pool sizing (per worker). Keep
     # DB_POOL_SIZE * WEB_CONCURRENCY * replicas <= Supabase connection limit.

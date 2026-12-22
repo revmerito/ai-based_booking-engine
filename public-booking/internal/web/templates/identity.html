@@ -1,0 +1,12 @@
+{{define "email-proof"}}
+<fieldset class="identity">
+  <legend>{{t $.Language "Verify guest email"}}</legend>
+  <p>Use a verification code to access rewards or manage a booking from another browser.</p>
+  <button type="button" id="send-code">{{t $.Language "Send verification code"}}</button>
+  <label>{{t $.Language "Verification code"}}
+    <input id="identity-code" inputmode="numeric" maxlength="6" autocomplete="one-time-code">
+  </label>
+  <button type="button" id="verify-code">{{t $.Language "Verify email"}}</button>
+  <p id="identity-status" role="status" aria-live="polite"></p>
+</fieldset>
+{{end}}

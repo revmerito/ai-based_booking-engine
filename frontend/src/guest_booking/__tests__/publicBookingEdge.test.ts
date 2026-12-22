@@ -1,0 +1,52 @@
+// @vitest-environment node
+import { afterEach, describe, expect, it, vi } from "vitest";
+import worker from "../../../public/_worker.js";
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe("public booking edge routing", () => {
+  it("preserves booking paths/query and forwards only booking cookies", async () => {
+    const upstream = vi.fn(async () => new Response("native", { headers: { "Set-Cookie": "__Host-booking_session=new; Secure; HttpOnly; Path=/" } }));
+    vi.stubGlobal("fetch", upstream);
+    const assets = vi.fn();
+    const response = await worker.fetch(new Request("https://app.staybooker.ai/book/powerhouse/rooms?check_in=2027-01-01", { headers: { Cookie: "dashboard_session=private; __Host-booking_session=capability; guestLanguage=hi", Authorization: "Bearer dashboard-token" } }), { ASSETS: { fetch: assets } });
+    const request = upstream.mock.calls[0][0] as Request;
+    expect(request.url).toBe("https://public-booking-go-production.up.railway.app/book/powerhouse/rooms?check_in=2027-01-01");
+    expect(request.headers.get("cookie")).toBe("__Host-booking_session=capability; guestLanguage=hi");
+    expect(request.headers.has("authorization")).toBe(false);
+    expect(response.headers.get("set-cookie")).toContain("__Host-booking_session=new");
+    expect(assets).not.toHaveBeenCalled();
+  });
+
+  it("preserves signed raw bodies and the browser origin", async () => {
+    const raw = '{ "event": "payment.captured" }';
+    const upstream = vi.fn(async (request: Request) => {
+      expect(await request.text()).toBe(raw);
+      expect(request.headers.get("origin")).toBe("https://app.staybooker.ai");
+      expect(request.headers.get("x-razorpay-signature")).toBe("raw-signature");
+      return new Response("retry", { status: 409 });
+    });
+    vi.stubGlobal("fetch", upstream);
+    const response = await worker.fetch(new Request("https://app.staybooker.ai/api/v1/public/razorpay/webhook", { method: "POST", body: raw, headers: { Origin: "https://app.staybooker.ai", "X-Razorpay-Signature": "raw-signature" } }), { ASSETS: { fetch: vi.fn() } });
+    expect(response.status).toBe(409);
+  });
+
+  it.each(["/dashboard", "/assets/dashboard.js", "/book/powerhouse/chat", "/api/v1/public/chat/guest"])("keeps %s on the existing handler", async (path) => {
+    const upstream = vi.fn();
+    vi.stubGlobal("fetch", upstream);
+    const assets = vi.fn(async () => new Response("existing"));
+    const response = await worker.fetch(new Request("https://app.staybooker.ai" + path), { ASSETS: { fetch: assets } });
+    expect(await response.text()).toBe("existing");
+    expect(assets).toHaveBeenCalledOnce();
+    expect(upstream).not.toHaveBeenCalled();
+  });
+
+  it("fails closed without returning the legacy checkout when Go is unavailable", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("upstream unavailable"); }));
+    const assets = vi.fn();
+    const response = await worker.fetch(new Request("https://app.staybooker.ai/book/powerhouse/checkout"), { ASSETS: { fetch: assets } });
+    expect(response.status).toBe(503);
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(assets).not.toHaveBeenCalled();
+  });
+});

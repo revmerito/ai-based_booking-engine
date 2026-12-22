@@ -1,0 +1,5 @@
+.tmp/
+server.exe
+coverage.out
+.env
+!.env.example

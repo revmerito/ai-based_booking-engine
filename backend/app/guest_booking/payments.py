@@ -517,18 +517,42 @@ async def razorpay_webhook(
     happens until AFTER that hotel-specific signature check passes below.
     """
     raw_body = await request.body()
+    if len(raw_body) > 1_048_576:
+        raise HTTPException(status_code=413, detail="Webhook payload is too large")
     try:
         event = json.loads(raw_body.decode("utf-8"))
     except (json.JSONDecodeError, UnicodeDecodeError) as e:
         logger.error(f"Razorpay webhook sent unparseable body: {e}")
         raise HTTPException(status_code=400, detail="Invalid webhook payload")
 
+    if not isinstance(event, dict):
+        raise HTTPException(status_code=400, detail="Invalid webhook payload")
     event_type = event.get("event", "")
     _payload_for_routing = event.get("payload", {}) or {}
+    if not isinstance(_payload_for_routing, dict):
+        raise HTTPException(status_code=400, detail="Invalid webhook payload")
+    if any(not isinstance(_payload_for_routing.get(key) or {}, dict)
+           for key in ("payment", "order")):
+        raise HTTPException(status_code=400, detail="Invalid webhook payload")
     _payment_for_routing = (_payload_for_routing.get("payment") or {}).get("entity") or {}
     _order_for_routing = (_payload_for_routing.get("order") or {}).get("entity") or {}
+    if not isinstance(_payment_for_routing, dict) or not isinstance(_order_for_routing, dict):
+        raise HTTPException(status_code=400, detail="Invalid webhook payload")
     _routing_order_id = _payment_for_routing.get("order_id") or _order_for_routing.get("id")
     _routing_receipt = _order_for_routing.get("receipt")
+    if any(value is not None and not isinstance(value, str)
+           for value in (_routing_order_id, _routing_receipt)):
+        raise HTTPException(status_code=400, detail="Invalid webhook payload")
+
+    from app.core.utils.config import get_settings
+    from app.system.public_booking_proxy import forward_go_webhook
+    forwarded = await forward_go_webhook(
+        session, get_settings().PUBLIC_BOOKING_GO_URL,
+        _routing_order_id, _routing_receipt, raw_body,
+        x_razorpay_signature, x_razorpay_event_id,
+    )
+    if forwarded is not None:
+        return forwarded
 
     routing_booking = None
     if _routing_receipt:

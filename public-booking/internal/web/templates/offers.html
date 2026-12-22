@@ -1,0 +1,17 @@
+{{define "room-offers"}}
+{{range index . "offers"}}
+<aside class="stay-offer">
+  <strong>{{index . "title"}}</strong>
+  <p>Stay {{index . "min_nights"}} nights to unlock
+    {{if eq (index . "reward_type") "percentage"}}{{index . "reward_value"}}% off
+    {{else if eq (index . "reward_type") "free_night"}}a free night
+    {{else}}a stay discount{{end}}.
+  </p>
+  {{if index . "unlocked"}}
+    {{if eq (index . "apply_mode") "manual_claim"}}
+      <button type="button" class="claim-offer" data-offer="{{index . "id"}}" aria-pressed="false">{{t $.Language "Claim offer"}}</button>
+    {{else}}<p>Eligible offer. Your best applicable discount is calculated at checkout.</p>{{end}}
+  {{end}}
+</aside>
+{{end}}
+{{end}}

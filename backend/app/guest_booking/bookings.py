@@ -129,7 +129,7 @@ async def create_public_booking(
         # Lock RoomTypes to prevent race conditions during inventory check
         unique_rt_ids = sorted(list({r.room_type_id for r in booking_data.rooms}))
         rt_result = await session.execute(
-            select(RoomType).where(RoomType.id.in_(unique_rt_ids)).with_for_update()
+            select(RoomType).where(RoomType.id.in_(unique_rt_ids)).order_by(RoomType.id).with_for_update()
         )
         locked_room_types = {rt.id: rt for rt in rt_result.scalars().all()}
 

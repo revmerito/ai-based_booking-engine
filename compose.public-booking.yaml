@@ -1,0 +1,16 @@
+services:
+  public-booking:
+    build:
+      context: .
+      dockerfile: public-booking/Dockerfile
+    env_file: public-booking/.env
+    ports:
+      - "127.0.0.1:8090:8090"
+    init: true
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    restart: unless-stopped
+    stop_grace_period: 25s

@@ -1,0 +1,14 @@
+{{define "cancel"}}
+<section class="panel narrow">
+  <h2>{{t $.Language "Cancel a booking"}}</h2>
+  <p>Enter the booking reference and guest email to review its cancellation terms. Verify your email if you are using a different browser.</p>
+  <form id="cancel-lookup">
+    <label>{{t $.Language "Booking reference"}}<input name="booking_number" maxlength="64" required></label>
+    <label>{{t $.Language "Guest email"}}<input name="email" type="email" maxlength="255" required></label>
+    <button>{{t $.Language "Review cancellation"}}</button>
+  </form>
+  {{template "email-proof" .}}
+  <div id="cancel-details" aria-live="polite"></div>
+  <button id="cancel-confirm" type="button" hidden>{{t $.Language "Confirm cancellation"}}</button>
+</section>
+{{end}}

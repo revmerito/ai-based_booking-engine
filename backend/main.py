@@ -4,6 +4,7 @@ FastAPI app initialization with all routers.
 Production-ready with CORS, lifespan events, security headers.
 """
 from contextlib import asynccontextmanager
+from contextlib import suppress
 import sys
 import os
 import asyncio
@@ -79,7 +80,20 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"Scheduler failed to start: {e}")
 
-    yield
+    booking_bridge = None
+    if settings.REDIS_URL:
+        from app.system.public_booking_bridge import run_public_booking_bridge
+        booking_bridge = asyncio.create_task(
+            run_public_booking_bridge(settings.REDIS_URL),
+            name="public-booking-pms-bridge",
+        )
+    try:
+        yield
+    finally:
+        if booking_bridge is not None:
+            booking_bridge.cancel()
+            with suppress(asyncio.CancelledError):
+                await booking_bridge
 
     try:
         from app.core.utils.scheduler import shutdown_scheduler
@@ -105,6 +119,7 @@ if settings.SENTRY_DSN:
     sentry_sdk.init(
         dsn=settings.SENTRY_DSN,
         send_default_pii=False,
+        include_local_variables=False,
         before_send=_scrub_sentry_event,
         traces_sample_rate=0.1,
         profiles_sample_rate=0.1,

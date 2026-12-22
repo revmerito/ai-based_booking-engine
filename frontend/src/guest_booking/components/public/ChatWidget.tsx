@@ -171,6 +171,7 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
         try {
             sessionStorage.setItem('pending_booking_state', JSON.stringify({
                 ...bookingData,
+                hotel_slug: hotelSlug,
                 source: 'ai_agent',
                 guest_prefill: bookingData.guest_info,
             }));

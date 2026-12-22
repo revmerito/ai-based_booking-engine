@@ -1,0 +1,43 @@
+{{define "checkout"}}
+<div class="content">
+  <section class="panel">
+    <h2>{{t $.Language "Guest details"}}</h2>
+    <form id="guest">
+      <div class="fields">
+        <label>{{t $.Language "First name"}}<input name="first_name" autocomplete="given-name" maxlength="100" required></label>
+        <label>{{t $.Language "Last name"}}<input name="last_name" autocomplete="family-name" maxlength="100" required></label>
+        <label>{{t $.Language "Email"}}<input name="email" type="email" autocomplete="email" maxlength="255" required></label>
+        <label>{{t $.Language "Phone"}}<input name="phone" type="tel" autocomplete="tel" minlength="5" maxlength="20" required></label>
+      </div>
+      {{template "email-proof" .}}
+      <fieldset class="identity">
+        <legend>{{t $.Language "Guest rewards"}}</legend>
+        <p id="points-balance">Verify your email to see available loyalty points.</p>
+        <label>{{t $.Language "Points to redeem"}}<input id="redeem-points" type="number" min="0" max="0" step="0.01" value="0" disabled></label>
+        <button type="button" id="apply-points" disabled>{{t $.Language "Update total"}}</button>
+      </fieldset>
+      <label>{{t $.Language "Special requests"}}<textarea name="special_requests" maxlength="2000"></textarea></label>
+      <h2>{{t $.Language "Enhance your stay"}}</h2>
+      <div id="addons"></div>
+      <h2>{{t $.Language "Payment"}}</h2>
+      <label>{{t $.Language "Payment method"}}
+        <select name="payment_method" id="payment-method">
+          {{if ne (index (index .Hotel "settings") "payment_mode") "online"}}<option value="pay_at_property">{{t $.Language "Pay at property"}}</option>{{end}}
+          {{if ne (index (index .Hotel "settings") "payment_mode") "property"}}<option value="online">{{t $.Language "Pay securely online"}}</option>{{end}}
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" required>I agree to the property's booking, payment and cancellation policies.</label>
+      <button id="submit-booking">{{t $.Language "Complete booking"}}</button>
+    </form>
+  </section>
+  <aside class="panel cart">
+    <h2>{{t $.Language "Booking summary"}}</h2>
+    <div id="summary"></div>
+    <form id="promo">
+      <label>{{t $.Language "Promo code"}}<input name="promo_code" maxlength="50"></label>
+      <button>{{t $.Language "Apply"}}</button>
+    </form>
+    <div id="totals" aria-live="polite">Calculating your total…</div>
+  </aside>
+</div>
+{{end}}

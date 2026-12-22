@@ -32,6 +32,12 @@ COPY --from=builder /app/dist /usr/share/nginx/html
 
 # Copy our custom nginx config (SPA routing + gzip + caching)
 COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.public-booking.conf /etc/nginx/optional-public-booking.conf
+ARG PUBLIC_BOOKING_GO=false
+RUN mkdir -p /etc/nginx/public-booking \
+    && if [ "$PUBLIC_BOOKING_GO" = "true" ]; then \
+         cp /etc/nginx/optional-public-booking.conf /etc/nginx/public-booking/routes.conf; \
+       fi
 
 EXPOSE 8080
 

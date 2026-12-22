@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="{{.Language}}">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>{{if .Hotel}}{{index .Hotel "name"}}{{else}}{{index .Chain "name"}}{{end}} · Book your stay</title><link rel="stylesheet" href="/booking-assets/booking.css"><script src="/booking-assets/preferences.js" defer></script><script src="/booking-assets/booking.js" defer></script><script src="/booking-assets/calendar.js" defer></script></head>
+<body data-language="{{.Language}}" data-primary-color="{{if .Hotel}}{{index .Hotel "primary_color"}}{{end}}" data-layout="{{if .Hotel}}{{index (index .Hotel "settings") "widget_layout"}}{{end}}" data-min-nights="{{.MinNights}}" data-page="{{.Page}}" data-hotel="{{.Slug}}" data-currency="{{if .Hotel}}{{index (index .Hotel "settings") "currency"}}{{else}}INR{{end}}">
+<header><a class="brand" href="{{if .Slug}}/book/{{.Slug}}/rooms{{else}}#{{end}}">Staybooker</a><span>{{t $.Language "Book directly with the property"}}</span><div class="preferences"><label>Language<select id="guest-language"><option value="en">English</option><option value="hi">हिन्दी</option></select></label><label>Display currency<select id="guest-currency"><option>INR</option><option>USD</option><option>EUR</option><option>GBP</option></select></label></div></header><p id="currency-notice" class="currency-notice" role="status" hidden></p>
+<main>
+<div id="notice" role="status" aria-live="polite" hidden></div>
+{{if eq .Page "chain"}}
+<section class="panel"><h1>{{index .Chain "name"}}</h1><p>Choose a property to plan your stay.</p><form id="chain-search"><label>Property<select name="hotel" required>{{range index .Chain "properties"}}<option value="{{index . "slug"}}">{{index . "name"}} · {{index . "city"}}</option>{{end}}</select></label>{{template "dates" .}}<button>{{t $.Language "Find rooms"}}</button></form></section>
+{{else}}
+<div id="social-proof" class="trust-badges" aria-label="Verified guest reviews and property activity" hidden></div><section class="property"><h1>{{index .Hotel "name"}}</h1><p>{{index .Hotel "description"}}</p></section>
+{{if or (eq .Page "rooms") (eq .Page "widget")}}
+<section class="panel"><h2>{{t $.Language "Find your stay"}}</h2><form id="search" action="/book/{{.Slug}}/rooms" method="get" {{if eq .Page "widget"}}target="_blank"{{end}}>{{template "dates" .}}<button>{{t $.Language "Find rooms"}}</button></form></section>
+{{if .ShowFlexible}}{{template "calendar" .}}{{end}}
+{{if eq .Page "rooms"}}
+<div class="content"><section id="rooms" aria-label="Available rooms">
+{{if .Searched}}{{if .Rooms}}{{range .Rooms}}
+<article class="room panel"><div class="room-images">{{range index . "photos"}}<img src="{{index . "url"}}" alt="{{index . "caption"}}" loading="lazy" width="600" height="360">{{end}}</div><h2>{{index . "name"}}</h2><p>{{index . "description"}}</p><p>Up to {{index . "max_occupancy"}} guests · {{index . "available_rooms"}} available</p><div class="amenities">{{range index . "amenities"}}<span>{{index . "name"}}</span>{{end}}</div>
+{{template "room-offers" .}}
+{{$room := .}}
+{{range index . "rate_options"}}<div class="rate"><div><h3>{{index . "name"}}</h3><p>{{index . "cancellation_policy"}}</p><strong data-amount="{{index . "total_price"}}">{{index . "total_price"}} {{$.Currency}}</strong><span> room total before taxes and discounts</span></div><button type="button" class="add-room" data-room="{{index $room "id"}}" data-name="{{index $room "name"}}" data-plan="{{index . "id"}}" data-plan-name="{{index . "name"}}" data-price="{{index . "total_price"}}" data-nightly="{{index . "price_per_night"}}" data-available="{{index $room "available_rooms"}}">{{t $.Language "Add room"}}</button></div>{{end}}
+</article>{{end}}{{else}}<section class="panel"><h2>No rooms available</h2><p>Try different dates or fewer guests.</p></section>{{end}}{{else}}<section class="panel"><p>Choose dates and guests to see live availability.</p></section>{{end}}
+</section><aside class="panel cart"><h2>{{t $.Language "Your stay"}}</h2><div id="cart"></div><button id="checkout" type="button">{{t $.Language "Continue to checkout"}}</button><p>Final availability and prices are checked before booking.</p></aside></div>
+{{end}}
+{{else if eq .Page "checkout"}}
+{{template "checkout" .}}
+{{else if eq .Page "confirmation"}}
+<section class="panel"><h2>{{t $.Language "Booking details"}}</h2><div id="confirmation" aria-live="polite">Loading your booking…</div><button id="print" type="button">{{t $.Language "Print / save as PDF"}}</button><button id="retry-payment" type="button" hidden>{{t $.Language "Complete payment"}}</button><a class="button" href="/book/{{.Slug}}/cancel">{{t $.Language "Manage cancellation"}}</a></section>
+{{else if eq .Page "cancel"}}
+{{template "cancel" .}}
+{{end}}
+<section class="panel policies"><h2>{{t $.Language "Property policies"}}</h2>{{range $key,$label := .PolicyLabels}}{{with index (index $.Hotel "settings") $key}}<details><summary>{{t $.Language $label}}</summary><p>{{.}}</p></details>{{end}}{{end}}</section>
+{{end}}
+</main><footer><span>Powered by Staybooker.ai</span>{{if .Slug}}<a href="/book/{{.Slug}}/cancel">{{t $.Language "Cancel booking"}}</a>{{end}}</footer>
+</body></html>
+{{define "dates"}}<div class="fields"><label>{{t $.Language "Check-in"}}<input type="date" name="check_in" value="{{.Today}}" min="{{.MinDate}}" required></label><label>{{t $.Language "Check-out"}}<input type="date" name="check_out" value="{{.Tomorrow}}" min="{{.MinCheckOut}}" required></label><label>{{t $.Language "Adults"}}<input type="number" name="adults" min="1" max="100" value="{{.Adults}}" required></label><label>{{t $.Language "Children"}}<input type="number" name="children" min="0" max="40" value="{{.Children}}" required></label><label>{{t $.Language "Rooms"}}<input type="number" name="rooms" min="1" max="20" value="{{.RoomCount}}" required></label></div>{{end}}

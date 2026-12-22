@@ -143,18 +143,24 @@ async def create_booking(
     hotel = await session.get(Hotel, current_user.hotel_id)
     hotel_policy = hotel.settings.get("cancellation_policy") if hotel and hotel.settings else None
 
+    # Go public reservations use the same globally ordered row locks. Acquire
+    # the full set once, before processing rooms, to avoid deadlocks between
+    # an admin's input order and a concurrent public multi-room booking.
+    requested_room_ids = sorted({r.get("room_type_id") for r in booking_data.rooms if r.get("room_type_id")})
+    locked_result = await session.execute(
+        select(RoomType).where(
+            RoomType.id.in_(requested_room_ids),
+            RoomType.hotel_id == current_user.hotel_id,
+        ).order_by(RoomType.id).with_for_update()
+    )
+    locked_room_types = {room.id: room for room in locked_result.scalars().all()}
     for room_req in booking_data.rooms:
         rt_id = room_req.get("room_type_id")
         # Lock this room type for the duration of this transaction.
         # SECURITY (TEN-02): scope to the caller's hotel so a foreign
         # room_type_id can't disclose another tenant's policy config or
         # lock another tenant's inventory row.
-        rt_query = select(RoomType).where(
-            RoomType.id == rt_id,
-            RoomType.hotel_id == current_user.hotel_id,
-        ).with_for_update()
-        rt_result = await session.execute(rt_query)
-        room_type = rt_result.scalar_one_or_none()
+        room_type = locked_room_types.get(rt_id)
 
         if not room_type:
              raise HTTPException(status_code=404, detail=f"Room type {rt_id} not found")

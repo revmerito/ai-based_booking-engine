@@ -22,6 +22,9 @@ backend/.venv
 frontend/node_modules
 frontend/dist
 **/node_modules
+public-booking/.tmp
+public-booking/server.exe
+public-booking/coverage.out
 
 # Editor / OS
 .vscode
