@@ -31,7 +31,7 @@ describe("public booking edge routing", () => {
     expect(response.status).toBe(409);
   });
 
-  it.each(["/dashboard", "/assets/dashboard.js", "/book/powerhouse/rooms", "/book/powerhouse/checkout", "/book/powerhouse/chat", "/api/v1/public/chat/guest"])("keeps %s on the existing handler", async (path) => {
+  it.each(["/dashboard", "/book/powerhouse/rooms", "/book/powerhouse/checkout", "/book/powerhouse/chat", "/api/v1/public/chat/guest"])("keeps %s on the existing handler", async (path) => {
     const upstream = vi.fn();
     vi.stubGlobal("fetch", upstream);
     const assets = vi.fn(async () => new Response("existing"));
@@ -55,5 +55,15 @@ describe("public booking edge routing", () => {
     vi.stubGlobal("fetch", upstream);
     await worker.fetch(new Request("https://staging.staybooker.ai/api/v1/public/booking-session"), { ASSETS: { fetch: vi.fn() }, PUBLIC_BOOKING_GO_ORIGIN: "https://go-staging.example.com" });
     expect((upstream.mock.calls[0][0] as Request).url).toBe("https://go-staging.example.com/api/v1/public/booking-session");
+  });
+
+  it("serves existing bundles and 404s missing ones instead of the SPA shell", async () => {
+    const js = new Response("export{}", { headers: { "Content-Type": "application/javascript" } });
+    const shell = new Response("<!doctype html>", { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=31536000, immutable" } });
+    const ok = await worker.fetch(new Request("https://app.staybooker.ai/assets/app-1.js"), { ASSETS: { fetch: vi.fn(async () => js) } });
+    expect(await ok.text()).toBe("export{}");
+    const missing = await worker.fetch(new Request("https://app.staybooker.ai/assets/gone-2.js"), { ASSETS: { fetch: vi.fn(async () => shell) } });
+    expect(missing.status).toBe(404);
+    expect(missing.headers.get("cache-control")).toBe("no-store");
   });
 });

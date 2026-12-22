@@ -1,5 +1,5 @@
 {
   "version": 1,
-  "include": ["/api/v1/public/*"],
+  "include": ["/api/v1/public/*", "/assets/*"],
   "exclude": ["/api/v1/public/chat/*"]
 }

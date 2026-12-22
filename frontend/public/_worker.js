@@ -7,6 +7,19 @@ export default {
     const path = incoming.pathname;
     const native =
       path.startsWith("/api/v1/public/") && !path.startsWith("/api/v1/public/chat/");
+    if (path.startsWith("/assets/")) {
+      // A missing hashed bundle must 404. Pages would otherwise serve the SPA
+      // shell with the immutable /assets/* cache header, permanently poisoning
+      // that chunk URL in browsers that requested it during a deploy.
+      const asset = await env.ASSETS.fetch(request);
+      if ((asset.headers.get("content-type") || "").includes("text/html")) {
+        return new Response("Not found", {
+          status: 404,
+          headers: { "Cache-Control": "no-store", "Content-Type": "text/plain; charset=utf-8" },
+        });
+      }
+      return asset;
+    }
     if (!native) return env.ASSETS.fetch(request);
 
     const target = new URL(request.url);

@@ -32,7 +32,14 @@ createRoot(document.getElementById("root")!).render(
 
 // Automatically reload the page if a dynamically imported module fails to load.
 // This typically happens when the site is updated and the user has an old version loaded.
+// Reload at most once per minute: if the chunk is still broken after a reload,
+// let the error surface instead of reloading forever.
 window.addEventListener('vite:preloadError', (event) => {
-  event.preventDefault(); // Prevent the default error logging if desired
+  const key = 'chunk-reload-at';
+  let last = 0;
+  try { last = Number(sessionStorage.getItem(key)) || 0; } catch { /* storage unavailable */ }
+  if (Date.now() - last < 60_000) return;
+  try { sessionStorage.setItem(key, String(Date.now())); } catch { /* storage unavailable */ }
+  event.preventDefault();
   window.location.reload();
 });
