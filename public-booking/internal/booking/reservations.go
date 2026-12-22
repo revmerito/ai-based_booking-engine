@@ -343,7 +343,8 @@ func (s *Service) Book(ctx context.Context, req Request, key, token string) (obj
 		return nil, err
 	}
 	mode := str(snap.hotel.Settings, "payment_mode", "both")
-	if (mode == "online" && req.PaymentMethod != "online") || (mode == "property" && req.PaymentMethod != "pay_at_property") {
+	// The PMS stores online_only/property_only; the short forms remain accepted.
+	if ((mode == "online" || mode == "online_only") && req.PaymentMethod != "online") || ((mode == "property" || mode == "property_only") && req.PaymentMethod != "pay_at_property") {
 		return nil, fault(422, "Selected payment method is unavailable")
 	}
 	if req.PaymentMethod == "online" {

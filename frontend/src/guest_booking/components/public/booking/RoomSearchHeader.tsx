@@ -7,7 +7,7 @@ import { Calendar } from '@/components/ui/calendar';
 import { Button } from '@/components/ui/button';
 import { cn } from '@/core/lib/utils';
 import { useCurrencyConverter } from '@/core/contexts/GuestPreferencesContext';
-import { apiClient } from '@/core/api/client';
+import { publicGet } from '@/core/api/publicBooking';
 import { useTranslation } from 'react-i18next';
 
 interface CalendarDay { min_price: number | null; available: boolean; }
@@ -126,9 +126,8 @@ export function RoomSearchHeader({
         if (!hotelSlug) return;
         setLoadingMonths(prev => new Set(prev).add(monthStr));
         try {
-            const data = await apiClient.get<Record<string, CalendarDay>>(
-                `/public/hotels/${hotelSlug}/calendar`,
-                { month: monthStr }
+            const data = await publicGet<Record<string, CalendarDay>>(
+                `/hotels/${hotelSlug}/calendar?month=${encodeURIComponent(monthStr)}`
             );
             setCalendarData(prev => ({ ...prev, ...data }));
         } catch {

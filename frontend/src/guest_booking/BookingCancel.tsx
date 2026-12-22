@@ -8,7 +8,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
-import { apiClient } from '@/core/api/client';
+import { publicGet, cancelBooking, EmailVerificationRequired, requestGuestCode, verifyGuestCode } from '@/core/api/publicBooking';
 import { useToast } from '@/components/ui/use-toast';
 import { BookingStepper } from '@/guest_booking/components/public/BookingStepper';
 import { cn } from '@/core/lib/utils';
@@ -48,13 +48,18 @@ export default function BookingCancel() {
     const [isCancelling, setIsCancelling] = useState(false);
     const [cancelSuccess, setCancelSuccess] = useState(false);
     const [cancelResult, setCancelResult] = useState<any>(null);
+    // Email proof is required when cancelling from a different browser than the one that booked.
+    const [needsVerification, setNeedsVerification] = useState(false);
+    const [verificationCode, setVerificationCode] = useState('');
+    const [isSendingCode, setIsSendingCode] = useState(false);
+    const [isVerifyingCode, setIsVerifyingCode] = useState(false);
 
     const { register, handleSubmit, getValues, formState: { errors } } = useForm<LookupForm>();
 
     useEffect(() => {
         if (hotelSlug) {
             setLoadingHotel(true);
-            apiClient.get(`/public/hotels/${hotelSlug}`)
+            publicGet<any>(`/hotels/${hotelSlug}`)
                 .then(res => {
                     setHotel(res);
                 })
@@ -71,20 +76,55 @@ export default function BookingCancel() {
         setLoadingDetails(true);
         setBookingDetails(null);
         try {
-            const res = await apiClient.post<BookingCancelDetails>('/public/bookings/cancel-request', {
+            const res = await cancelBooking<BookingCancelDetails>(false, {
                 booking_number: data.bookingNumber.trim().toUpperCase(),
                 email: data.email.trim().toLowerCase()
             });
             setBookingDetails(res);
+            setNeedsVerification(false);
         } catch (error: any) {
+            if (error instanceof EmailVerificationRequired) {
+                setNeedsVerification(true);
+                await sendVerificationCode();
+                return;
+            }
             console.error(error);
             toast({
                 variant: "destructive",
                 title: "Booking Not Found",
-                description: error.response?.data?.detail || "Please verify your Booking Reference and Email.",
+                description: error?.message || "Please verify your Booking Reference and Email.",
             });
         } finally {
             setLoadingDetails(false);
+        }
+    };
+
+    const sendVerificationCode = async () => {
+        const email = getValues("email")?.trim().toLowerCase();
+        if (!hotel?.id || !email) return;
+        setIsSendingCode(true);
+        try {
+            await requestGuestCode(hotel.id, email);
+            toast({ title: "Verification Code Sent", description: `We emailed a 6-digit code to ${email}.` });
+        } catch (error: any) {
+            toast({ variant: "destructive", title: "Could Not Send Code", description: error?.message || "Please try again in a minute." });
+        } finally {
+            setIsSendingCode(false);
+        }
+    };
+
+    const handleVerifyCode = async () => {
+        const email = getValues("email")?.trim().toLowerCase();
+        if (!hotel?.id || !email || verificationCode.length !== 6) return;
+        setIsVerifyingCode(true);
+        try {
+            await verifyGuestCode(hotel.id, email, verificationCode);
+            setVerificationCode('');
+            await handleLookup(getValues());
+        } catch (error: any) {
+            toast({ variant: "destructive", title: "Verification Failed", description: error?.message || "The code is invalid or expired." });
+        } finally {
+            setIsVerifyingCode(false);
         }
     };
 
@@ -93,8 +133,8 @@ export default function BookingCancel() {
         setIsCancelling(true);
         try {
             const email = getValues("email");
-            
-            const res = await apiClient.post('/public/bookings/cancel-confirm', {
+
+            const res = await cancelBooking(true, {
                 booking_number: bookingDetails.booking_number,
                 email: email.trim().toLowerCase()
             });
@@ -107,10 +147,16 @@ export default function BookingCancel() {
                     : "Your booking has been cancelled successfully.",
             });
         } catch (error: any) {
+            if (error instanceof EmailVerificationRequired) {
+                setBookingDetails(null);
+                setNeedsVerification(true);
+                await sendVerificationCode();
+                return;
+            }
             toast({
                 variant: "destructive",
                 title: "Cancellation Failed",
-                description: error.response?.data?.detail || "Failed to cancel booking. Please contact hotel staff.",
+                description: error?.message || "Failed to cancel booking. Please contact hotel staff.",
             });
         } finally {
             setIsCancelling(false);
@@ -205,6 +251,46 @@ export default function BookingCancel() {
                                 )}
                             </Button>
                         </form>
+
+                        {/* Email verification (cancelling from a different browser) */}
+                        {needsVerification && !bookingDetails && (
+                            <div className="bg-white rounded-[2rem] p-8 border border-slate-100 shadow-xl shadow-slate-200/40 space-y-4 animate-enter">
+                                <div className="flex items-center gap-2">
+                                    <Mail className="h-4 w-4 text-slate-400" />
+                                    <h4 className="text-xs font-black text-slate-400 uppercase tracking-widest">Verify Your Email</h4>
+                                </div>
+                                <p className="text-sm text-slate-500">Enter the 6-digit code we sent to your booking email to view and cancel this reservation.</p>
+                                <Input
+                                    inputMode="numeric"
+                                    autoComplete="one-time-code"
+                                    maxLength={6}
+                                    placeholder="123456"
+                                    value={verificationCode}
+                                    onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, ''))}
+                                    className="h-12 rounded-xl bg-slate-50 border-transparent focus:border-indigo-600 focus:bg-white transition-all font-bold tracking-[0.5em] text-center"
+                                />
+                                <div className="flex gap-3">
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        className="h-12 rounded-xl font-bold"
+                                        onClick={sendVerificationCode}
+                                        disabled={isSendingCode}
+                                    >
+                                        {isSendingCode ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Resend Code'}
+                                    </Button>
+                                    <Button
+                                        type="button"
+                                        className="flex-1 h-12 text-white font-bold rounded-xl shadow-md"
+                                        style={{ backgroundColor: themeColor }}
+                                        onClick={handleVerifyCode}
+                                        disabled={isVerifyingCode || verificationCode.length !== 6}
+                                    >
+                                        {isVerifyingCode ? <><Loader2 className="mr-2 h-4 w-4 animate-spin" /> Verifying...</> : 'Verify & Continue'}
+                                    </Button>
+                                </div>
+                            </div>
+                        )}
 
                         {/* Booking Details & Fee Calculations */}
                         {bookingDetails && (

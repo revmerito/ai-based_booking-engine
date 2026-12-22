@@ -17,6 +17,7 @@ import {
     SheetFooter,
 } from "@/components/ui/sheet";
 import { apiClient, API_BASE_URL } from '@/core/api/client';
+import { publicGet, postLoyaltyOffers, postLoyaltyCheck } from '@/core/api/publicBooking';
 import { cn } from '@/core/lib/utils';
 import { PublicRoomSearchResult, RateOption, AddOn, Hotel } from '@/core/types/api';
 import { RoomDetailModal } from '@/guest_booking/components/public/RoomDetailModal';
@@ -226,7 +227,7 @@ export default function BookingSelection() {
         let cancelled = false;
         (async () => {
             try {
-                const res = await apiClient.post<any>('/public/loyalty-offers', {
+                const res = await postLoyaltyOffers({
                     hotel_id: hid,
                     nights,
                 });
@@ -314,7 +315,7 @@ export default function BookingSelection() {
                 if (roomOffersFetchedRef.current.has(key)) continue;
                 roomOffersFetchedRef.current.add(key);
                 try {
-                    const res = await apiClient.post<any>('/public/loyalty-offers', {
+                    const res = await postLoyaltyOffers({
                         hotel_id: hid,
                         room_type_id: room.id,
                         nights,
@@ -350,7 +351,7 @@ export default function BookingSelection() {
         if (!loyaltyEmail) return;
         setLoyaltyChecking(true);
         try {
-            const response = await apiClient.post<any>('/public/loyalty-check', {
+            const response = await postLoyaltyCheck({
                 email: loyaltyEmail,
                 hotel_id: hotel?.id || hotelSlug,
             });
@@ -581,8 +582,8 @@ export default function BookingSelection() {
 
                 // Rooms + hotel are critical; add-ons are an optional upsell.
                 const [roomsData, hotelData] = await Promise.all([
-                    apiClient.get<PublicRoomSearchResult[]>(`/public/hotels/${hotelSlug}/rooms?${query}`),
-                    apiClient.get<Hotel>(`/public/hotels/${hotelSlug}`)
+                    publicGet<PublicRoomSearchResult[]>(`/hotels/${hotelSlug}/rooms?${query}`),
+                    publicGet<Hotel>(`/hotels/${hotelSlug}`)
                 ]);
 
                 setRooms(roomsData);
@@ -593,7 +594,7 @@ export default function BookingSelection() {
 
                 // Add-ons must never blank the page if their endpoint fails.
                 try {
-                    const addonsData = await apiClient.get<AddOn[]>(`/public/hotels/${hotelSlug}/addons`);
+                    const addonsData = await publicGet<AddOn[]>(`/hotels/${hotelSlug}/addons`);
                     setAddons(addonsData.filter(a => a.is_active !== false));
                 } catch (addonErr) {
                     console.error('Failed to fetch add-ons:', addonErr);
@@ -745,8 +746,8 @@ export default function BookingSelection() {
                 promo_code: urlPromo || '',
             }).toString();
 
-            const freshRooms = await apiClient.get<PublicRoomSearchResult[]>(
-                `/public/hotels/${hotelSlug}/rooms?${query}`
+            const freshRooms = await publicGet<PublicRoomSearchResult[]>(
+                `/hotels/${hotelSlug}/rooms?${query}`
             );
 
             // Merge: update dynamic fields, mark rooms absent from response as sold out
@@ -835,10 +836,18 @@ export default function BookingSelection() {
     const handleProceedToCheckout = () => {
         if (!pendingRoom || !selectedRatePlan) return;
 
+        // Search prices each room for an even share of the party; book the same occupancy.
+        const roomShare = Math.max(1, roomsCount);
+        const bookedRoom = {
+            ...pendingRoom,
+            booking_adults: Math.max(1, Math.ceil(adults / roomShare)),
+            booking_children: Math.ceil(children / roomShare),
+        };
+
         if (hotel?.settings?.multi_room_cart !== false) {
             const newItems = Array.from({ length: Math.max(1, roomsCount) }).map(() => ({
                 id: Math.random().toString(36).substring(2, 9),
-                room: pendingRoom,
+                room: bookedRoom,
                 ratePlan: selectedRatePlan,
                 addons: selectedAddons,
                 adults,
@@ -856,7 +865,7 @@ export default function BookingSelection() {
                 checkOutDate,
                 guests: (adults + children).toString() || '1',
                 rooms: Array.from({ length: Math.max(1, roomsCount) }).map(() => ({
-                    ...pendingRoom,
+                    ...bookedRoom,
                     price_per_night: selectedRatePlan.price_per_night,
                     total_price: selectedRatePlan.total_price,
                     rate_plan_id: selectedRatePlan.id,

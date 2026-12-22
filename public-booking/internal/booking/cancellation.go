@@ -26,7 +26,7 @@ func (s *Service) Cancel(ctx context.Context, token string, r CancelRequest, con
 		return nil, err
 	}
 	defer rollback(ctx, tx)
-	b, err := one(ctx, tx, `SELECT to_jsonb(b) FROM bookings b JOIN guests g ON g.id=b.guest_id WHERE b.booking_number=$1 AND lower(g.email)=$2 FOR UPDATE OF b`, strings.ToUpper(strings.TrimSpace(r.Number)), strings.ToLower(strings.TrimSpace(r.Email)))
+	b, err := one(ctx, tx, `SELECT to_jsonb(b)||jsonb_build_object('_guest_name',concat_ws(' ',g.first_name,g.last_name)) FROM bookings b JOIN guests g ON g.id=b.guest_id WHERE b.booking_number=$1 AND lower(g.email)=$2 FOR UPDATE OF b`, strings.ToUpper(strings.TrimSpace(r.Number)), strings.ToLower(strings.TrimSpace(r.Email)))
 	if err != nil {
 		return nil, err
 	}
@@ -46,7 +46,7 @@ func (s *Service) Cancel(ctx context.Context, token string, r CancelRequest, con
 	}
 	status := strings.ToLower(str(b, "status", ""))
 	mode := str(settings, "cancellation_mode", "instant")
-	result := object{"booking_number": b["booking_number"], "check_in": b["check_in"], "check_out": b["check_out"], "rooms": b["rooms"], "total_amount": b["total_amount"], "paid_amount": b["paid_amount"], "potential_fee": fee.amount(), "potential_refund": refund.amount(), "cancellation_fee": fee.amount(), "refund_amount": refund.amount(), "refund_status": refundStatus, "status": status, "cancellation_mode": mode}
+	result := object{"booking_number": b["booking_number"], "check_in": b["check_in"], "check_out": b["check_out"], "rooms": b["rooms"], "total_amount": b["total_amount"], "paid_amount": b["paid_amount"], "potential_fee": fee.amount(), "potential_refund": refund.amount(), "cancellation_fee": fee.amount(), "refund_amount": refund.amount(), "refund_status": refundStatus, "status": status, "cancellation_mode": mode, "guest_name": str(b, "_guest_name", "")}
 	if !confirm {
 		return result, nil
 	}

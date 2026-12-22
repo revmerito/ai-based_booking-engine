@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label';
 import { Separator } from '@/components/ui/separator';
 import { useToast } from '@/components/ui/use-toast';
 import { apiClient } from '@/core/api/client';
+import { publicGet, postLoyaltyCheck, createPublicBooking, createRazorpayOrder, verifyRazorpayPayment, PriceChangedError } from '@/core/api/publicBooking';
 import { AddOn, PublicRoomSearchResult } from '@/core/types/api';
 import { cn } from '@/core/lib/utils';
 import { Textarea } from '@/components/ui/textarea';
@@ -86,6 +87,9 @@ function BookingCheckoutInner() {
             ? crypto.randomUUID()
             : `idem_${Date.now()}_${Math.random().toString(36).slice(2)}`
     );
+
+    // Authoritative total the guest has already been shown after a price change.
+    const acceptedTotalRef = useRef<number | null>(null);
 
     const { register, setValue, watch, handleSubmit, formState } = useForm<CheckoutFormData>();
 
@@ -163,7 +167,7 @@ function BookingCheckoutInner() {
                 rooms: '1'
             }).toString();
 
-            const roomsData = await apiClient.get<PublicRoomSearchResult[]>(`/public/hotels/${hotelSlug}/rooms?${query}`);
+            const roomsData = await publicGet<PublicRoomSearchResult[]>(`/hotels/${hotelSlug}/rooms?${query}`);
             
             const selectedRoomId = state.rooms[0]?.id;
             const selectedRatePlanId = state.rooms[0]?.rate_plan_id;
@@ -228,7 +232,7 @@ function BookingCheckoutInner() {
 
     useEffect(() => {
         if (hotelSlug) {
-            apiClient.get<AddOn[]>(`/public/hotels/${hotelSlug}/addons`)
+            publicGet<AddOn[]>(`/hotels/${hotelSlug}/addons`)
                 .then(res => setAllAddons(res.filter(a => a.is_active !== false)))
                 .catch(console.error);
         }
@@ -271,7 +275,7 @@ function BookingCheckoutInner() {
 
     useEffect(() => {
         if (hotelSlug) {
-            apiClient.get(`/public/hotels/${hotelSlug}`)
+            publicGet<any>(`/hotels/${hotelSlug}`)
                 .then(res => setHotel(res))
                 .catch(console.error);
         }
@@ -343,7 +347,7 @@ function BookingCheckoutInner() {
 
         try {
             const hotelId = state.rooms[0]?.hotel_id || hotelSlug;
-            const response = await apiClient.post<any>('/public/loyalty-check', {
+            const response = await postLoyaltyCheck({
                 email: emailValue,
                 hotel_id: hotelId,
             });
@@ -435,6 +439,9 @@ function BookingCheckoutInner() {
                     price_per_night: room.price_per_night || room.rate_options?.[0]?.price_per_night,
                     total_price: room.total_price || room.rate_options?.[0]?.total_price,
                     guests: state.guests,
+                    // Per-room occupancy the rate was priced for (search splits guests across rooms).
+                    adults: room.booking_adults ?? Math.max(1, Math.ceil((Number(state.guests) || 1) / Math.max(1, state.rooms.length))),
+                    children: room.booking_children ?? 0,
                     rate_plan_id: room.rate_plan_id || room.rate_options?.[0]?.id,
                     rate_plan_name: room.rate_plan_name || room.rate_options?.[0]?.name
                 })),
@@ -452,21 +459,14 @@ function BookingCheckoutInner() {
                 claimed_offer_ids: state.claimedOffers || [],
             };
 
-            // Fetch a short-lived anti-automation token to send with the booking.
-            // Best-effort: if it fails we still submit (server enforcement is gated).
-            let bookingToken = '';
-            try {
-                const tk = await apiClient.get<{ token: string }>('/public/booking-token');
-                bookingToken = tk?.token || '';
-            } catch { /* ignore — token is defence in depth, not required client-side */ }
-
-            // First create the booking
-            const response = await apiClient.post('/public/bookings', bookingPayload, {
-                headers: {
-                    'Idempotency-Key': idempotencyKeyRef.current,
-                    ...(bookingToken ? { 'X-Booking-Token': bookingToken } : {}),
-                },
-            }) as any;
+            // First create the booking (priced authoritatively by the booking service)
+            const response = await createPublicBooking<any>(bookingPayload, {
+                hotelSlug: hotelSlug!,
+                idempotencyKey: idempotencyKeyRef.current,
+                displayedTotal: finalTotal,
+                acceptedTotal: acceptedTotalRef.current,
+            });
+            acceptedTotalRef.current = null;
             const bookingId = response.id as string;
 
             if (paymentMethod === 'online') {
@@ -493,12 +493,7 @@ function BookingCheckoutInner() {
                 // Create Razorpay Order on backend (idempotent on receipt = bookingId)
                 let orderData: any;
                 try {
-                    orderData = await apiClient.post('/public/razorpay/create-order', {
-                        amount: finalTotal,
-                        receipt: bookingId,
-                    }, {
-                        headers: { 'Idempotency-Key': `order_${bookingId}` },
-                    });
+                    orderData = await createRazorpayOrder(bookingId, finalTotal);
                 } catch (orderErr: any) {
                     // 503 = this property's Razorpay isn't configured (no global
                     // fallback by design). Tell the guest clearly rather than
@@ -519,7 +514,7 @@ function BookingCheckoutInner() {
                 // Open Razorpay Checkout Popup
                 const options = {
                     // No fallback test key — validated above.
-                    key: hotel!.settings.razorpay_key_id as string,
+                    key: (orderData.key_id || hotel!.settings.razorpay_key_id) as string,
                     amount: orderData.amount as number,
                     currency: orderData.currency as string,
                     name: hotel?.name || 'Hotel Booking',
@@ -527,7 +522,7 @@ function BookingCheckoutInner() {
                     order_id: orderData.id as string,
                     handler: async function (paymentResponse: any) {
                         try {
-                            await apiClient.post('/public/razorpay/verify', {
+                            await verifyRazorpayPayment({
                                 razorpay_order_id: paymentResponse.razorpay_order_id,
                                 razorpay_payment_id: paymentResponse.razorpay_payment_id,
                                 razorpay_signature: paymentResponse.razorpay_signature,
@@ -584,6 +579,18 @@ function BookingCheckoutInner() {
             }
 
         } catch (error: any) {
+            if (error instanceof PriceChangedError) {
+                // The guest must see the authoritative total before paying it.
+                acceptedTotalRef.current = error.quotedTotal;
+                toast({
+                    variant: "destructive",
+                    title: "Price Has Changed",
+                    description: `The final total for this stay is ${formatCurrency(error.quotedTotal)}. Submit again to book at this price.`,
+                });
+                submitInFlightRef.current = false;
+                setIsSubmitting(false);
+                return;
+            }
             console.error('Booking failed:', error);
             // ApiClientError stores the backend detail in .message and status in .status
             const detail = error?.message || '';

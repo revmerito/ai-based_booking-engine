@@ -34,7 +34,11 @@ func (s *Service) SocialProof(ctx context.Context, slug string) (object, error) 
 			}
 			label := str(badge, "label", "")
 			if label != "" && len(label) <= 200 {
-				badges = append(badges, object{"label": label})
+				item := object{"label": label}
+				if icon := str(badge, "icon", ""); icon != "" && len(icon) <= 64 {
+					item["icon"] = icon
+				}
+				badges = append(badges, item)
 			}
 			if len(badges) == 20 {
 				break

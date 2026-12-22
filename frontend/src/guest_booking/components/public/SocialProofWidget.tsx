@@ -3,7 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { Eye, Clock, ShieldCheck, TrendingUp, Star } from 'lucide-react';
 import { Hotel } from '@/core/types/api';
 import { useVisibilityInterval } from '@/core/hooks/useVisibilityInterval';
-import { apiClient } from '@/core/api/client';
+import { publicGet } from '@/core/api/publicBooking';
 
 interface SocialProofWidgetProps {
     hotel?: Hotel | null;
@@ -64,7 +64,7 @@ export const SocialProofWidget: React.FC<SocialProofWidgetProps> = ({ hotel, sta
         if (prefetchedStats) return; // parent provided data, don't double-fetch
         setIsFetching(true);
         try {
-            const res = await apiClient.get<PublicSocialProofResponse>(`/public/social-proof/${hotelSlug}`);
+            const res = await publicGet<PublicSocialProofResponse>(`/social-proof/${hotelSlug}`);
             setLiveStats(res);
         } catch (err) {
             // Public endpoint never raises on missing data — it returns

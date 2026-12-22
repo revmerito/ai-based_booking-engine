@@ -7,7 +7,7 @@ import { Separator } from '@/components/ui/separator';
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
-import { apiClient } from '@/core/api/client';
+import { publicGet } from '@/core/api/publicBooking';
 
 export default function BookingConfirmation() {
     const { hotelSlug } = useParams();
@@ -17,7 +17,7 @@ export default function BookingConfirmation() {
 
     useEffect(() => {
         if (hotelSlug) {
-            apiClient.get(`/public/hotels/${hotelSlug}`)
+            publicGet<any>(`/hotels/${hotelSlug}`)
                 .then(res => setHotel(res))
                 .catch(console.error);
         }

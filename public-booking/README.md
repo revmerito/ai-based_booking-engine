@@ -106,10 +106,12 @@ Keep ingress path ownership explicit:
 
 | Route | Owner |
 | --- | --- |
-| `/book/<hotel>/{rooms,checkout,confirmation,cancel,widget}` | Go |
-| `/book/chain/<chain>/widget`, `/booking-assets/*` | Go |
-| Native public booking/quote/payment/session APIs | Go |
-| `/book/<hotel>/chat`, AI chat APIs, authenticated PMS APIs | Existing Python/React |
+| `/book/*` pages (rooms, checkout, confirmation, cancel, widgets, chat) | Existing React UI |
+| `/api/v1/public/*` booking/quote/payment/session/loyalty APIs | Go (called same-origin by React via `frontend/src/core/api/publicBooking.ts`) |
+| AI chat APIs, recommendations, seasonal deals, widget config, authenticated PMS APIs | Python |
+
+The Go server-rendered pages under `internal/web/templates` are no longer routed by the edge; the
+React UI is the guest-facing interface.
 
 Enable the frontend Docker build argument `PUBLIC_BOOKING_GO=true` only after
 staging checks pass. The fragment routes native APIs at the frontend origin;

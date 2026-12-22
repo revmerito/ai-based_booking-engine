@@ -1,19 +1,17 @@
-// Cloudflare Pages routes public booking execution to the native Go service.
-// Dashboard assets and the separate AI concierge keep the Pages asset handler.
+// Cloudflare Pages keeps serving the React booking pages (/book/*) as assets.
+// Only the public booking API is routed to the native Go service, which the
+// React pages call on this same origin. The AI concierge API stays in Python.
 export default {
   async fetch(request, env) {
     const incoming = new URL(request.url);
     const path = incoming.pathname;
-    const chatPage = /^\/book\/[^/]+\/chat\/?$/.test(path);
     const native =
-      (path.startsWith("/book/") && !chatPage) ||
-      path.startsWith("/booking-assets/") ||
-      (path.startsWith("/api/v1/public/") &&
-        !path.startsWith("/api/v1/public/chat/"));
+      path.startsWith("/api/v1/public/") && !path.startsWith("/api/v1/public/chat/");
     if (!native) return env.ASSETS.fetch(request);
 
     const target = new URL(request.url);
-    const upstream = new URL("https://public-booking-go-production.up.railway.app");
+    // PUBLIC_BOOKING_GO_ORIGIN lets staging/preview point at their own Go service.
+    const upstream = new URL(env.PUBLIC_BOOKING_GO_ORIGIN || "https://public-booking-go-production.up.railway.app");
     target.protocol = upstream.protocol;
     target.host = upstream.host;
     const forwarded = new Request(target, request);

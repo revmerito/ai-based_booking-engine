@@ -1,7 +1,6 @@
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react-swc";
 import path from "path";
-import type { IncomingMessage } from "node:http";
 
 // https://vitejs.dev/config/
 export default defineConfig(() => ({
@@ -17,13 +16,6 @@ export default defineConfig(() => ({
     proxy: {
       ...(process.env.PUBLIC_BOOKING_GO === "true"
         ? {
-            "/book": {
-              target: "http://127.0.0.1:8090",
-              bypass(req: IncomingMessage) {
-                if (/^\/book\/[^/]+\/chat(?:\?|$)/.test(req.url || "")) return "/index.html";
-              },
-            },
-            "/booking-assets": { target: "http://127.0.0.1:8090" },
             "/api/v1/public/chat": { target: process.env.PYTHON_BACKEND_URL || "http://127.0.0.1:8000" },
             "/api/v1/public": { target: "http://127.0.0.1:8090" },
           }

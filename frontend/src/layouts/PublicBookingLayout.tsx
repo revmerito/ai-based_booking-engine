@@ -2,7 +2,7 @@ import { Outlet, useParams, Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
 import { startTimeTracking, stopTimeTracking, trackEvent } from '@/core/lib/tracker';
 import { Shield, FileText } from 'lucide-react';
-import { apiClient } from '@/core/api/client';
+import { publicGet } from '@/core/api/publicBooking';
 import { PropertyDetailsFooter } from '@/guest_booking/components/public/PropertyDetailsFooter';
 import { LanguageCurrencyHeader } from '@/guest_booking/components/public/booking/LanguageCurrencyHeader';
 
@@ -17,7 +17,7 @@ export function PublicBookingLayout() {
             trackEvent(hotelSlug, "page_view");
             
             // Fetch hotel data for policies and footer
-            apiClient.get<any>(`/public/hotels/${hotelSlug}`)
+            publicGet<any>(`/hotels/${hotelSlug}`)
                 .then(res => {
                     setHotel(res);
                     setHotelSettings(res?.settings || null);

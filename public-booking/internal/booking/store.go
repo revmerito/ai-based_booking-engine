@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"regexp"
 	"strings"
 	"time"
 
@@ -88,10 +89,13 @@ func hotelRecord(ctx context.Context, db database, id string) (hotel, error) {
 	}
 	settings := nested(m, "settings")
 	integration := nested(m, "_integration")
-	for _, pair := range [][2]string{{"widget_min_nights", "min_nights"}, {"widget_advance_purchase_days", "advance_purchase_days"}, {"widget_enabled", "widget_enabled"}, {"allowed_domains", "allowed_domains"}, {"widget_layout", "widget_layout"}, {"widget_show_flexible_dates", "widget_show_flexible_dates"}} {
+	for _, pair := range [][2]string{{"widget_min_nights", "min_nights"}, {"widget_advance_purchase_days", "advance_purchase_days"}, {"widget_enabled", "widget_enabled"}, {"allowed_domains", "allowed_domains"}, {"widget_layout", "widget_layout"}, {"widget_show_flexible_dates", "widget_show_flexible_dates"}, {"widget_show_promo", "widget_show_promo"}, {"widget_show_packages", "widget_show_packages"}, {"widget_custom_css", "widget_custom_css"}} {
 		if v, ok := integration[pair[0]]; ok && v != nil {
 			settings[pair[1]] = v
 		}
+	}
+	if color, ok := integration["widget_primary_color"].(string); ok && color != "" {
+		m["primary_color"] = color
 	}
 	m["settings"] = settings
 	return hotel{ID: str(m, "id", ""), Slug: str(m, "slug", ""), Name: str(m, "name", ""), ChainID: str(m, "chain_id", ""), Settings: settings, Public: m}, nil
@@ -135,12 +139,27 @@ func publicHotel(h hotel) object {
 		}
 	}
 	out["settings"] = settings
-	for _, k := range []string{"min_nights", "advance_purchase_days", "widget_enabled", "allowed_domains", "widget_layout", "widget_show_flexible_dates"} {
+	for _, k := range []string{"min_nights", "advance_purchase_days", "widget_enabled", "allowed_domains", "widget_layout", "widget_show_flexible_dates", "widget_show_promo", "widget_show_packages"} {
 		if v, ok := h.Settings[k]; ok {
 			settings[k] = v
 		}
 	}
+	if css, ok := h.Settings["widget_custom_css"].(string); ok {
+		settings["widget_custom_css"] = sanitizeWidgetCSS(css)
+	}
 	return out
+}
+
+// cssDanger mirrors the Python sanitizer: hotelier CSS may theme the page but
+// must not load resources, escape its <style> element or invoke script.
+var cssDanger = regexp.MustCompile(`(?i)(?:</?\s*style|<\s*/?\s*script|expression\s*\(|javascript\s*:|@import|behavior\s*:|-moz-binding|url\s*\()`)
+
+func sanitizeWidgetCSS(css string) string {
+	css = cssDanger.ReplaceAllString(css, "")
+	if len(css) > 10000 {
+		css = css[:10000]
+	}
+	return css
 }
 
 // Chain returns only active public properties in a chain.
@@ -398,7 +417,7 @@ func (s *Service) Search(ctx context.Context, id, in, out string, adults, childr
 		}
 		if len(options) > 0 {
 			item := object{}
-			for _, k := range []string{"id", "name", "description", "photos", "videos", "amenities", "base_occupancy", "max_occupancy", "max_children", "bed_type", "room_size", "view", "cancellation_policy", "market_price"} {
+			for _, k := range []string{"id", "hotel_id", "name", "description", "photos", "videos", "amenities", "base_occupancy", "max_occupancy", "max_children", "extra_bed_allowed", "base_price", "bed_type", "room_size", "view", "floor", "smoking_allowed", "is_pet_friendly", "cancellation_policy", "market_price"} {
 				item[k] = r[k]
 			}
 			item["available_rooms"] = available

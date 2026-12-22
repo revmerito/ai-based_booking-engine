@@ -5,13 +5,13 @@ import worker from "../../../public/_worker.js";
 afterEach(() => vi.unstubAllGlobals());
 
 describe("public booking edge routing", () => {
-  it("preserves booking paths/query and forwards only booking cookies", async () => {
-    const upstream = vi.fn(async () => new Response("native", { headers: { "Set-Cookie": "__Host-booking_session=new; Secure; HttpOnly; Path=/" } }));
+  it("forwards public booking API paths/query and only booking cookies", async () => {
+    const upstream = vi.fn(async (_request: Request) => new Response("native", { headers: { "Set-Cookie": "__Host-booking_session=new; Secure; HttpOnly; Path=/" } }));
     vi.stubGlobal("fetch", upstream);
     const assets = vi.fn();
-    const response = await worker.fetch(new Request("https://app.staybooker.ai/book/powerhouse/rooms?check_in=2027-01-01", { headers: { Cookie: "dashboard_session=private; __Host-booking_session=capability; guestLanguage=hi", Authorization: "Bearer dashboard-token" } }), { ASSETS: { fetch: assets } });
+    const response = await worker.fetch(new Request("https://app.staybooker.ai/api/v1/public/hotels/powerhouse/rooms?check_in=2027-01-01", { headers: { Cookie: "dashboard_session=private; __Host-booking_session=capability; guestLanguage=hi", Authorization: "Bearer dashboard-token" } }), { ASSETS: { fetch: assets } });
     const request = upstream.mock.calls[0][0] as Request;
-    expect(request.url).toBe("https://public-booking-go-production.up.railway.app/book/powerhouse/rooms?check_in=2027-01-01");
+    expect(request.url).toBe("https://public-booking-go-production.up.railway.app/api/v1/public/hotels/powerhouse/rooms?check_in=2027-01-01");
     expect(request.headers.get("cookie")).toBe("__Host-booking_session=capability; guestLanguage=hi");
     expect(request.headers.has("authorization")).toBe(false);
     expect(response.headers.get("set-cookie")).toContain("__Host-booking_session=new");
@@ -31,7 +31,7 @@ describe("public booking edge routing", () => {
     expect(response.status).toBe(409);
   });
 
-  it.each(["/dashboard", "/assets/dashboard.js", "/book/powerhouse/chat", "/api/v1/public/chat/guest"])("keeps %s on the existing handler", async (path) => {
+  it.each(["/dashboard", "/assets/dashboard.js", "/book/powerhouse/rooms", "/book/powerhouse/checkout", "/book/powerhouse/chat", "/api/v1/public/chat/guest"])("keeps %s on the existing handler", async (path) => {
     const upstream = vi.fn();
     vi.stubGlobal("fetch", upstream);
     const assets = vi.fn(async () => new Response("existing"));
@@ -41,12 +41,19 @@ describe("public booking edge routing", () => {
     expect(upstream).not.toHaveBeenCalled();
   });
 
-  it("fails closed without returning the legacy checkout when Go is unavailable", async () => {
+  it("fails closed when the Go booking API is unavailable", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => { throw new Error("upstream unavailable"); }));
     const assets = vi.fn();
-    const response = await worker.fetch(new Request("https://app.staybooker.ai/book/powerhouse/checkout"), { ASSETS: { fetch: assets } });
+    const response = await worker.fetch(new Request("https://app.staybooker.ai/api/v1/public/bookings", { method: "POST" }), { ASSETS: { fetch: assets } });
     expect(response.status).toBe(503);
     expect(response.headers.get("cache-control")).toBe("no-store");
     expect(assets).not.toHaveBeenCalled();
+  });
+
+  it("uses the configured Go origin when one is set", async () => {
+    const upstream = vi.fn(async (_request: Request) => new Response("{}"));
+    vi.stubGlobal("fetch", upstream);
+    await worker.fetch(new Request("https://staging.staybooker.ai/api/v1/public/booking-session"), { ASSETS: { fetch: vi.fn() }, PUBLIC_BOOKING_GO_ORIGIN: "https://go-staging.example.com" });
+    expect((upstream.mock.calls[0][0] as Request).url).toBe("https://go-staging.example.com/api/v1/public/booking-session");
   });
 });
