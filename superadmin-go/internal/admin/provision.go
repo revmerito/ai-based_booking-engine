@@ -188,6 +188,18 @@ ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, role='OWNER', hotel_id=EXCLUD
 		body.OwnerEmail, body.OwnerName, hotelID, authID); err != nil {
 		return nil, fmt.Errorf("insert owner: %w", err)
 	}
+	if _, err = tx.Exec(ctx, `INSERT INTO user_hotel_links(user_id,hotel_id,role,is_active,joined_at) VALUES($1,$2,'OWNER',true,timezone('utc',now())) ON CONFLICT (user_id,hotel_id) DO NOTHING`, authID, hotelID); err != nil {
+		return nil, fmt.Errorf("link owner: %w", err)
+	}
+	if chainID != nil {
+		// The first owner in a chain becomes its chain admin (Brand Console).
+		if _, err = tx.Exec(ctx, `UPDATE users SET chain_id=$2 WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM users WHERE chain_id=$2)`, authID, chainID); err != nil {
+			return nil, fmt.Errorf("set chain admin: %w", err)
+		}
+		if err = linkChainAdminsToHotel(ctx, tx, hotelID); err != nil {
+			return nil, fmt.Errorf("link chain admins: %w", err)
+		}
+	}
 	end := s.now().UTC().Add(time.Duration(cfg.days) * 24 * time.Hour)
 	if _, err = tx.Exec(ctx, `INSERT INTO subscriptions(id,hotel_id,plan_name,status,payment_status,start_date,end_date,amount,currency,whatsapp_credits,sms_credits,ai_hotelier_daily_limit,ai_guest_chat_daily_limit,ai_whatsapp_daily_limit,created_at,updated_at)
 VALUES(gen_random_uuid()::text,$1,$2,'active','paid',timezone('utc',now()),$3,$4,'INR',$5,1000,$6,$7,$8,timezone('utc',now()),timezone('utc',now()))`, hotelID, plan, end.Format("2006-01-02 15:04:05.999999"), cfg.amount, cfg.whatsapp, cfg.hotelier, cfg.guestChat, cfg.waChat); err != nil {

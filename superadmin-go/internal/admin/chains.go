@@ -1,10 +1,13 @@
 package admin
 
 import (
+	"context"
 	"fmt"
 	"net/http"
 	"regexp"
 	"strings"
+
+	"github.com/jackc/pgx/v5"
 )
 
 var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
@@ -224,6 +227,11 @@ func (s *Server) setHotelChain(_ http.ResponseWriter, r *request) (any, error) {
 	if _, err = tx.Exec(ctx, `UPDATE hotels SET chain_id=$2,updated_at=timezone('utc',now()) WHERE id=$1`, hotelID, chainID); err != nil {
 		return nil, err
 	}
+	if chainID != nil {
+		if err = linkChainAdminsToHotel(ctx, tx, hotelID); err != nil {
+			return nil, err
+		}
+	}
 	if err = audit(ctx, tx, r.admin, hotelID, "SET_HOTEL_CHAIN", desc, s.clientIP(r.Request)); err != nil {
 		return nil, err
 	}
@@ -235,6 +243,15 @@ func (s *Server) setHotelChain(_ http.ResponseWriter, r *request) (any, error) {
 }
 
 // setUserChain makes a hotel user a chain admin (Brand Console access) or removes it.
+// linkChainAdminsToHotel gives every admin of the hotel's chain access to it.
+func linkChainAdminsToHotel(ctx context.Context, tx pgx.Tx, hotelID string) error {
+	_, err := tx.Exec(ctx, `INSERT INTO user_hotel_links(user_id,hotel_id,role,is_active,joined_at)
+SELECT u.id, h.id, 'OWNER', true, timezone('utc',now()) FROM hotels h JOIN users u ON u.chain_id=h.chain_id
+WHERE h.id=$1 AND h.chain_id IS NOT NULL
+ON CONFLICT (user_id,hotel_id) DO UPDATE SET is_active=true`, hotelID)
+	return err
+}
+
 func (s *Server) setUserChain(_ http.ResponseWriter, r *request) (any, error) {
 	ctx := r.Context()
 	var body struct {
@@ -273,6 +290,17 @@ func (s *Server) setUserChain(_ http.ResponseWriter, r *request) (any, error) {
 	}
 	defer rollback(ctx, tx)
 	if _, err = tx.Exec(ctx, `UPDATE users SET chain_id=$2,updated_at=timezone('utc',now()) WHERE id=$1`, str(user, "id"), chainID); err != nil {
+		return nil, err
+	}
+	if chainID != nil {
+		// The Brand Console's property switcher works off user_hotel_links, so
+		// a chain admin needs a link to every property in the chain.
+		if _, err = tx.Exec(ctx, `INSERT INTO user_hotel_links(user_id,hotel_id,role,is_active,joined_at)
+SELECT $1, h.id, 'OWNER', true, timezone('utc',now()) FROM hotels h WHERE h.chain_id=$2
+ON CONFLICT (user_id,hotel_id) DO UPDATE SET is_active=true`, str(user, "id"), chainID); err != nil {
+			return nil, err
+		}
+	} else if _, err = tx.Exec(ctx, `DELETE FROM user_hotel_links l USING users u WHERE l.user_id=$1 AND u.id=l.user_id AND l.hotel_id IS DISTINCT FROM u.hotel_id`, str(user, "id")); err != nil {
 		return nil, err
 	}
 	if err = audit(ctx, tx, r.admin, str(user, "hotel_id"), "SET_CHAIN_ADMIN", desc, s.clientIP(r.Request)); err != nil {
