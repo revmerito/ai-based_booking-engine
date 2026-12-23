@@ -186,6 +186,10 @@
         }
 
         function applyHeights() {
+            if (sheetOpen) {
+                spacer.style.height = barHeight + 'px';
+                return; // iframe is pinned full-screen while the sheet is open
+            }
             if (overlayOpen) {
                 var top = parseFloat(iframe.style.top) || 0;
                 iframe.style.height = Math.min(contentHeight, viewportCap(top)) + 'px';
@@ -203,6 +207,37 @@
             iframe.style.left = rect.left + 'px';
             iframe.style.width = rect.width + 'px';
             applyHeights();
+        }
+
+        // Phone date picker: the iframe covers the whole viewport so the
+        // bottom sheet inside it gets the full screen, and the host page
+        // behind it doesn't scroll.
+        var sheetOpen = false;
+        var savedHtmlOverflow = '';
+        var savedBodyOverflow = '';
+        function pinFullScreen() {
+            iframe.style.top = '0';
+            iframe.style.left = '0';
+            iframe.style.width = '100%';
+            iframe.style.height = window.innerHeight + 'px';
+        }
+        function setSheet(open) {
+            if (open === sheetOpen) return;
+            sheetOpen = open;
+            if (open) {
+                savedHtmlOverflow = document.documentElement.style.overflow;
+                savedBodyOverflow = document.body.style.overflow;
+                document.documentElement.style.overflow = 'hidden';
+                document.body.style.overflow = 'hidden';
+                iframe.style.position = 'fixed';
+                iframe.style.zIndex = '2147483647';
+                pinFullScreen();
+                window.addEventListener('resize', pinFullScreen);
+            } else {
+                window.removeEventListener('resize', pinFullScreen);
+                document.documentElement.style.overflow = savedHtmlOverflow;
+                document.body.style.overflow = savedBodyOverflow;
+            }
         }
 
         function setOverlay(open) {
@@ -249,7 +284,17 @@
                 }
             } else if (data.type === 'RESIZE_OVERLAY') {
                 reveal();
-                setOverlay(!!data.open);
+                var wantSheet = !!data.open && !!data.sheet;
+                if (!wantSheet && sheetOpen) {
+                    setSheet(false);
+                    overlayOpen = true; // force setOverlay(false) below to restore inline layout
+                }
+                if (wantSheet) {
+                    overlayOpen = true;
+                    setSheet(true);
+                } else {
+                    setOverlay(!!data.open);
+                }
             }
         });
     }
@@ -286,11 +331,13 @@
             'padding:8px 22px 8px 10px;box-shadow:0 8px 30px rgba(0,0,0,.12);' +
             'transition:opacity .3s ease;cursor:default;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;';
 
-        var icon = document.createElement('img');
-        icon.src = frontendUrl + '/webmerito-icon.png';
-        icon.alt = 'Chat';
-        icon.style.cssText = 'width:40px;height:40px;object-fit:contain;display:block;';
-        icon.onerror = function () { icon.style.visibility = 'hidden'; };
+        // Neutral chat bubble in the hotel's colour (the real launcher swaps in
+        // the hotel's logo once loaded) — no third-party branding, no broken image.
+        var icon = document.createElement('div');
+        icon.setAttribute('aria-hidden', 'true');
+        icon.style.cssText = 'width:40px;height:40px;display:flex;align-items:center;justify-content:center;';
+        icon.innerHTML = '<svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="' + primaryColor +
+            '" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M7.9 20A9 9 0 1 0 4 16.1L2 22Z"/></svg>';
         skel.appendChild(icon);
 
         var text = document.createElement('div');

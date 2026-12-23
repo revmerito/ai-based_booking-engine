@@ -1,4 +1,4 @@
-import { format, addMonths, startOfMonth } from 'date-fns';
+import { format, addMonths, startOfMonth, differenceInCalendarDays } from 'date-fns';
 import { useState, useEffect, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar as CalendarIcon, Search, User, ChevronDown, Plus, Minus, X, ArrowRight, Hotel as HotelIcon, Sparkles } from 'lucide-react';
@@ -9,6 +9,9 @@ import { cn } from '@/core/lib/utils';
 import { useCurrencyConverter } from '@/core/contexts/GuestPreferencesContext';
 import { publicGet } from '@/core/api/publicBooking';
 import { useTranslation } from 'react-i18next';
+
+// Months stacked in the phone date sheet (scrolls vertically, like OTA apps).
+const MOBILE_MONTHS = 6;
 
 interface CalendarDay { min_price: number | null; available: boolean; }
 
@@ -144,10 +147,8 @@ export function RoomSearchHeader({
     // Fetch visible months whenever displayMonth, hotelSlug, or refresh trigger changes
     useEffect(() => {
         if (!hotelSlug) return;
-        const months = [
-            format(displayMonth, 'yyyy-MM'),
-            format(addMonths(displayMonth, 1), 'yyyy-MM'),
-        ];
+        const count = isMobile ? MOBILE_MONTHS : 2;
+        const months = Array.from({ length: count }, (_, i) => format(addMonths(displayMonth, i), 'yyyy-MM'));
         // On refresh trigger, clear cache so we re-fetch
         if (calendarRefreshTrigger !== undefined) {
             fetchedMonths.current.clear();
@@ -158,7 +159,18 @@ export function RoomSearchHeader({
                 fetchMonth(m);
             }
         });
-    }, [hotelSlug, displayMonth, calendarRefreshTrigger]);
+    }, [hotelSlug, displayMonth, calendarRefreshTrigger, isMobile]);  // eslint-disable-line react-hooks/exhaustive-deps
+
+    const mobileSheetRef = useRef<HTMLDivElement>(null);
+    useEffect(() => {
+        if (!isMobile || !isCalendarOpen) return;
+        setDisplayMonth(startOfMonth(new Date()));
+        const t = setTimeout(() => {
+            const el = mobileSheetRef.current?.querySelector('.rdp-day_range_start, [aria-selected="true"]');
+            el?.scrollIntoView({ block: 'center' });
+        }, 60);
+        return () => clearTimeout(t);
+    }, [isMobile, isCalendarOpen]);  // eslint-disable-line react-hooks/exhaustive-deps
 
     // Shared calendar body — rendered inside a Popover on desktop and a
     // full-screen bottom sheet on mobile (see render below).
@@ -167,7 +179,10 @@ export function RoomSearchHeader({
             <div className="px-4 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div>
                     <p className="text-sm font-semibold text-slate-900">Select dates</p>
-                    <p className="text-xs text-slate-500 mt-0.5">Choose your check-in, then check-out</p>
+                    <p className="text-xs text-slate-500 mt-0.5">
+                        {!isMobile ? 'Choose your check-in, then check-out'
+                            : checkInDate && checkOutDate ? 'Tap a date to change, or Done to confirm' : activeDateType === 'checkOut' && checkInDate ? 'Now pick your check-out date' : 'Pick your check-in date'}
+                    </p>
                 </div>
                 <button onClick={() => setIsCalendarOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 transition-colors">
                     <X className="w-4 h-4 text-slate-500" />
@@ -175,7 +190,16 @@ export function RoomSearchHeader({
             </div>
             {/* Bounded height + internal scroll so the calendar and
                 legend are never clipped by the popover/sheet. */}
-            <div className="p-2 sm:p-3 overflow-x-auto overflow-y-auto max-h-[85vh] md:max-h-[700px] flex-1 min-h-0">
+            {isMobile && (
+                // One weekday row pinned above the scrolling months (per-month
+                // header rows are hidden on phones), like OTA app calendars.
+                <div className="flex px-3 py-2 border-b border-slate-100 shrink-0">
+                    {['Su', 'Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa'].map(d => (
+                        <span key={d} className="flex-1 text-center text-[12px] font-medium text-slate-500">{d}</span>
+                    ))}
+                </div>
+            )}
+            <div className={cn("overflow-y-auto flex-1 min-h-0", isMobile ? "px-3 pt-1 pb-3 overscroll-contain" : "p-3 overflow-x-auto max-h-[700px]")}>
                 <style>{`
                     .rdp-day_selected,
                     .rdp-day_selected:hover {
@@ -192,7 +216,9 @@ export function RoomSearchHeader({
                 <Calendar
                     mode="range"
                     showOutsideDays={false}
-                    numberOfMonths={isMobile ? 1 : 2}
+                    numberOfMonths={isMobile ? MOBILE_MONTHS : 2}
+                    // Phones: months stacked vertically and scrolled — no arrows.
+                    {...(isMobile ? { month: displayMonth, disableNavigation: true } : {})}
                     selected={{ from: checkInDate, to: checkOutDate }}
                     onSelect={(range: any, selectedDay: Date) => {
                         // BUG FIX (react-day-picker Range UX):
@@ -247,21 +273,35 @@ export function RoomSearchHeader({
                         return false;
                     }}
                     className="p-0"
-                    classNames={{
-                        cell: "h-8 w-8 sm:h-10 sm:w-10 text-center text-[11px] p-0 relative [&:has([aria-selected].day-range-end)]:rounded-r-lg first:[&:has([aria-selected])]:rounded-l-lg last:[&:has([aria-selected])]:rounded-r-lg focus-within:relative focus-within:z-20",
-                        day: "h-8 w-8 sm:h-10 sm:w-10 p-0 font-normal group aria-selected:opacity-100 hover:bg-slate-100 rounded-lg transition-all",
+                    classNames={isMobile ? {
+                        // Phone: fluid 7-column grid across the full sheet width,
+                        // 48px-tall cells so day + price are easy to tap and read.
+                        months: "flex flex-col w-full space-y-5",
+                        month: "w-full space-y-1",
+                        table: "w-full border-collapse",
+                        head: "hidden",
+                        row: "flex w-full mt-1",
+                        cell: "flex-1 h-12 text-center p-0 relative focus-within:relative focus-within:z-20",
+                        day: "w-full h-12 p-0 font-normal group aria-selected:opacity-100 active:bg-slate-100 rounded-xl transition-colors",
                         day_selected: "text-white font-semibold",
                         day_today: "font-semibold underline underline-offset-4",
-                        head_cell: "text-slate-500 font-medium text-[11px] w-8 sm:w-10 pb-2 text-center",
+                        caption: "flex justify-start pt-3 pb-1 px-1 relative items-center",
+                        caption_label: "text-base font-bold text-slate-900",
+                        nav: "hidden",
+                    } : {
+                        cell: "h-10 w-10 text-center text-[11px] p-0 relative [&:has([aria-selected].day-range-end)]:rounded-r-lg first:[&:has([aria-selected])]:rounded-l-lg last:[&:has([aria-selected])]:rounded-r-lg focus-within:relative focus-within:z-20",
+                        day: "h-10 w-10 p-0 font-normal group aria-selected:opacity-100 hover:bg-slate-100 rounded-lg transition-all",
+                        day_selected: "text-white font-semibold",
+                        day_today: "font-semibold underline underline-offset-4",
+                        head_cell: "text-slate-500 font-medium text-[11px] w-10 pb-2 text-center",
                         caption: "flex justify-center pt-1 pb-3 relative items-center",
                         caption_label: "text-sm font-semibold text-slate-900",
                         nav_button: "h-8 w-8 text-slate-600 rounded-md hover:bg-slate-100 transition-colors flex items-center justify-center p-0",
-                        // Width-driven (isMobile), not the md: breakpoint —
-                        // the embedded iframe is often <768px on desktop.
-                        months: isMobile ? "flex flex-col space-y-3" : "flex flex-row space-x-4"
+                        months: "flex flex-row space-x-4"
                     }}
                     modifiersStyles={{
                         selected: { backgroundColor: themeColor, color: '#fff' },
+                        range_middle: { backgroundColor: `${themeColor}1f`, color: '#0f172a', borderRadius: 0 },
                         today: { color: themeColor, fontWeight: 700 }
                     }}
                     onMonthChange={(month: Date) => setDisplayMonth(startOfMonth(month))}
@@ -276,13 +316,15 @@ export function RoomSearchHeader({
                             const price = dayData?.min_price ?? null;
                             // Show a shimmer in the price line while this date's month
                             // is still being fetched (data not yet arrived).
+                            // Nights inside the range get a light tint, so keep their text dark.
+                            const inMiddle = !!activeModifiers?.range_middle;
                             const isLoading = !dayData && !isPast && loadingMonths.has(format(date, 'yyyy-MM'));
 
                             return (
                                 <div className="flex flex-col items-center justify-center h-full w-full p-0.5">
                                     <span className={cn(
                                         "text-[13px] font-medium leading-none",
-                                        isPast ? "text-slate-400" : "text-slate-800 group-aria-selected:text-white"
+                                        isPast ? "text-slate-400" : inMiddle ? "text-slate-900" : "text-slate-800 group-aria-selected:text-white"
                                     )}>
                                         {date.getDate()}
                                     </span>
@@ -295,7 +337,7 @@ export function RoomSearchHeader({
                                             isSoldOut
                                                 ? "text-slate-400"
                                                 : price !== null
-                                                    ? "font-medium text-emerald-700 group-aria-selected:text-white"
+                                                    ? (inMiddle ? "font-medium text-emerald-700" : "font-medium text-emerald-700 group-aria-selected:text-white")
                                                     : "text-slate-300"
                                         )}>
                                             {isSoldOut ? "✕" : price !== null ? formatPriceCompact(price) : ''}
@@ -314,7 +356,59 @@ export function RoomSearchHeader({
         </>
     );
 
-    let containerClasses = "mb-6 sm:mb-10 max-w-6xl mx-auto transition-all duration-500 ease-out ";
+    const guestPanel = (
+                        <div className="space-y-6">
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <p className="font-medium text-sm text-slate-900">Rooms</p>
+                                    <p className="text-xs text-slate-500">Number of rooms</p>
+                                </div>
+                                <div className="flex items-center gap-4 bg-slate-50 p-1 rounded-xl border border-slate-100">
+                                    <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-8 sm:w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setRoomsCount(Math.max(1, roomsCount - 1))} disabled={roomsCount <= 1}>
+                                        <Minus className="h-3 w-3" />
+                                    </Button>
+                                    <span className="w-4 text-center text-sm font-semibold text-slate-900">{roomsCount}</span>
+                                    <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-8 sm:w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setRoomsCount(Math.min(5, roomsCount + 1))} disabled={roomsCount >= 5}>
+                                        <Plus className="h-3 w-3" />
+                                    </Button>
+                                </div>
+                            </div>
+                            <div className="h-px bg-slate-50" />
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <p className="font-medium text-sm text-slate-900">Adults</p>
+                                    <p className="text-xs text-slate-500">Ages 13+</p>
+                                </div>
+                                <div className="flex items-center gap-4 bg-slate-50 p-1 rounded-xl border border-slate-100">
+                                    <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-8 sm:w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setAdults(Math.max(1, adults - 1))} disabled={adults <= 1}>
+                                        <Minus className="h-3 w-3" />
+                                    </Button>
+                                    <span className="w-4 text-center text-sm font-semibold text-slate-900">{adults}</span>
+                                    <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-8 sm:w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setAdults(Math.min(10, adults + 1))} disabled={adults >= 10}>
+                                        <Plus className="h-3 w-3" />
+                                    </Button>
+                                </div>
+                            </div>
+                            <div className="h-px bg-slate-50" />
+                            <div className="flex items-center justify-between">
+                                <div>
+                                    <p className="font-medium text-sm text-slate-900">Children</p>
+                                    <p className="text-xs text-slate-500">Ages 0-12</p>
+                                </div>
+                                <div className="flex items-center gap-4 bg-slate-50 p-1 rounded-xl border border-slate-100">
+                                    <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-8 sm:w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setChildren(Math.max(0, children - 1))} disabled={children <= 0}>
+                                        <Minus className="h-3 w-3" />
+                                    </Button>
+                                    <span className="w-4 text-center text-sm font-semibold text-slate-900">{children}</span>
+                                    <Button variant="ghost" size="icon" className="h-10 w-10 sm:h-8 sm:w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setChildren(Math.min(6, children + 1))} disabled={children >= 6}>
+                                        <Plus className="h-3 w-3" />
+                                    </Button>
+                                </div>
+                            </div>
+                        </div>
+    );
+
+    let containerClasses = "w-full mb-6 sm:mb-10 max-w-6xl mx-auto transition-all duration-500 ease-out ";
     let containerStyle: React.CSSProperties = {};
     
     if (layoutStyle === 'minimal') {
@@ -505,17 +599,37 @@ export function RoomSearchHeader({
                         onClick={() => setIsCalendarOpen(false)}
                     >
                         <div
-                            className="bg-white rounded-t-3xl shadow-2xl flex flex-col max-h-[92dvh] animate-in slide-in-from-bottom duration-200"
+                            ref={mobileSheetRef}
+                            className="bg-white rounded-t-3xl shadow-2xl flex flex-col w-full h-[92dvh] animate-in slide-in-from-bottom duration-200"
                             onClick={(e) => e.stopPropagation()}
                         >
                             {calendarPanel}
-                            <div className="border-t border-slate-100 p-3 shrink-0">
+                            <div className="border-t border-slate-100 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0">
+                                <div className="flex items-center justify-between mb-2.5 px-1 text-sm">
+                                    <span className="font-semibold text-slate-900 truncate">
+                                        {checkInDate ? format(checkInDate, 'EEE, d MMM') : 'Check-in'}
+                                        <span className="text-slate-400 mx-1.5">→</span>
+                                        {checkOutDate ? format(checkOutDate, 'EEE, d MMM') : 'Check-out'}
+                                        {checkInDate && checkOutDate && (
+                                            <span className="font-normal text-slate-500"> · {differenceInCalendarDays(checkOutDate, checkInDate)} night{differenceInCalendarDays(checkOutDate, checkInDate) !== 1 ? 's' : ''}</span>
+                                        )}
+                                    </span>
+                                    {(checkInDate || checkOutDate) && (
+                                        <button
+                                            onClick={() => { setCheckInDate(undefined); setCheckOutDate(undefined); setActiveDateType('checkIn'); }}
+                                            className="ml-3 shrink-0 text-sm font-semibold underline underline-offset-2 text-slate-700"
+                                        >
+                                            Clear
+                                        </button>
+                                    )}
+                                </div>
                                 <button
+                                    disabled={!checkInDate || !checkOutDate}
                                     onClick={() => setIsCalendarOpen(false)}
-                                    className="w-full py-3 rounded-2xl text-white font-extrabold text-sm tracking-wide shadow-md active:scale-[0.99] transition-transform"
+                                    className="w-full py-3 rounded-2xl text-white font-extrabold text-sm tracking-wide shadow-md active:scale-[0.99] transition-transform disabled:opacity-50"
                                     style={{ backgroundColor: themeColor }}
                                 >
-                                    {checkInDate && checkOutDate ? 'Done' : 'Select your dates'}
+                                    {checkInDate && checkOutDate ? 'Done' : checkInDate ? 'Select check-out' : 'Select your dates'}
                                 </button>
                             </div>
                         </div>
@@ -571,58 +685,47 @@ export function RoomSearchHeader({
                             )}
                         </button>
                     </PopoverTrigger>
+                    {!isMobile && (
                     <PopoverContent className="w-80 p-6 bg-white border-slate-100 shadow-2xl rounded-3xl" align="center">
-                        <div className="space-y-6">
-                            <div className="flex items-center justify-between">
-                                <div>
-                                    <p className="font-medium text-sm text-slate-900">Rooms</p>
-                                    <p className="text-xs text-slate-500">Number of rooms</p>
-                                </div>
-                                <div className="flex items-center gap-4 bg-slate-50 p-1 rounded-xl border border-slate-100">
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setRoomsCount(Math.max(1, roomsCount - 1))} disabled={roomsCount <= 1}>
-                                        <Minus className="h-3 w-3" />
-                                    </Button>
-                                    <span className="w-4 text-center text-sm font-semibold text-slate-900">{roomsCount}</span>
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setRoomsCount(Math.min(5, roomsCount + 1))} disabled={roomsCount >= 5}>
-                                        <Plus className="h-3 w-3" />
-                                    </Button>
-                                </div>
+                        {guestPanel}
+                    </PopoverContent>
+                    )}
+                </Popover>
+
+                {/* Mobile: guest picker as a bottom sheet with a clear Done button. */}
+                {isMobile && isGuestOpen && createPortal(
+                    <div
+                        className="fixed inset-0 z-[2147483646] bg-black/40 flex flex-col justify-end"
+                        role="dialog"
+                        aria-modal="true"
+                        onClick={() => setIsGuestOpen(false)}
+                    >
+                        <div
+                            className="bg-white rounded-t-3xl shadow-2xl flex flex-col w-full max-h-[92dvh] animate-in slide-in-from-bottom duration-200"
+                            onClick={(e) => e.stopPropagation()}
+                        >
+                            <div className="px-4 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0">
+                                <p className="text-sm font-semibold text-slate-900">Guests &amp; rooms</p>
+                                <button onClick={() => setIsGuestOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 transition-colors" aria-label="Close">
+                                    <X className="w-4 h-4 text-slate-500" />
+                                </button>
                             </div>
-                            <div className="h-px bg-slate-50" />
-                            <div className="flex items-center justify-between">
-                                <div>
-                                    <p className="font-medium text-sm text-slate-900">Adults</p>
-                                    <p className="text-xs text-slate-500">Ages 13+</p>
-                                </div>
-                                <div className="flex items-center gap-4 bg-slate-50 p-1 rounded-xl border border-slate-100">
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setAdults(Math.max(1, adults - 1))} disabled={adults <= 1}>
-                                        <Minus className="h-3 w-3" />
-                                    </Button>
-                                    <span className="w-4 text-center text-sm font-semibold text-slate-900">{adults}</span>
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setAdults(Math.min(10, adults + 1))} disabled={adults >= 10}>
-                                        <Plus className="h-3 w-3" />
-                                    </Button>
-                                </div>
+                            <div className="px-5 py-5 overflow-y-auto overscroll-contain">
+                                {guestPanel}
                             </div>
-                            <div className="h-px bg-slate-50" />
-                            <div className="flex items-center justify-between">
-                                <div>
-                                    <p className="font-medium text-sm text-slate-900">Children</p>
-                                    <p className="text-xs text-slate-500">Ages 0-12</p>
-                                </div>
-                                <div className="flex items-center gap-4 bg-slate-50 p-1 rounded-xl border border-slate-100">
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setChildren(Math.max(0, children - 1))} disabled={children <= 0}>
-                                        <Minus className="h-3 w-3" />
-                                    </Button>
-                                    <span className="w-4 text-center text-sm font-semibold text-slate-900">{children}</span>
-                                    <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setChildren(Math.min(6, children + 1))} disabled={children >= 6}>
-                                        <Plus className="h-3 w-3" />
-                                    </Button>
-                                </div>
+                            <div className="border-t border-slate-100 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shrink-0">
+                                <button
+                                    onClick={() => setIsGuestOpen(false)}
+                                    className="w-full py-3 rounded-2xl text-white font-extrabold text-sm tracking-wide shadow-md active:scale-[0.99] transition-transform"
+                                    style={{ backgroundColor: themeColor }}
+                                >
+                                    Done
+                                </button>
                             </div>
                         </div>
-                    </PopoverContent>
-                </Popover>
+                    </div>,
+                    document.body
+                )}
 
                 {/* Promo Input */}
                 {!isOta && showPromoCode && (

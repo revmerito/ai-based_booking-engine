@@ -222,7 +222,10 @@ export default function BookingWidget() {
         const w = el.getBoundingClientRect().width;
         if (w > 0) { setWidgetWidth(w); setIsMobile(w < 640); }
         return () => ro.disconnect();
-    }, []);
+        // The widget renders a skeleton until config arrives, so widgetRef is
+        // null on first mount — re-run once the real container exists, or
+        // isMobile stays false forever and phones get the desktop calendar.
+    }, [!!config]);  // eslint-disable-line react-hooks/exhaustive-deps
 
     // Notify parent window when calendar or guest picker is open for styling/stacking adjustments
 
@@ -285,7 +288,12 @@ export default function BookingWidget() {
 
         // RESIZE_OVERLAY pehle bhejo — widget-v3.js turant iframe ko
         // position:fixed + provisionalOpenHeight (550px) kar deta hai.
-        window.parent.postMessage({ type: 'RESIZE_OVERLAY', open: isOpen }, PARENT_ORIGIN);
+        // On phones the date and guest pickers are full-screen bottom sheets: ask the
+        // loader to make the iframe cover the viewport so it isn't squeezed
+        // into the little box where the search bar sits.
+        const sheet = isMobile && isOpen;
+        window.parent.postMessage({ type: 'RESIZE_OVERLAY', open: isOpen, sheet }, PARENT_ORIGIN);
+        if (sheet) return;
 
         if (isOpen) {
             // Calendar/guest picker ke liye ek accurate measurement bhejo.
@@ -334,7 +342,7 @@ export default function BookingWidget() {
         const t1 = setTimeout(postHeight, 200);
         const t2 = setTimeout(postHeight, 550);
         return () => { clearTimeout(t1); clearTimeout(t2); };
-    }, [isCalendarOpen, isGuestOpen]);  // eslint-disable-line react-hooks/exhaustive-deps
+    }, [isCalendarOpen, isGuestOpen, isMobile]);  // eslint-disable-line react-hooks/exhaustive-deps
 
     // NOTE: arbitrary per-hotel custom JS is intentionally NOT executed in the
     // public widget. Running tenant-supplied JS via new Function() is a code
