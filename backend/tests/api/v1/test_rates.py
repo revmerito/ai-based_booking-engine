@@ -59,6 +59,8 @@ async def test_create_rate_plan_full_fields(auth_client: AsyncClient):
         "price_adjustment": 500.0,
         "is_refundable": True,
         "cancellation_hours": 48,
+        "late_cancel_charge_type": "percent",
+        "late_cancel_charge_value": 50,
         "min_los": 2,
         "advance_purchase_days": 7,
         "inclusions": ["Breakfast", "Free WiFi"],
@@ -150,3 +152,14 @@ async def test_created_rate_plan_belongs_to_correct_hotel(auth_client: AsyncClie
     )
     assert res.status_code == 200
     assert res.json()["hotel_id"] == seeded_hotel.id
+
+
+@pytest.mark.asyncio
+async def test_refundable_plan_requires_late_charge(auth_client: AsyncClient):
+    """Hotel must choose what a late cancellation costs; nothing is assumed."""
+    res = await auth_client.post("/api/v1/rates/plans", json={"name": "No Charge Chosen", "is_refundable": True, "cancellation_hours": 24})
+    assert res.status_code == 422
+    res = await auth_client.post("/api/v1/rates/plans", json={"name": "Bad Pct", "is_refundable": True, "cancellation_hours": 24, "late_cancel_charge_type": "percent", "late_cancel_charge_value": 150})
+    assert res.status_code == 422
+    res = await auth_client.post("/api/v1/rates/plans", json={"name": "Free Until Checkin", "is_refundable": True})
+    assert res.status_code == 200 and res.json()["cancellation_hours"] is None

@@ -204,6 +204,7 @@ async def test_rate_plan_create_invalidates_guest_agent_cache(
             "meal_plan": "EP",
             "is_refundable": True,
             "cancellation_hours": 24,
+            "late_cancel_charge_type": "first_night",
             "price_adjustment": 0.0,
         },
     )

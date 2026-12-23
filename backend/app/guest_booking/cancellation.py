@@ -1,80 +1,154 @@
-from datetime import datetime, timezone
-from app.bookings.booking import Booking
+"""Cancellation terms and fees.
 
-def calculate_cancellation_fee(booking: Booking, check_in_time_str: str = "14:00", grace_minutes: float = 0) -> tuple[float, float, str]:
-    """
-    Calculates the cancellation fee, refund amount, and refund status.
-    Returns (cancellation_fee, refund_amount, refund_status)
+Every rule here comes from the hotel's own dashboard configuration:
+- rate plan (or the room's per-plan override): refundable?, free-cancellation
+  hours, and what is charged after that deadline (late_cancel_charge_type /
+  late_cancel_charge_value);
+- hotel settings: timezone, check-in time, free_cancellation_grace_minutes.
 
-    Note on time zones: the database stores check_in as a `date` (no tz info)
-    and the caller passes `check_in_time_str` (e.g. "14:00") which is the
-    hotel's local check-in time. We treat it as UTC for comparison against
-    "now in UTC". For hotels in non-UTC timezones this is a small skew equal
-    to the hotel's UTC offset at check-in time — this is a known limitation
-    that will be addressed when the Hotel model gains a `timezone` field
-    (tracked in P2.5 / P4.1). Within a single timezone the calculation is
-    accurate, which is what matters for fee math.
-    """
-    # 1. Check if the booking has room details
-    if not booking.rooms:
-        return 0.0, booking.paid_amount, "refunded" if booking.paid_amount > 0 else "none"
+Nothing configured means no charge. Mirrors public-booking/internal/booking
+(cancelterms.go + pricing.go) — keep the two identical.
+"""
+from datetime import date, datetime, timezone
+from typing import Any, Optional
+from zoneinfo import ZoneInfo
 
-    # Hotel-configured grace period (Settings → Policies,
-    # free_cancellation_grace_minutes): a booking cancelled within this many
-    # minutes of being made is free, whatever the rate's deadline. 0 = off.
-    # Mirrors public-booking/internal/booking/pricing.go.
+CHARGE_TYPES = ("none", "first_night", "percent", "full_stay", "fixed")
+
+
+def _num(value: Any) -> Optional[float]:
+    if isinstance(value, bool) or value is None:
+        return None
     try:
-        grace = float(grace_minutes or 0)
+        return float(value)
     except (TypeError, ValueError):
-        grace = 0.0
+        return None
+
+
+def _fmt(n: float) -> str:
+    return str(int(n)) if float(n).is_integer() else f"{n:g}"
+
+
+def _check_in_dt(check_in: date, settings: dict) -> Optional[datetime]:
+    try:
+        # Same fallbacks as the Go engine and HotelSettings defaults.
+        zone = ZoneInfo(settings.get("timezone") or "Asia/Kolkata")
+        hh, mm = (settings.get("check_in_time") or "14:00").split(":")[:2]
+        return datetime(check_in.year, check_in.month, check_in.day, int(hh), int(mm), tzinfo=zone)
+    except Exception:
+        return None
+
+
+def charge_text(kind: Optional[str], value: Optional[float], currency: str) -> str:
+    if kind == "none":
+        return ""
+    if kind == "percent":
+        return f"{_fmt(value or 0)}% of the booking"
+    if kind == "full_stay":
+        return "the full stay"
+    if kind == "fixed":
+        return f"{currency} {_fmt(value or 0)}"
+    return "the first night"
+
+
+def cancellation_terms(plan: Any, override: dict, settings: dict, check_in: date,
+                       now: Optional[datetime] = None) -> dict:
+    """Freeze the hotel-configured terms for one booked room (and the text the
+    guest sees). `plan` is a RatePlan or None (room without rate plans)."""
+    override = override or {}
+
+    def pick(key):
+        if key in override:  # a null override is a deliberate "not set"
+            return override[key]
+        return getattr(plan, key, None) if plan is not None else None
+
+    refundable = pick("is_refundable")
+    refundable = True if refundable is None else bool(refundable)
+    hours = _num(pick("cancellation_hours"))
+    kind = pick("late_cancel_charge_type") or None
+    value = _num(pick("late_cancel_charge_value"))
+
+    currency = settings.get("currency") or ""
+    charge = charge_text(kind, value, currency)
+    deadline_passed = False
+    if hours is not None:
+        ci = _check_in_dt(check_in, settings)
+        if ci is not None:
+            deadline_passed = (ci - (now or datetime.now(timezone.utc))).total_seconds() / 3600 < hours
+
+    if not refundable:
+        text = "Non-refundable"
+    elif hours is None or not charge:
+        text = "Free cancellation until check-in"
+    elif deadline_passed:
+        text = f"Free-cancellation deadline has passed: cancelling will cost {charge}"
+    else:
+        text = f"Free cancellation up to {_fmt(hours)} hours before check-in; after that {charge} is charged"
+    grace = _num(settings.get("free_cancellation_grace_minutes")) or 0
+    if grace > 0:
+        text += f" · Free cancellation within {_fmt(grace)} minutes of booking"
+
+    return {
+        "cancellation_policy": text,
+        "is_refundable": refundable,
+        "cancellation_hours": hours,
+        "late_cancel_charge_type": kind,
+        "late_cancel_charge_value": value,
+    }
+
+
+def late_charge(room: dict, total: float) -> float:
+    kind = room.get("late_cancel_charge_type")
+    value = _num(room.get("late_cancel_charge_value")) or 0.0
+    if kind == "none":
+        fee = 0.0
+    elif kind == "percent":
+        fee = total * max(0.0, min(value, 100.0)) / 100.0
+    elif kind == "full_stay":
+        fee = total
+    elif kind == "fixed":
+        fee = max(0.0, value)
+    else:
+        # "first_night" — and bookings made before charge types existed, whose
+        # booked terms were "first night after the deadline".
+        fee = _num(room.get("price_per_night")) or 0.0
+    return round(max(0.0, min(fee, total)), 2)
+
+
+def calculate_cancellation_fee(booking, settings: Optional[dict] = None,
+                               now: Optional[datetime] = None) -> tuple[float, float, str]:
+    """Returns (cancellation_fee, refund_amount, refund_status) from the
+    booking's frozen terms and the hotel's settings."""
+    settings = settings or {}
+    now = now or datetime.now(timezone.utc)
+    paid = booking.paid_amount or 0.0
+    total = booking.total_amount or 0.0
+
+    def free():
+        return 0.0, paid, "pending" if paid > 0 else "none"
+
+    if not booking.rooms:
+        return free()
+
+    grace = _num(settings.get("free_cancellation_grace_minutes")) or 0
     created = getattr(booking, "created_at", None)
     if grace > 0 and created is not None:
         if created.tzinfo is None:
             created = created.replace(tzinfo=timezone.utc)
-        if (datetime.now(timezone.utc) - created).total_seconds() <= grace * 60:
-            paid = booking.paid_amount or 0.0
-            return 0.0, paid, "refunded" if paid > 0 else "none"
+        if (now - created).total_seconds() <= grace * 60:
+            return free()
 
-    # We evaluate policy from the first room in the booking
     room = booking.rooms[0]
-    is_refundable = room.get("is_refundable", True)
-    cancellation_hours = room.get("cancellation_hours", 24)
-    price_per_night = room.get("price_per_night", 0.0)
+    if not room.get("is_refundable", True):
+        return total, 0.0, "retained"
 
-    # 2. If non-refundable
-    if not is_refundable:
-        # Full booking amount is retained as fee
-        cancellation_fee = booking.total_amount
-        refund_amount = 0.0
-        return cancellation_fee, refund_amount, "retained"
+    hours = _num(room.get("cancellation_hours"))
+    if hours is None:
+        return free()
+    ci = _check_in_dt(booking.check_in, settings)
+    if ci is None or (ci - now).total_seconds() / 3600 >= hours:
+        return free()
 
-    # 3. If refundable, calculate elapsed time before check-in
-    # Convert check-in date to a timezone-aware UTC datetime at hotel's
-    # check-in time. Previously this used datetime.utcnow() (naive + deprecated
-    # in 3.12) and produced a naive `check_in_dt` — subtracting two naive
-    # datetimes is technically allowed but masks tz confusion and will break
-    # once anyone in a non-UTC zone runs a free-cancellation check.
-    try:
-        check_in_time = datetime.strptime(check_in_time_str, "%H:%M").time()
-    except Exception:
-        import datetime as dt_mod
-        check_in_time = dt_mod.time(14, 0)
-
-    check_in_dt = datetime.combine(booking.check_in, check_in_time, tzinfo=timezone.utc)
-    cancellation_dt = datetime.now(timezone.utc)
-
-    time_diff = check_in_dt - cancellation_dt
-    hours_before_check_in = time_diff.total_seconds() / 3600.0
-
-    if hours_before_check_in >= cancellation_hours:
-        # Free cancellation
-        cancellation_fee = 0.0
-        refund_amount = booking.paid_amount
-        refund_status = "refunded" if booking.paid_amount > 0 else "none"
-    else:
-        # Late cancellation: fee is 1 night's price (or full amount if total is less than 1 night)
-        cancellation_fee = min(price_per_night, booking.total_amount)
-        refund_amount = max(0.0, booking.paid_amount - cancellation_fee)
-        refund_status = "pending" if refund_amount > 0 else "retained"
-
-    return cancellation_fee, refund_amount, refund_status
+    fee = late_charge(room, total)
+    refund = round(max(0.0, paid - fee), 2)
+    return fee, refund, "pending" if refund > 0 else ("retained" if fee > 0 else "none")

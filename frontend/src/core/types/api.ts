@@ -109,7 +109,7 @@ export interface HotelSettings {
   popular_badge_text?: string;
   multi_room_cart?: boolean;
   featured_room_type_id?: string;
-  cancellation_mode?: 'instant' | 'request';
+  cancellation_mode?: 'instant' | 'request' | 'disabled';
   free_cancellation_grace_minutes?: number;
   min_nights?: number;
   advance_purchase_days?: number;
@@ -222,7 +222,9 @@ export interface RatePlan {
   meal_plan: MealPlan;
   price_adjustment?: number;
   is_refundable: boolean;
-  cancellation_hours?: number;
+  cancellation_hours?: number | null;
+  late_cancel_charge_type?: 'none' | 'first_night' | 'percent' | 'full_stay' | 'fixed' | null;
+  late_cancel_charge_value?: number | null;
   is_active: boolean;
   min_los?: number;
   advance_purchase_days?: number;

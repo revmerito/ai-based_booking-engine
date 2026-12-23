@@ -26,6 +26,20 @@ def _clear_rate_caches(hotel_id: str):
     bump_rate_version(hotel_id)
 
 
+def _validate_cancellation_terms(plan: RatePlan) -> None:
+    """The hotel must say what a late cancellation costs — never assumed."""
+    if not plan.is_refundable or plan.cancellation_hours is None:
+        return
+    kind = plan.late_cancel_charge_type
+    if not kind:
+        raise HTTPException(status_code=422, detail="Choose what to charge when a guest cancels after the free-cancellation deadline.")
+    value = plan.late_cancel_charge_value
+    if kind == "percent" and (value is None or value <= 0 or value > 100):
+        raise HTTPException(status_code=422, detail="Enter the late-cancellation charge as a percentage between 1 and 100.")
+    if kind == "fixed" and (value is None or value <= 0):
+        raise HTTPException(status_code=422, detail="Enter the late-cancellation charge amount.")
+
+
 @router.get("/plans", response_model=List[RatePlanRead])
 async def get_rate_plans(current_user: CurrentUser, session: DbSession):
     result = await session.execute(
@@ -50,6 +64,7 @@ async def update_rate_plan(
 
     for key, value in plan_update.model_dump(exclude_unset=True).items():
         setattr(rate_plan, key, value)
+    _validate_cancellation_terms(rate_plan)
     session.add(rate_plan)
     await session.commit()
     await session.refresh(rate_plan)
@@ -60,6 +75,7 @@ async def update_rate_plan(
 @router.post("/plans", response_model=RatePlanRead, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
 async def create_rate_plan(plan_data: RatePlanCreate, current_user: CurrentUser, session: DbSession):
     rate_plan = RatePlan(**plan_data.model_dump(), hotel_id=current_user.hotel_id)
+    _validate_cancellation_terms(rate_plan)
     session.add(rate_plan)
     await session.commit()
     await session.refresh(rate_plan)

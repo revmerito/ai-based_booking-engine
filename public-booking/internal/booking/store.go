@@ -188,7 +188,7 @@ func (s *Service) Addons(ctx context.Context, id string) ([]object, error) {
 type snapshot struct {
 	hotel                                        hotel
 	rooms, plans, rates, rules, bookings, blocks []object
-	in, out, today                               time.Time
+	in, out, today, now                          time.Time
 	taken                                        map[string]map[string]int
 }
 
@@ -210,7 +210,7 @@ func loadSnapshot(ctx context.Context, db database, id, in, out string, now time
 	if a.Before(today) || a.Sub(today) > 730*24*time.Hour {
 		return snapshot{}, fault(422, "Check-in must be within the next two years")
 	}
-	snap := snapshot{hotel: h, in: a, out: b, today: today}
+	snap := snapshot{hotel: h, in: a, out: b, today: today, now: now}
 	query := `SELECT to_jsonb(r) FROM room_types r WHERE hotel_id=$1 AND is_active=true`
 	args := []any{h.ID}
 	if len(lockIDs) > 0 {
@@ -347,19 +347,11 @@ func (snap snapshot) price(room, plan object, adults, children int) (object, err
 		}
 		total += max(0, nightly) + money(float64(extraAdults)*adultPrice+float64(extraChildren)*childPrice)
 	}
-	refundable := flag(override, "is_refundable", flag(plan, "is_refundable", true))
-	hours := num(override, "cancellation_hours", num(plan, "cancellation_hours", 24))
-	policy := "Non-refundable"
-	if refundable {
-		policy = fmt.Sprintf("Free cancellation up to %.0f hours before check-in", hours)
-	}
-	if len(override) == 0 {
-		policy = str(room, "cancellation_policy", str(snap.hotel.Settings, "cancellation_policy", policy))
-	}
+	terms := cancellationTerms(override, plan, snap.hotel.Settings, snap.in, snap.now)
 	if pid == "" {
 		pid = "virtual-standard-" + str(room, "id", "")
 	}
-	return object{"id": pid, "name": str(plan, "name", "Standard Rate"), "meal_plan_code": str(plan, "meal_plan", "EP"), "price_per_night": money(total.amount() / float64(nights)).amount(), "total_price": total.amount(), "inclusions": plan["inclusions"], "is_refundable": refundable, "cancellation_hours": hours, "cancellation_policy": policy, "is_package": flag(plan, "is_package", false), "image_url": plan["image_url"], "available_rooms": available}, nil
+	return object{"id": pid, "name": str(plan, "name", "Standard Rate"), "meal_plan_code": str(plan, "meal_plan", "EP"), "price_per_night": money(total.amount() / float64(nights)).amount(), "total_price": total.amount(), "inclusions": plan["inclusions"], "is_refundable": terms["is_refundable"], "cancellation_hours": terms["cancellation_hours"], "late_cancel_charge_type": terms["late_cancel_charge_type"], "late_cancel_charge_value": terms["late_cancel_charge_value"], "cancellation_policy": terms["cancellation_policy"], "is_package": flag(plan, "is_package", false), "image_url": plan["image_url"], "available_rooms": available}, nil
 }
 
 // Search prices every option through the same engine used by checkout.

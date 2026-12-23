@@ -172,7 +172,7 @@ class GuestCancelInfoResponse(BaseModel):
     paid_amount: float
     cancellation_policy: str
     is_refundable: bool
-    cancellation_hours: int
+    cancellation_hours: Optional[float] = None
     potential_fee: float
     potential_refund: float
     refund_status: str

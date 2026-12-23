@@ -206,6 +206,7 @@ async def seeded_rate_plan(seeded_hotel: Hotel) -> RatePlan:
         meal_plan="EP",
         is_refundable=True,
         cancellation_hours=24,
+        late_cancel_charge_type="first_night",
         price_adjustment=0.0,
         is_active=True,
     )

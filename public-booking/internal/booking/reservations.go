@@ -120,7 +120,7 @@ func calculate(ctx context.Context, db database, snap snapshot, req Request, loc
 		roomBase += base
 		roomTax += tax
 		roomTotal += total
-		q.Rooms = append(q.Rooms, object{"id": rand.Text(), "room_type_id": rr.ID, "room_type_name": str(room, "name", "Room"), "rate_plan_id": rate["id"], "rate_plan_name": rate["name"], "guests": rr.Adults, "children": rr.Children, "price_per_night": nightly.amount(), "total_price": total.amount(), "cancellation_policy": rate["cancellation_policy"], "is_refundable": rate["is_refundable"], "cancellation_hours": rate["cancellation_hours"]})
+		q.Rooms = append(q.Rooms, object{"id": rand.Text(), "room_type_id": rr.ID, "room_type_name": str(room, "name", "Room"), "rate_plan_id": rate["id"], "rate_plan_name": rate["name"], "guests": rr.Adults, "children": rr.Children, "price_per_night": nightly.amount(), "total_price": total.amount(), "cancellation_policy": rate["cancellation_policy"], "is_refundable": rate["is_refundable"], "cancellation_hours": rate["cancellation_hours"], "late_cancel_charge_type": rate["late_cancel_charge_type"], "late_cancel_charge_value": rate["late_cancel_charge_value"]})
 	}
 	catalog, err := objects(ctx, db, `SELECT jsonb_build_object('id',id,'name',name,'price',price) FROM addons WHERE hotel_id=$1 AND is_active=true`, snap.hotel.ID)
 	if err != nil {

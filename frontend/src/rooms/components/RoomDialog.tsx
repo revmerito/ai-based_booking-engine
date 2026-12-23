@@ -214,7 +214,9 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
             currentOverrides[planId] = {
                 is_active: true,
                 is_refundable: defaultPlanSettings.is_refundable,
-                cancellation_hours: defaultPlanSettings.cancellation_hours ?? 24
+                cancellation_hours: defaultPlanSettings.cancellation_hours ?? null,
+                late_cancel_charge_type: defaultPlanSettings.late_cancel_charge_type ?? null,
+                late_cancel_charge_value: defaultPlanSettings.late_cancel_charge_value ?? null,
             };
         } else {
             delete currentOverrides[planId];
@@ -225,7 +227,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
     const handleUpdateOverride = (planId: string, field: string, value: any) => {
         const currentOverrides = { ...(form.getValues('rate_plan_overrides') || {}) };
         if (!currentOverrides[planId]) {
-            currentOverrides[planId] = { is_active: true, is_refundable: true, cancellation_hours: 24 };
+            currentOverrides[planId] = { is_active: true };
         }
         currentOverrides[planId] = {
             ...currentOverrides[planId],
@@ -786,7 +788,9 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                 
                                                 const isActive = hasOverride ? (overrideVal.is_active ?? true) : plan.is_active;
                                                 const isRefundable = hasOverride ? (overrideVal.is_refundable ?? false) : plan.is_refundable;
-                                                const cancellationHours = hasOverride ? (overrideVal.cancellation_hours ?? 24) : (plan.cancellation_hours ?? 24);
+                                                const cancellationHours = hasOverride && 'cancellation_hours' in overrideVal ? overrideVal.cancellation_hours : plan.cancellation_hours;
+                                                const chargeType = hasOverride && 'late_cancel_charge_type' in overrideVal ? overrideVal.late_cancel_charge_type : plan.late_cancel_charge_type;
+                                                const chargeValue = hasOverride && 'late_cancel_charge_value' in overrideVal ? overrideVal.late_cancel_charge_value : plan.late_cancel_charge_value;
 
                                                 return (
                                                     <div 
@@ -810,7 +814,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                                     )}
                                                                 </div>
                                                                 <p className="text-xs text-muted-foreground mt-1">
-                                                                    Default: {plan.is_refundable ? `Refundable (${plan.cancellation_hours}h)` : "Non-refundable"} | Global Status: {plan.is_active ? "Active" : "Inactive"}
+                                                                    Default: {plan.is_refundable ? (plan.cancellation_hours != null ? `Refundable (${plan.cancellation_hours}h)` : "Free until check-in") : "Non-refundable"} | Global Status: {plan.is_active ? "Active" : "Inactive"}
                                                                 </p>
                                                             </div>
                                                             <div className="flex items-center gap-3">
@@ -861,13 +865,17 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                                     <div className="flex flex-col gap-1.5">
                                                                         <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Cancellation Window</label>
                                                                         <Select 
-                                                                            value={String(cancellationHours)} 
-                                                                            onValueChange={(val) => handleUpdateOverride(plan.id, 'cancellation_hours', Number(val))}
+                                                                            value={cancellationHours == null ? 'none' : String(cancellationHours)}
+                                                                            onValueChange={(val) => handleUpdateOverride(plan.id, 'cancellation_hours', val === 'none' ? null : Number(val))}
                                                                         >
                                                                             <SelectTrigger className="h-10 rounded-xl border-border bg-background">
                                                                                 <SelectValue placeholder="Hours before check-in" />
                                                                             </SelectTrigger>
                                                                             <SelectContent className="rounded-xl">
+                                                                                <SelectItem value="none">No deadline (free until check-in)</SelectItem>
+                                                                                {cancellationHours != null && ![12, 24, 48, 72, 96, 120, 168].includes(Number(cancellationHours)) && (
+                                                                                    <SelectItem value={String(cancellationHours)}>{cancellationHours} hours before check-in</SelectItem>
+                                                                                )}
                                                                                 <SelectItem value="12">12 hours before check-in</SelectItem>
                                                                                 <SelectItem value="24">24 hours before check-in</SelectItem>
                                                                                 <SelectItem value="48">48 hours before check-in</SelectItem>
@@ -877,6 +885,42 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                                                 <SelectItem value="168">7 days before check-in</SelectItem>
                                                                             </SelectContent>
                                                                         </Select>
+                                                                    </div>
+                                                                )}
+
+                                                                {isRefundable && isActive && cancellationHours != null && (
+                                                                    <div className="flex flex-col gap-1.5 sm:col-span-3 sm:flex-row sm:items-end sm:gap-4">
+                                                                        <div className="flex flex-col gap-1.5 sm:w-64">
+                                                                            <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Charge After Deadline</label>
+                                                                            <Select
+                                                                                value={chargeType ?? ''}
+                                                                                onValueChange={(val) => handleUpdateOverride(plan.id, 'late_cancel_charge_type', val)}
+                                                                            >
+                                                                                <SelectTrigger className="h-10 rounded-xl border-border bg-background">
+                                                                                    <SelectValue placeholder="Choose what the guest pays" />
+                                                                                </SelectTrigger>
+                                                                                <SelectContent className="rounded-xl">
+                                                                                    <SelectItem value="none">Nothing (always free)</SelectItem>
+                                                                                    <SelectItem value="first_night">First night</SelectItem>
+                                                                                    <SelectItem value="percent">Percentage of booking</SelectItem>
+                                                                                    <SelectItem value="full_stay">Full stay</SelectItem>
+                                                                                    <SelectItem value="fixed">Fixed amount</SelectItem>
+                                                                                </SelectContent>
+                                                                            </Select>
+                                                                        </div>
+                                                                        {(chargeType === 'percent' || chargeType === 'fixed') && (
+                                                                            <div className="flex flex-col gap-1.5 sm:w-40">
+                                                                                <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">{chargeType === 'percent' ? 'Percentage' : 'Amount'}</label>
+                                                                                <Input
+                                                                                    type="number"
+                                                                                    min={0}
+                                                                                    max={chargeType === 'percent' ? 100 : undefined}
+                                                                                    className="h-10 rounded-xl"
+                                                                                    value={chargeValue ?? ''}
+                                                                                    onChange={(e) => handleUpdateOverride(plan.id, 'late_cancel_charge_value', e.target.value === '' ? null : Number(e.target.value))}
+                                                                                />
+                                                                            </div>
+                                                                        )}
                                                                     </div>
                                                                 )}
                                                             </div>

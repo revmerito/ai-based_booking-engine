@@ -166,7 +166,14 @@ export function RatesPage() {
                     <TableCell>
                       {plan.is_refundable ? (
                         <span className="text-sm">
-                          Free cancellation up to {plan.cancellation_hours}h before
+                          {plan.cancellation_hours == null || plan.late_cancel_charge_type === 'none'
+                            ? 'Free until check-in'
+                            : `Free up to ${plan.cancellation_hours}h before, then ${
+                                plan.late_cancel_charge_type === 'percent' ? `${plan.late_cancel_charge_value ?? 0}%`
+                                : plan.late_cancel_charge_type === 'full_stay' ? 'full stay'
+                                : plan.late_cancel_charge_type === 'fixed' ? `${plan.late_cancel_charge_value ?? 0} fixed`
+                                : plan.late_cancel_charge_type === 'first_night' ? 'first night'
+                                : 'charge not set'} charged`}
                         </span>
                       ) : (
                         <span className="text-sm text-destructive">Non-refundable</span>

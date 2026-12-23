@@ -1,4 +1,4 @@
-﻿import { useEffect } from 'react';
+import { useEffect } from 'react';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -43,7 +43,10 @@ const ratePlanSchema = z.object({
     meal_plan: z.string(),
     price_adjustment: z.coerce.number().min(0, 'Must be positive'),
     is_refundable: z.boolean(),
-    cancellation_hours: z.coerce.number().min(0),
+    // Empty = no deadline (free cancellation until check-in).
+    cancellation_hours: z.number().min(0).max(8760).nullable().optional(),
+    late_cancel_charge_type: z.enum(['none', 'first_night', 'percent', 'full_stay', 'fixed']).nullable().optional(),
+    late_cancel_charge_value: z.number().min(0).nullable().optional(),
     is_active: z.boolean(),
     min_los: z.coerce.number().min(1),
     advance_purchase_days: z.coerce.number().min(0),
@@ -54,7 +57,35 @@ const ratePlanSchema = z.object({
     image_url: z.string().optional(),
     valid_from: z.string().optional(),
     valid_to: z.string().optional(),
+}).superRefine((v, ctx) => {
+    if (!v.is_refundable || v.cancellation_hours == null) return;
+    if (!v.late_cancel_charge_type) {
+        ctx.addIssue({ code: 'custom', path: ['late_cancel_charge_type'], message: 'Choose what to charge after the deadline' });
+    } else if (v.late_cancel_charge_type === 'percent' && !(v.late_cancel_charge_value && v.late_cancel_charge_value > 0 && v.late_cancel_charge_value <= 100)) {
+        ctx.addIssue({ code: 'custom', path: ['late_cancel_charge_value'], message: 'Enter a percentage between 1 and 100' });
+    } else if (v.late_cancel_charge_type === 'fixed' && !(v.late_cancel_charge_value && v.late_cancel_charge_value > 0)) {
+        ctx.addIssue({ code: 'custom', path: ['late_cancel_charge_value'], message: 'Enter the amount' });
+    }
 });
+
+const CHARGE_LABELS: Record<string, string> = {
+    none: 'Nothing (always free)',
+    first_night: 'First night',
+    percent: 'Percentage of booking',
+    full_stay: 'Full stay',
+    fixed: 'Fixed amount',
+};
+
+// Same wording the booking engine shows guests (cancelterms.go / cancellation.py).
+function policyPreview(refundable: boolean, hours: number | null | undefined, kind?: string | null, value?: number | null) {
+    if (!refundable) return 'Non-refundable';
+    const charge = kind === 'none' || !kind ? '' :
+        kind === 'percent' ? `${value ?? 0}% of the booking` :
+        kind === 'full_stay' ? 'the full stay' :
+        kind === 'fixed' ? `${value ?? 0} (your currency)` : 'the first night';
+    if (hours == null || !charge) return 'Free cancellation until check-in';
+    return `Free cancellation up to ${hours} hours before check-in; after that ${charge} is charged`;
+}
 
 interface RatePlanDialogProps {
     open: boolean;
@@ -77,7 +108,9 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
             meal_plan: 'EP',
             price_adjustment: 0,
             is_refundable: true,
-            cancellation_hours: 24,
+            cancellation_hours: null,
+            late_cancel_charge_type: null,
+            late_cancel_charge_value: null,
             is_active: true,
             min_los: 1,
             advance_purchase_days: 0,
@@ -93,6 +126,8 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
 
     const isRefundable = form.watch('is_refundable');
     const cancellationHours = form.watch('cancellation_hours');
+    const chargeType = form.watch('late_cancel_charge_type');
+    const chargeValue = form.watch('late_cancel_charge_value');
 
     useEffect(() => {
         if (initialData) {
@@ -102,7 +137,9 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                 meal_plan: initialData.meal_plan || 'EP',
                 price_adjustment: initialData.price_adjustment || 0,
                 is_refundable: initialData.is_refundable,
-                cancellation_hours: initialData.cancellation_hours,
+                cancellation_hours: initialData.cancellation_hours ?? null,
+                late_cancel_charge_type: initialData.late_cancel_charge_type ?? null,
+                late_cancel_charge_value: initialData.late_cancel_charge_value ?? null,
                 is_active: initialData.is_active,
                 min_los: initialData.min_los || 1,
                 advance_purchase_days: initialData.advance_purchase_days || 0,
@@ -121,7 +158,9 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                 meal_plan: 'EP',
                 price_adjustment: 0,
                 is_refundable: true,
-                cancellation_hours: 24,
+                cancellation_hours: null,
+                late_cancel_charge_type: null,
+                late_cancel_charge_value: null,
                 is_active: true,
                 min_los: 1,
                 advance_purchase_days: 0,
@@ -148,6 +187,8 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                     : [],
                 valid_from: values.valid_from || null,
                 valid_to: values.valid_to || null,
+                late_cancel_charge_value: values.late_cancel_charge_type === 'percent' || values.late_cancel_charge_type === 'fixed'
+                    ? values.late_cancel_charge_value ?? null : null,
             };
 
             if (isEditing) {
@@ -169,7 +210,7 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
             toast({
                 variant: 'destructive',
                 title: 'Error',
-                description: `Failed to ${isEditing ? 'update' : 'create'} rate plan.`,
+                description: (error as any)?.message || `Failed to ${isEditing ? 'update' : 'create'} rate plan.`,
             });
         }
     };
@@ -359,10 +400,21 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                                                 <FormLabel className="text-xs font-semibold text-muted-foreground">Free Cancellation Before</FormLabel>
                                                 <FormControl>
                                                     <div className="relative">
-                                                        <Input type="number" className="h-10 border-border pr-14" {...field} />
+                                                        <Input
+                                                            type="number"
+                                                            min={0}
+                                                            placeholder="No deadline"
+                                                            className="h-10 border-border pr-14"
+                                                            name={field.name}
+                                                            ref={field.ref}
+                                                            onBlur={field.onBlur}
+                                                            value={field.value ?? ''}
+                                                            onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))}
+                                                        />
                                                         <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-muted-foreground uppercase">Hours</span>
                                                     </div>
                                                 </FormControl>
+                                                <FormDescription className="text-[10px]">Hours before check-in. Leave empty for free cancellation until check-in.</FormDescription>
                                                 <FormMessage />
                                             </FormItem>
                                         )}
@@ -420,6 +472,62 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                                     </div>
                                 </div>
 
+                                {isRefundable && cancellationHours != null && (
+                                    <div className="grid sm:grid-cols-2 gap-4">
+                                        <FormField
+                                            control={form.control}
+                                            name="late_cancel_charge_type"
+                                            render={({ field }) => (
+                                                <FormItem>
+                                                    <FormLabel className="text-xs font-semibold text-muted-foreground">Charge After The Deadline</FormLabel>
+                                                    <Select value={field.value ?? ''} onValueChange={field.onChange}>
+                                                        <FormControl>
+                                                            <SelectTrigger className="h-10 border-border">
+                                                                <SelectValue placeholder="Choose what the guest pays" />
+                                                            </SelectTrigger>
+                                                        </FormControl>
+                                                        <SelectContent>
+                                                            {Object.entries(CHARGE_LABELS).map(([k, label]) => (
+                                                                <SelectItem key={k} value={k}>{label}</SelectItem>
+                                                            ))}
+                                                        </SelectContent>
+                                                    </Select>
+                                                    <FormDescription className="text-[10px]">What a guest is charged for cancelling after the free-cancellation deadline.</FormDescription>
+                                                    <FormMessage />
+                                                </FormItem>
+                                            )}
+                                        />
+                                        {(chargeType === 'percent' || chargeType === 'fixed') && (
+                                            <FormField
+                                                control={form.control}
+                                                name="late_cancel_charge_value"
+                                                render={({ field }) => (
+                                                    <FormItem>
+                                                        <FormLabel className="text-xs font-semibold text-muted-foreground">{chargeType === 'percent' ? 'Percentage' : 'Amount'}</FormLabel>
+                                                        <FormControl>
+                                                            <div className="relative">
+                                                                <Input
+                                                                    type="number"
+                                                                    min={0}
+                                                                    max={chargeType === 'percent' ? 100 : undefined}
+                                                                    className="h-10 border-border pr-14"
+                                                                    name={field.name}
+                                                                    ref={field.ref}
+                                                                    onBlur={field.onBlur}
+                                                                    value={field.value ?? ''}
+                                                                    onChange={(e) => field.onChange(e.target.value === '' ? null : Number(e.target.value))}
+                                                                />
+                                                                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[10px] font-bold text-muted-foreground uppercase">{chargeType === 'percent' ? '%' : 'Amount'}</span>
+                                                            </div>
+                                                        </FormControl>
+                                                        <FormMessage />
+                                                    </FormItem>
+                                                )}
+                                            />
+                                        )}
+                                    </div>
+                                )}
+
                                 {/* Guest Live Preview Banner */}
                                 <div className="mt-2 p-4 rounded-xl bg-indigo-50/70 border border-indigo-100 flex flex-col gap-2">
                                     <div className="flex items-center justify-between">
@@ -436,7 +544,7 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                                                 ? "bg-emerald-50 text-emerald-700 border-emerald-200" 
                                                 : "bg-rose-50 text-rose-700 border-rose-200"
                                         }`}>
-                                            {isRefundable ? `Free cancellation up to ${cancellationHours || 0} hours before check-in` : 'Non-Refundable'}
+                                            {policyPreview(isRefundable, cancellationHours, chargeType, chargeValue)}
                                         </span>
                                     </div>
                                 </div>

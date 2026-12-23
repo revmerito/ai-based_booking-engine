@@ -169,7 +169,8 @@ async def search_public_rooms(
     def addDays(d, num):
         return d + timedelta(days=num)
 
-    hotel_policy = hotel.settings.get("cancellation_policy") if hotel.settings else None
+    from app.guest_booking.cancellation import cancellation_terms
+    hotel_settings = hotel.settings or {}
     hotel_currency = (hotel.settings or {}).get("currency") or "INR"
 
     # Cache removed to allow instant updates
@@ -336,17 +337,12 @@ async def search_public_rooms(
                         if plan_override.get("is_active", True) is False:
                             continue
                             
-                        # Override dynamic values if specified
-                        is_refundable = plan_override.get("is_refundable", plan.is_refundable)
-                        cancellation_hours = plan_override.get("cancellation_hours", plan.cancellation_hours)
+                        # Cancellation terms + text, all from the hotel's config.
+                        terms = cancellation_terms(plan, plan_override, hotel_settings, check_in)
+                        is_refundable = terms["is_refundable"]
 
-                        # Dynamic Inclusions
-                        inclusions = plan.inclusions if plan.inclusions else []
-                        if not inclusions:
-                            inclusions.append("Free Wi-Fi") # Fallback
-                        
-                        # Dynamic Cancellation Text
-                        cancel_text = f"Free cancellation up to {cancellation_hours} hours before check-in" if is_refundable else "Non-refundable"
+                        # Only inclusions the hotel configured.
+                        inclusions = list(plan.inclusions or [])
 
                         # use the user-defined price adjustment
                         # Default is Room Base Price + Plan Adjustment
@@ -409,7 +405,7 @@ async def search_public_rooms(
                                  plan_total -= discount
 
                         # cancellation policy override
-                        specific_policy = cancel_text if ("is_refundable" in plan_override or "cancellation_hours" in plan_override) else (getattr(rt, "cancellation_policy", None) or hotel_policy or cancel_text)
+                        specific_policy = terms["cancellation_policy"]
 
                         rate_options.append(RateOption(
                             id=plan.id,
@@ -475,7 +471,7 @@ async def search_public_rooms(
                         # hotel never set (EP = room only).
                         inclusions=[],
                         is_refundable=True,
-                        cancellation_policy=getattr(rt, "cancellation_policy", None) or hotel_policy or "Free cancellation up to 24 hours before check-in",
+                        cancellation_policy=cancellation_terms(None, {}, hotel_settings, check_in)["cancellation_policy"],
                         savings_text=savings_text,
                         is_package=False
                     ))

@@ -538,40 +538,25 @@ async def create_public_booking(
             "addon_base_amount": round(addon_subtotal, 2), "addon_tax_amount": round(addon_tax_amount, 2),
         }
 
-        # Build rooms list with frozen cancellation policy
-        hotel_policy = settings.get("cancellation_policy")
+        # Build rooms list with frozen cancellation terms (all from the hotel's
+        # rate plans / room overrides / settings — see cancellation.py).
+        from app.guest_booking.cancellation import cancellation_terms
         rooms_list = []
         for room in booking_data.rooms:
             rt = locked_room_types.get(room.room_type_id)
-            cancellation_policy = rt.cancellation_policy if rt else None
-            is_refundable = True
-            cancellation_hours = 24
             plan_override = {}
             if rt and room.rate_plan_id:
                 overrides = getattr(rt, "rate_plan_overrides", {}) or {}
                 plan_override = overrides.get(room.rate_plan_id) or {} if isinstance(overrides, dict) else {}
+            rp = None
             if room.rate_plan_id:
                 rp = await session.get(RatePlan, room.rate_plan_id)
                 # Same hotel-scoping guard as the pricing lookup above — don't let a
                 # cross-tenant rate_plan_id spoof this booking's cancellation terms.
-                if rp and rp.hotel_id == hotel_id:
-                    is_refundable = plan_override.get("is_refundable", rp.is_refundable)
-                    cancellation_hours = plan_override.get("cancellation_hours", rp.cancellation_hours)
-            if not cancellation_policy:
-                if plan_override:
-                    cancellation_policy = (
-                        f"Free cancellation up to {cancellation_hours} hours before check-in"
-                        if is_refundable else "Non-refundable"
-                    )
-                else:
-                    cancellation_policy = hotel_policy or (
-                        f"Free cancellation up to {cancellation_hours} hours before check-in"
-                        if is_refundable else "Non-refundable"
-                    )
+                if not rp or rp.hotel_id != hotel_id:
+                    rp = None
             room_dict = room.model_dump()
-            room_dict["cancellation_policy"] = cancellation_policy
-            room_dict["is_refundable"] = is_refundable
-            room_dict["cancellation_hours"] = cancellation_hours
+            room_dict.update(cancellation_terms(rp, plan_override, settings, booking_data.check_in))
             rooms_list.append(room_dict)
 
         booking = Booking(
@@ -1007,7 +992,7 @@ async def public_cancel_request(request: Request, data: GuestCancelRequest, sess
     from app.guest_booking.cancellation import calculate_cancellation_fee
     _hotel = await session.get(Hotel, booking.hotel_id)
     fee, refund, ref_status = calculate_cancellation_fee(
-        booking, grace_minutes=((_hotel.settings or {}) if _hotel else {}).get("free_cancellation_grace_minutes", 0))
+        booking, (_hotel.settings or {}) if _hotel else {})
 
     room = booking.rooms[0] if booking.rooms else {}
     hotel = await session.get(Hotel, booking.hotel_id)
@@ -1020,7 +1005,7 @@ async def public_cancel_request(request: Request, data: GuestCancelRequest, sess
         rooms=booking.rooms, total_amount=booking.total_amount, paid_amount=booking.paid_amount,
         cancellation_policy=room.get("cancellation_policy", "Standard policy applies."),
         is_refundable=room.get("is_refundable", True),
-        cancellation_hours=room.get("cancellation_hours", 24),
+        cancellation_hours=room.get("cancellation_hours"),
         potential_fee=fee, potential_refund=refund, refund_status=ref_status,
         status=booking.status.value, cancellation_mode=cancellation_mode,
     )
@@ -1050,8 +1035,10 @@ async def public_cancel_confirm(request: Request, data: GuestCancelRequest, sess
 
     from app.guest_booking.cancellation import calculate_cancellation_fee
     _hotel = await session.get(Hotel, booking.hotel_id)
+    if ((_hotel.settings or {}) if _hotel else {}).get("cancellation_mode") == "disabled":
+        raise HTTPException(status_code=409, detail="Online cancellation is not available for this booking. Please contact the hotel to cancel.")
     fee, refund, ref_status = calculate_cancellation_fee(
-        booking, grace_minutes=((_hotel.settings or {}) if _hotel else {}).get("free_cancellation_grace_minutes", 0))
+        booking, (_hotel.settings or {}) if _hotel else {})
 
     hotel = await session.get(Hotel, booking.hotel_id)
     cancellation_mode = hotel.settings.get("cancellation_mode", "instant") if hotel and hotel.settings else "instant"

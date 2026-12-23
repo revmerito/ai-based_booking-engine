@@ -49,10 +49,11 @@ export function PoliciesTab({ formData, handleUpdate, handleSave, isSaving, hote
                       <SelectContent>
                         <SelectItem value="instant">Instant Self-Cancellation (Guests cancel immediately)</SelectItem>
                         <SelectItem value="request">Approval-Based Request (Requires manager approval)</SelectItem>
+                        <SelectItem value="disabled">No Online Cancellation (Guest must contact the hotel)</SelectItem>
                       </SelectContent>
                     </Select>
                     <p className="text-xs text-muted-foreground">
-                      Choose whether guest cancellation requests are processed automatically/instantly or require manual approval in the bookings table first.
+                      Choose whether guests cancel instantly online, send a request your staff approves in Bookings, or cannot cancel online at all (they see your contact details instead). What a late cancellation costs is set per rate plan in Rates.
                     </p>
                   </div>
 

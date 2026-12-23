@@ -56,6 +56,9 @@ func (s *Service) Cancel(ctx context.Context, token string, r CancelRequest, con
 	if status != "pending" && status != "confirmed" {
 		return nil, fault(409, "This booking cannot be cancelled online")
 	}
+	if mode == "disabled" {
+		return nil, fault(409, "Online cancellation is not available for this booking. Please contact the hotel to cancel.")
+	}
 	newStatus := "CANCELLED"
 	event := "booking_cancelled"
 	if mode == "request" {

@@ -141,7 +141,6 @@ async def create_booking(
     from app.brand_console.hotel import Hotel
     from app.rate_plans.rates import RatePlan
     hotel = await session.get(Hotel, current_user.hotel_id)
-    hotel_policy = hotel.settings.get("cancellation_policy") if hotel and hotel.settings else None
 
     # Go public reservations use the same globally ordered row locks. Acquire
     # the full set once, before processing rooms, to avoid deadlocks between
@@ -165,38 +164,21 @@ async def create_booking(
         if not room_type:
              raise HTTPException(status_code=404, detail=f"Room type {rt_id} not found")
              
-        # Resolve policy and freeze
-        cancellation_policy = room_type.cancellation_policy
-        is_refundable = True
-        cancellation_hours = 24
-        
+        # Freeze the hotel-configured cancellation terms (see cancellation.py).
+        from app.guest_booking.cancellation import cancellation_terms
         rp_id = room_req.get("rate_plan_id")
-        
-        # Check for overrides on room type level
         plan_override = {}
         if room_type and rp_id:
             overrides = getattr(room_type, "rate_plan_overrides", {}) or {}
             plan_override = overrides.get(rp_id) or {} if isinstance(overrides, dict) else {}
-
+        rp = None
         if rp_id:
             # SECURITY (TEN-02): only honour a rate plan owned by this hotel.
             rp = await session.get(RatePlan, rp_id)
-            if rp and rp.hotel_id == current_user.hotel_id:
-                is_refundable = plan_override.get("is_refundable", rp.is_refundable)
-                cancellation_hours = plan_override.get("cancellation_hours", rp.cancellation_hours)
-                
-        if not cancellation_policy:
-            if plan_override:
-                cancellation_policy = f"Free cancellation up to {cancellation_hours} hours before check-in" if is_refundable else "Non-refundable"
-            else:
-                cancellation_policy = hotel_policy
-                if not cancellation_policy:
-                    cancellation_policy = f"Free cancellation up to {cancellation_hours} hours before check-in" if is_refundable else "Non-refundable"
-                
+            if not rp or rp.hotel_id != current_user.hotel_id:
+                rp = None
         room_dict = dict(room_req)
-        room_dict["cancellation_policy"] = cancellation_policy
-        room_dict["is_refundable"] = is_refundable
-        room_dict["cancellation_hours"] = cancellation_hours
+        room_dict.update(cancellation_terms(rp, plan_override, (hotel.settings or {}) if hotel else {}, booking_data.check_in))
         rooms_list.append(room_dict)
 
     # Get Hotel Settings for Tax rules
@@ -516,7 +498,7 @@ async def update_booking(
             from app.brand_console.hotel import Hotel
             _hotel = await session.get(Hotel, booking.hotel_id)
             fee, refund, ref_status = calculate_cancellation_fee(
-                booking, grace_minutes=((_hotel.settings or {}) if _hotel else {}).get("free_cancellation_grace_minutes", 0))
+                booking, (_hotel.settings or {}) if _hotel else {})
             booking.cancellation_fee = fee
             booking.refund_amount = refund
             booking.refund_status = ref_status

@@ -18,7 +18,7 @@ _migration_logger = logging.getLogger(__name__)
 # Bump this integer whenever new inline patches are added below.
 # First boot after a bump re-runs the full patch loop; all subsequent boots
 # read this version from _staybooker_schema_version and return in < 1 s.
-_SCHEMA_PATCH_VERSION = 13
+_SCHEMA_PATCH_VERSION = 14
 
 
 def _is_idempotent_migration_error(err: Exception) -> bool:
@@ -378,6 +378,15 @@ async def init_db():
         # existing table, so every geo-enriched track/start would otherwise fail.
         "ALTER TABLE analytics_sessions ADD COLUMN city VARCHAR(255)",
         "ALTER TABLE analytics_sessions ADD COLUMN region VARCHAR(255)",
+        # DB-14: hotel-configured late-cancellation charge on rate_plans
+        # (added 2026-12-23). Existing plans are backfilled to 'first_night' —
+        # the charge their guests were booked under — so no live terms change.
+        # cancellation_hours becomes optional (NULL = free until check-in).
+        "ALTER TABLE rate_plans ADD COLUMN late_cancel_charge_type VARCHAR(20)",
+        "ALTER TABLE rate_plans ADD COLUMN late_cancel_charge_value DOUBLE PRECISION",
+        "UPDATE rate_plans SET late_cancel_charge_type = 'first_night' WHERE late_cancel_charge_type IS NULL",
+        "ALTER TABLE rate_plans ALTER COLUMN cancellation_hours DROP NOT NULL",
+        "ALTER TABLE rate_plans ALTER COLUMN cancellation_hours DROP DEFAULT",
     ]:
         if is_sqlite and "ALTER COLUMN" in col_sql.upper():
             _migration_logger.debug("Skipping PostgreSQL-only migration on SQLite: %s", col_sql)

@@ -25,7 +25,14 @@ class RatePlanBase(SQLModel):
     meal_plan: str = Field(default="EP", max_length=20)  # EP, CP, MAP, AP
     price_adjustment: float = Field(default=0.0, ge=-1000000, le=1000000) # Added amount on top of base price
     is_refundable: bool = True
-    cancellation_hours: int = Field(default=24, ge=0, le=8760)
+    # Free-cancellation deadline, in hours before check-in. None = free
+    # cancellation until check-in. Set by the hotel, never assumed.
+    cancellation_hours: Optional[int] = Field(default=None, ge=0, le=8760)
+    # What the hotel charges for a cancellation after that deadline:
+    # none | first_night | percent (value = % of booking) | full_stay |
+    # fixed (value = amount in the hotel's currency).
+    late_cancel_charge_type: Optional[str] = Field(default=None, max_length=20)
+    late_cancel_charge_value: Optional[float] = Field(default=None, ge=0, le=10000000)
     is_active: bool = True
     # New Fields
     min_los: int = Field(default=1, ge=1, le=365, description="Minimum Length of Stay")
@@ -39,6 +46,15 @@ class RatePlanBase(SQLModel):
     # NULL on both sides means always available.
     valid_from: Optional[date] = Field(default=None, description="Package bookable from this date")
     valid_to: Optional[date] = Field(default=None, description="Package bookable until this date")
+
+    @field_validator("late_cancel_charge_type")
+    @classmethod
+    def valid_charge_type(cls, v):
+        if v in (None, ""):
+            return None
+        if v not in ("none", "first_night", "percent", "full_stay", "fixed"):
+            raise ValueError("late_cancel_charge_type must be none, first_night, percent, full_stay or fixed")
+        return v
 
     @field_validator("name", "description", "meal_plan", "image_url", mode="before")
     @classmethod

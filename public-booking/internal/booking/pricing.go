@@ -132,6 +132,13 @@ func bookedAt(v string) (time.Time, bool) {
 	return time.Time{}, false
 }
 
+func free(paid Money) (Money, Money, string, error) {
+	if paid > 0 {
+		return 0, paid, "pending", nil
+	}
+	return 0, 0, "none", nil
+}
+
 func cancellation(b object, settings object, now time.Time) (Money, Money, string, error) {
 	paid, total := money(num(b, "paid_amount", 0)), money(num(b, "total_amount", 0))
 	rooms, ok := b["rooms"].([]any)
@@ -147,14 +154,16 @@ func cancellation(b object, settings object, now time.Time) (Money, Money, strin
 	// deadline. 0 / unset = no grace period.
 	if grace := num(settings, "free_cancellation_grace_minutes", 0); grace > 0 {
 		if made, ok := bookedAt(str(b, "created_at", "")); ok && now.Sub(made).Minutes() <= grace {
-			if paid > 0 {
-				return 0, paid, "pending", nil
-			}
-			return 0, 0, "none", nil
+			return free(paid)
 		}
 	}
 	if !flag(r, "is_refundable", true) {
 		return total, 0, "retained", nil
+	}
+	hours, hasHours := optNum(r, "cancellation_hours")
+	if !hasHours {
+		// No deadline configured by the hotel: free until check-in.
+		return free(paid)
 	}
 	zone, err := time.LoadLocation(str(settings, "timezone", "Asia/Kolkata"))
 	if err != nil {
@@ -165,8 +174,8 @@ func cancellation(b object, settings object, now time.Time) (Money, Money, strin
 		return 0, 0, "", fault(503, "Property check-in time is not configured correctly")
 	}
 	var fee Money
-	if checkIn.Sub(now).Hours() < num(r, "cancellation_hours", 24) {
-		fee = min(money(num(r, "price_per_night", 0)), total)
+	if checkIn.Sub(now).Hours() < hours {
+		fee = lateCharge(r, total)
 	}
 	refund := max(0, paid-fee)
 	status := "none"

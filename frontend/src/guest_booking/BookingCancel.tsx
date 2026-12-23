@@ -29,12 +29,12 @@ interface BookingCancelDetails {
     paid_amount: number;
     cancellation_policy: string;
     is_refundable: boolean;
-    cancellation_hours: number;
+    cancellation_hours: number | null;
     potential_fee: number;
     potential_refund: number;
     refund_status: string;
     status: string;
-    cancellation_mode: 'instant' | 'request';
+    cancellation_mode: 'instant' | 'request' | 'disabled';
 }
 
 export default function BookingCancel() {
@@ -379,6 +379,15 @@ export default function BookingCancel() {
                                         )}
                                     </div>
 
+                                    {bookingDetails.cancellation_mode === 'disabled' ? (
+                                        <div className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm text-slate-700 space-y-1">
+                                            <p className="font-bold text-slate-900">This booking can't be cancelled online.</p>
+                                            <p>Please contact {hotel?.name || 'the hotel'} to cancel or change it:</p>
+                                            {hotel?.contact?.phone && <p>Phone: <a className="font-semibold underline" href={`tel:${hotel.contact.phone}`}>{hotel.contact.phone}</a></p>}
+                                            {hotel?.contact?.email && <p>Email: <a className="font-semibold underline" href={`mailto:${hotel.contact.email}`}>{hotel.contact.email}</a></p>}
+                                        </div>
+                                    ) : (
+                                    <>
                                     {/* Warning terms */}
                                     <p className="text-xs text-slate-400 font-medium leading-relaxed">
                                         {bookingDetails.cancellation_mode === 'request'
@@ -406,6 +415,8 @@ export default function BookingCancel() {
                                             )}
                                         </Button>
                                     </div>
+                                    </>
+                                    )}
                                 </CardContent>
                             </Card>
                         )}
