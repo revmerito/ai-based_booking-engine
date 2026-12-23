@@ -6,6 +6,7 @@ import os
 import pathlib
 import subprocess
 import sys
+import tempfile
 
 data = json.load(sys.stdin)
 project_dir = os.environ.get("CLAUDE_PROJECT_DIR", os.getcwd())
@@ -26,7 +27,12 @@ backend_py_changed = any(
 if not backend_py_changed:
     sys.exit(0)
 
-counter_file = pathlib.Path(f"/tmp/claude-stop-pytest-{session_id}.count")
+# No pytest in this interpreter -> nothing to check; don't block on a missing tool.
+import importlib.util
+if importlib.util.find_spec("pytest") is None:
+    sys.exit(0)
+
+counter_file = pathlib.Path(tempfile.gettempdir()) / f"claude-stop-pytest-{session_id}.count"
 attempts = int(counter_file.read_text()) if counter_file.exists() else 0
 
 MAX_ATTEMPTS = 3
@@ -35,7 +41,7 @@ if attempts >= MAX_ATTEMPTS:
     sys.exit(0)
 
 result = subprocess.run(
-    ["python3", "-m", "pytest", "-x", "-q", "--tb=short"],
+    [sys.executable, "-m", "pytest", "-x", "-q", "--tb=short"],
     cwd=os.path.join(project_dir, "backend"),
     capture_output=True,
     text=True,
