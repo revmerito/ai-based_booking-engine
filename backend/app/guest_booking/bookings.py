@@ -1005,7 +1005,9 @@ async def public_cancel_request(request: Request, data: GuestCancelRequest, sess
         raise HTTPException(status_code=403, detail="Invalid guest email verification")
 
     from app.guest_booking.cancellation import calculate_cancellation_fee
-    fee, refund, ref_status = calculate_cancellation_fee(booking)
+    _hotel = await session.get(Hotel, booking.hotel_id)
+    fee, refund, ref_status = calculate_cancellation_fee(
+        booking, grace_minutes=((_hotel.settings or {}) if _hotel else {}).get("free_cancellation_grace_minutes", 0))
 
     room = booking.rooms[0] if booking.rooms else {}
     hotel = await session.get(Hotel, booking.hotel_id)
@@ -1047,7 +1049,9 @@ async def public_cancel_confirm(request: Request, data: GuestCancelRequest, sess
         raise HTTPException(status_code=403, detail="Invalid guest email verification")
 
     from app.guest_booking.cancellation import calculate_cancellation_fee
-    fee, refund, ref_status = calculate_cancellation_fee(booking)
+    _hotel = await session.get(Hotel, booking.hotel_id)
+    fee, refund, ref_status = calculate_cancellation_fee(
+        booking, grace_minutes=((_hotel.settings or {}) if _hotel else {}).get("free_cancellation_grace_minutes", 0))
 
     hotel = await session.get(Hotel, booking.hotel_id)
     cancellation_mode = hotel.settings.get("cancellation_mode", "instant") if hotel and hotel.settings else "instant"

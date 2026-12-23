@@ -110,6 +110,7 @@ export interface HotelSettings {
   multi_room_cart?: boolean;
   featured_room_type_id?: string;
   cancellation_mode?: 'instant' | 'request';
+  free_cancellation_grace_minutes?: number;
   min_nights?: number;
   advance_purchase_days?: number;
   widget_show_promo?: boolean;

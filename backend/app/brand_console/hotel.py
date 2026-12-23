@@ -46,6 +46,8 @@ class HotelSettings(SQLModel):
     check_out_time: str = "11:00"
     cancellation_policy: Optional[str] = None
     cancellation_mode: str = "instant"
+    # Minutes after booking during which the guest can cancel free (0 = off).
+    free_cancellation_grace_minutes: int = 0
     payment_policy: Optional[str] = None
     child_policy: Optional[str] = None
     privacy_policy: Optional[str] = None

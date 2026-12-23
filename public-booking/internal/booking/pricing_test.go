@@ -79,6 +79,27 @@ func TestCancellationHotelTimezone(t *testing.T) {
 	}
 }
 
+func TestCancellationGracePeriod(t *testing.T) {
+	// Same-day booking made after the free-cancel deadline had already passed.
+	b := object{"check_in": "2026-12-23", "created_at": "2026-12-23T11:59:00.123456", "paid_amount": 0.0, "total_amount": 4000.0, "rooms": []any{object{"price_per_night": 4000.0, "is_refundable": true, "cancellation_hours": 24.0}}}
+	now, _ := time.Parse(time.RFC3339, "2026-12-23T12:00:00Z")
+	if fee, _, _, _ := cancellation(b, object{"timezone": "Asia/Kolkata"}, now); fee != 400000 {
+		t.Fatalf("no grace configured: want full late fee, got %d", fee)
+	}
+	settings := object{"timezone": "Asia/Kolkata", "free_cancellation_grace_minutes": 30.0}
+	if fee, refund, status, _ := cancellation(b, settings, now); fee != 0 || refund != 0 || status != "none" {
+		t.Fatalf("inside grace: got %d/%d/%s", fee, refund, status)
+	}
+	later, _ := time.Parse(time.RFC3339, "2026-12-23T12:30:00Z")
+	if fee, _, _, _ := cancellation(b, settings, later); fee != 400000 {
+		t.Fatalf("after grace: want late fee, got %d", fee)
+	}
+	b["paid_amount"] = 4000.0
+	if fee, refund, status, _ := cancellation(b, settings, now); fee != 0 || refund != 400000 || status != "pending" {
+		t.Fatalf("paid, inside grace: got %d/%d/%s", fee, refund, status)
+	}
+}
+
 func TestDailyInventoryAndSearchPrice(t *testing.T) {
 	a, b, err := dates("2026-12-25", "2026-12-27")
 	if err != nil {

@@ -74,6 +74,7 @@ export function SettingsPage() {
       notify_cancellation: hotel?.settings?.notify_cancellation !== false,
       cancellation_policy: hotel?.settings?.cancellation_policy || '',
       cancellation_mode: hotel?.settings?.cancellation_mode || 'instant',
+      free_cancellation_grace_minutes: Number(hotel?.settings?.free_cancellation_grace_minutes) || 0,
       payment_mode: hotel?.settings?.payment_mode || 'both',
       payment_policy: hotel?.settings?.payment_policy || '',
       child_policy: hotel?.settings?.child_policy || '',

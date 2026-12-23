@@ -1,7 +1,7 @@
 from datetime import datetime, timezone
 from app.bookings.booking import Booking
 
-def calculate_cancellation_fee(booking: Booking, check_in_time_str: str = "14:00") -> tuple[float, float, str]:
+def calculate_cancellation_fee(booking: Booking, check_in_time_str: str = "14:00", grace_minutes: float = 0) -> tuple[float, float, str]:
     """
     Calculates the cancellation fee, refund amount, and refund status.
     Returns (cancellation_fee, refund_amount, refund_status)
@@ -18,6 +18,22 @@ def calculate_cancellation_fee(booking: Booking, check_in_time_str: str = "14:00
     # 1. Check if the booking has room details
     if not booking.rooms:
         return 0.0, booking.paid_amount, "refunded" if booking.paid_amount > 0 else "none"
+
+    # Hotel-configured grace period (Settings → Policies,
+    # free_cancellation_grace_minutes): a booking cancelled within this many
+    # minutes of being made is free, whatever the rate's deadline. 0 = off.
+    # Mirrors public-booking/internal/booking/pricing.go.
+    try:
+        grace = float(grace_minutes or 0)
+    except (TypeError, ValueError):
+        grace = 0.0
+    created = getattr(booking, "created_at", None)
+    if grace > 0 and created is not None:
+        if created.tzinfo is None:
+            created = created.replace(tzinfo=timezone.utc)
+        if (datetime.now(timezone.utc) - created).total_seconds() <= grace * 60:
+            paid = booking.paid_amount or 0.0
+            return 0.0, paid, "refunded" if paid > 0 else "none"
 
     # We evaluate policy from the first room in the booking
     room = booking.rooms[0]

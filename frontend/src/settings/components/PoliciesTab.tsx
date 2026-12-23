@@ -57,6 +57,27 @@ export function PoliciesTab({ formData, handleUpdate, handleSave, isSaving, hote
                   </div>
 
                   <div className="space-y-2">
+                    <Label htmlFor="free_cancellation_grace_minutes">Free Cancellation Grace Period (minutes)</Label>
+                    <Input
+                      id="free_cancellation_grace_minutes"
+                      type="number"
+                      min={0}
+                      max={1440}
+                      step={1}
+                      placeholder="0"
+                      value={formData.settings.free_cancellation_grace_minutes ?? 0}
+                      onChange={(e) => {
+                        const v = Math.round(Number(e.target.value));
+                        handleUpdate('settings', 'free_cancellation_grace_minutes', Number.isFinite(v) ? Math.min(1440, Math.max(0, v)) : 0);
+                      }}
+                      className="w-40"
+                    />
+                    <p className="text-xs text-muted-foreground">
+                      A guest who cancels within this many minutes of booking pays no cancellation fee, even if the rate's free-cancellation deadline has passed (for example a same-day booking). Applies to all rates, including non-refundable. 0 = off.
+                    </p>
+                  </div>
+
+                  <div className="space-y-2">
                     <Label htmlFor="payment_mode">Online Payment Mode</Label>
                     <Select
                       value={formData.settings.payment_mode || 'both'}

@@ -121,6 +121,17 @@ func discount(base Money, kind string, value float64, nights int) Money {
 	return max(0, min(d, base))
 }
 
+// bookedAt parses bookings.created_at as serialised by to_jsonb (UTC, with or
+// without an offset).
+func bookedAt(v string) (time.Time, bool) {
+	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05.999999999", "2006-01-02 15:04:05.999999999"} {
+		if t, err := time.Parse(layout, v); err == nil {
+			return t, true
+		}
+	}
+	return time.Time{}, false
+}
+
 func cancellation(b object, settings object, now time.Time) (Money, Money, string, error) {
 	paid, total := money(num(b, "paid_amount", 0)), money(num(b, "total_amount", 0))
 	rooms, ok := b["rooms"].([]any)
@@ -130,6 +141,17 @@ func cancellation(b object, settings object, now time.Time) (Money, Money, strin
 	r, ok := rooms[0].(map[string]any)
 	if !ok {
 		return 0, 0, "", fault(500, "Invalid stored cancellation policy")
+	}
+	// Hotel-configured grace period (Settings → Policies): a booking cancelled
+	// within this many minutes of being made is free, whatever the rate's
+	// deadline. 0 / unset = no grace period.
+	if grace := num(settings, "free_cancellation_grace_minutes", 0); grace > 0 {
+		if made, ok := bookedAt(str(b, "created_at", "")); ok && now.Sub(made).Minutes() <= grace {
+			if paid > 0 {
+				return 0, paid, "pending", nil
+			}
+			return 0, 0, "none", nil
+		}
 	}
 	if !flag(r, "is_refundable", true) {
 		return total, 0, "retained", nil

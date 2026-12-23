@@ -513,7 +513,10 @@ async def update_booking(
             pass
         else:
             from app.guest_booking.cancellation import calculate_cancellation_fee
-            fee, refund, ref_status = calculate_cancellation_fee(booking)
+            from app.brand_console.hotel import Hotel
+            _hotel = await session.get(Hotel, booking.hotel_id)
+            fee, refund, ref_status = calculate_cancellation_fee(
+                booking, grace_minutes=((_hotel.settings or {}) if _hotel else {}).get("free_cancellation_grace_minutes", 0))
             booking.cancellation_fee = fee
             booking.refund_amount = refund
             booking.refund_status = ref_status
