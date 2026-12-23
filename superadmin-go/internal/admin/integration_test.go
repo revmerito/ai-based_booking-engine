@@ -90,6 +90,7 @@ type fakeSupabase struct {
 	deleted   []string
 	invited   []string
 	recovered []string
+	passwords []string
 	removed   []string
 	objects   []storageObject
 	srv       *httptest.Server
@@ -130,6 +131,8 @@ func newFakeSupabase() *fakeSupabase {
 			f.idCounter++
 			f.invited = append(f.invited, fmt.Sprint(m["email"]))
 			_ = json.NewEncoder(w).Encode(map[string]string{"id": fmt.Sprintf("00000000-0000-0000-0000-%012d", f.idCounter)})
+		case r.Method == http.MethodPut && strings.HasPrefix(r.URL.Path, "/auth/v1/admin/users/"):
+			f.passwords = append(f.passwords, strings.TrimPrefix(r.URL.Path, "/auth/v1/admin/users/"))
 		case r.Method == http.MethodDelete && strings.HasPrefix(r.URL.Path, "/auth/v1/admin/users/"):
 			f.deleted = append(f.deleted, strings.TrimPrefix(r.URL.Path, "/auth/v1/admin/users/"))
 		case r.Method == http.MethodPost && r.URL.Path == "/storage/v1/object/list/hotel-assets":
@@ -438,6 +441,22 @@ func TestUsersAndProvisioning(t *testing.T) {
 	code, stats, _ := f.do("GET", "/api/v1/admin/stats", admin, nil)
 	if code != 200 || stats["hotels"].(map[string]any)["total"] != 2.0 {
 		t.Fatalf("legacy stats %d %v", code, stats)
+	}
+
+	// Team onboarding: provision with a password, no invite email.
+	invites := len(f.supa.invited)
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Lake View", "owner_name": "Bo", "owner_email": "bo@lake.com", "password": "short"}); code != 422 {
+		t.Fatalf("short password %d %v", code, body)
+	}
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Lake View", "owner_name": "Bo", "owner_email": "bo@lake.com", "password": "Welcome@123"}); code != 201 || body["password_set"] != true {
+		t.Fatalf("provision with password %d %v", code, body)
+	}
+	if len(f.supa.invited) != invites || f.supa.created[len(f.supa.created)-1] != "bo@lake.com" {
+		t.Fatalf("password provisioning should create a confirmed user without an invite: %v %v", f.supa.invited, f.supa.created)
+	}
+	ownerID := f.scalar(`SELECT id FROM users WHERE email='bo@lake.com'`).(string)
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/users/"+ownerID+"/password", admin, map[string]any{"password": "NewPass@456"}); code != 200 || len(f.supa.passwords) == 0 {
+		t.Fatalf("set password %d %v", code, body)
 	}
 }
 

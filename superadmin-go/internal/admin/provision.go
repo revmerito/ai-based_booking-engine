@@ -77,6 +77,9 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 		PlanName    string  `json:"plan_name"`
 		RedirectURL *string `json:"redirect_url"`
 		ChainID     *string `json:"chain_id"`
+		// Password, when set, creates a ready-to-use login (team onboarding):
+		// no invite email is sent and the team shares the credentials.
+		Password string `json:"password"`
 	}
 	if err := decode(r, &body); err != nil {
 		return nil, err
@@ -89,6 +92,11 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 	}
 	if body.PlanName == "" {
 		body.PlanName = "Basic"
+	}
+	if body.Password != "" {
+		if err := validPassword(body.Password); err != nil {
+			return nil, err
+		}
 	}
 	plan := titleCase(strings.TrimSpace(body.PlanName))
 	cfg, ok := plans[plan]
@@ -120,7 +128,14 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 	// on_auth_user_created trigger inserts a public.users row for the same
 	// email; if our transaction already held an uncommitted owner row, that
 	// insert would block on the unique index until our request timed out.
-	authID, err := s.supa.CreateInvitedUser(ctx, body.OwnerEmail, map[string]any{"name": body.OwnerName, "hotel_id": hotelID}, redirect)
+	meta := map[string]any{"name": body.OwnerName, "hotel_id": hotelID}
+	var authID string
+	var err error
+	if body.Password != "" {
+		authID, err = s.supa.CreateOrRecoverUser(ctx, body.OwnerEmail, body.Password, meta)
+	} else {
+		authID, err = s.supa.CreateInvitedUser(ctx, body.OwnerEmail, meta, redirect)
+	}
 	if err != nil || authID == "" {
 		s.logger.Error("supabase owner account creation failed", "error", err)
 		// 422, not 502: proxies replace 5xx bodies with their own error page.
@@ -179,7 +194,11 @@ VALUES(gen_random_uuid()::text,$1,$2,'active','paid',timezone('utc',now()),$3,$4
 		return nil, fmt.Errorf("insert subscription: %w", err)
 	}
 
-	desc := fmt.Sprintf("Provisioned hotel '%s' (slug=%s, plan=%s) for owner '%s' <%s>. Set-password email queued.", body.HotelName, slug, plan, body.OwnerName, body.OwnerEmail)
+	login := "Set-password email queued."
+	if body.Password != "" {
+		login = "Login password set by staff."
+	}
+	desc := fmt.Sprintf("Provisioned hotel '%s' (slug=%s, plan=%s) for owner '%s' <%s>. %s", body.HotelName, slug, plan, body.OwnerName, body.OwnerEmail, login)
 	if err = audit(ctx, tx, r.admin, hotelID, "PROVISION_HOTEL", desc, s.clientIP(r.Request)); err != nil {
 		return nil, err
 	}
@@ -187,12 +206,75 @@ VALUES(gen_random_uuid()::text,$1,$2,'active','paid',timezone('utc',now()),$3,$4
 		return nil, err
 	}
 	committed = true
-	go s.sendSetPasswordEmail(body.OwnerEmail, redirect)
+	message := fmt.Sprintf("Hotel '%s' created. Share the login details with %s.", body.HotelName, body.OwnerEmail)
+	if body.Password == "" {
+		go s.sendSetPasswordEmail(body.OwnerEmail, redirect)
+		message = fmt.Sprintf("Hotel '%s' created. A set-password email is on its way to %s.", body.HotelName, body.OwnerEmail)
+	}
 	return created{object{
-		"message":  fmt.Sprintf("Hotel '%s' created. A set-password email is on its way to %s.", body.HotelName, body.OwnerEmail),
-		"hotel_id": hotelID, "hotel_slug": slug, "owner_email": body.OwnerEmail, "plan": plan,
+		"message":      message,
+		"password_set": body.Password != "",
+		"hotel_id":     hotelID, "hotel_slug": slug, "owner_email": body.OwnerEmail, "plan": plan,
 		"subscription_end_date": end.Format("2006-01-02T15:04:05.999999"),
 	}}, nil
+}
+
+// validPassword enforces the same minimum as the dashboard's reset page.
+func validPassword(p string) error {
+	if len(p) < 8 || len(p) > 72 {
+		return errf(422, "Password must be 8 to 72 characters")
+	}
+	return nil
+}
+
+// setUserPassword lets onboarding staff set a hotel user's login password, so
+// the team can hand over credentials instead of relying on invite emails.
+func (s *Server) setUserPassword(_ http.ResponseWriter, r *request) (any, error) {
+	ctx := r.Context()
+	var body struct {
+		Password string `json:"password"`
+	}
+	if err := decode(r, &body); err != nil {
+		return nil, err
+	}
+	if err := validPassword(body.Password); err != nil {
+		return nil, err
+	}
+	user, err := s.loadUser(r, r.PathValue("user"))
+	if err != nil {
+		return nil, err
+	}
+	email := str(user, "email")
+	if str(user, "role") == "SUPER_ADMIN" && !r.admin.IsMaster {
+		return nil, errf(403, "Only a master admin can set a Staybooker staff password")
+	}
+	authID := str(user, "supabase_id")
+	if authID != "" {
+		err = s.supa.SetPassword(ctx, authID, body.Password)
+	}
+	if authID == "" || err != nil {
+		// No linked auth account (or it was removed): create or re-attach one.
+		authID, err = s.supa.CreateOrRecoverUser(ctx, email, body.Password, map[string]any{"name": str(user, "name")})
+		if err != nil || authID == "" {
+			s.logger.Error("set user password failed", "error", err)
+			return nil, errf(422, "Could not set the password. Please try again.")
+		}
+	}
+	tx, err := s.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer rollback(ctx, tx)
+	if _, err = tx.Exec(ctx, `UPDATE users SET supabase_id=$2, is_active=true, updated_at=timezone('utc',now()) WHERE id=$1`, str(user, "id"), authID); err != nil {
+		return nil, err
+	}
+	if err = audit(ctx, tx, r.admin, str(user, "hotel_id"), "SET_USER_PASSWORD", fmt.Sprintf("Set login password for '%s'", email), s.clientIP(r.Request)); err != nil {
+		return nil, err
+	}
+	if err = tx.Commit(ctx); err != nil {
+		return nil, err
+	}
+	return object{"message": fmt.Sprintf("Password updated for %s", email), "email": email}, nil
 }
 
 // sendSetPasswordEmail emails the owner outside the request so slow SMTP never

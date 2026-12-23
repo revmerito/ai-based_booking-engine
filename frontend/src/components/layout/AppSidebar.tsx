@@ -1,5 +1,5 @@
 // Main Application Sidebar — Professional Light Design with Dark Mode
-import { isModuleLocked } from '@/core/lib/moduleLocks';
+import { canOpenPath } from '@/core/lib/rolePermissions';
 import { useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, Bed, IndianRupee, Calendar, BookOpen,
@@ -49,22 +49,6 @@ const settingsNavItems = [
   { title: 'Settings',    url: '/settings',    icon: Settings },
 ];
 
-const DEFAULT_ROLE_PERMISSIONS = {
-  OWNER: [
-    "/dashboard", "/analytics", "/reports", "/agent", "/rooms", "/rates", "/rate-shopper",
-    "/availability", "/bookings", "/taxes", "/guests", "/payments",
-    "/loyalty", "/addons", "/revenue/pricing", "/revenue/recovery",
-    "/reviews", "/channel-settings", "/integration", "/settings"
-  ],
-  MANAGER: [
-    "/dashboard", "/analytics", "/reports", "/rooms", "/rates", "/taxes",
-    "/availability", "/bookings", "/guests", "/payments",
-    "/loyalty", "/addons", "/revenue/pricing", "/revenue/recovery", "/settings"
-  ],
-  STAFF: [
-    "/availability", "/bookings", "/guests"
-  ]
-};
 
 export function AppSidebar() {
   const { state } = useSidebar();
@@ -81,23 +65,7 @@ export function AppSidebar() {
     .toUpperCase()
     .slice(0, 2) || 'U';
 
-  // Role based permission checks
-  const permissions = (hotel?.settings as any)?.role_permissions?.[user?.role || ''] || 
-    (DEFAULT_ROLE_PERMISSIONS as any)[user?.role || 'STAFF'] || [];
-
-  const isItemAllowed = (item: typeof mainNavItems[0]) => {
-    // Super admins can view all items
-    if (user?.role === 'SUPER_ADMIN') return true;
-
-    // Check custom role permissions
-    if (!permissions.includes(item.url)) return false;
-
-    // Check hotel specific feature locks
-    if (item.url === '/agent' && !hotel?.feature_ai_agent) return false;
-    if (isModuleLocked(hotel, item.url)) return false;
-
-    return true;
-  };
+  const isItemAllowed = (item: typeof mainNavItems[0]) => canOpenPath(user, hotel, item.url);
 
   const allowedMainNavItems = [
     ...(user?.chain_id ? [{ title: 'Brand Console', url: '/chain/dashboard', icon: Building2 }] : []),

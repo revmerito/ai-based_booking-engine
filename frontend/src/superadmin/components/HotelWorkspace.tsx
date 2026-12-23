@@ -16,6 +16,8 @@ import {
 } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/core/api/client';
+import { DASHBOARD_SECTIONS } from '@/core/lib/rolePermissions';
+import { DASHBOARD_LOGIN_URL, generatePassword, loginDetailsText } from '@/superadmin/components/loginCredentials';
 import { toast } from 'sonner';
 import { cn } from '@/core/lib/utils';
 import { HotelPlanPanel, HotelModuleLocks, HotelPropertyType } from '@/superadmin/components/HotelPlanPanel';
@@ -41,22 +43,6 @@ const FEATURE_FLAGS = [
     { id: 'feature_google_ads',     label: 'Google Hotel Ads',   desc: 'Google Hotel Ads XML feed integration',    icon: Globe,        color: 'text-orange-600 bg-orange-50' },
 ];
 
-const AVAILABLE_ROUTES = [
-    { path: '/dashboard', label: 'Dashboard' },
-    { path: '/analytics', label: 'Analytics' },
-    { path: '/agent', label: 'AI Chat Agent' },
-    { path: '/rooms', label: 'Rooms' },
-    { path: '/rates', label: 'Rates' },
-    { path: '/availability', label: 'Availability' },
-    { path: '/bookings', label: 'Bookings' },
-    { path: '/guests', label: 'Guests' },
-    { path: '/payments', label: 'Payments' },
-    { path: '/addons', label: 'Addons' },
-    { path: '/amenities', label: 'Amenities' },
-    { path: '/channel-settings', label: 'Channel Settings' },
-    { path: '/integration', label: 'Integrations' },
-    { path: '/settings', label: 'Settings' },
-];
 
 export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImpersonating }: HotelWorkspaceProps) => {
     const qc = useQueryClient();
@@ -312,6 +298,19 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
         onError: (err: any) => toast.error(err?.response?.data?.detail || err?.message || 'Failed to delete user'),
     });
 
+    const [passwordUser, setPasswordUser] = useState<any>(null);
+    const [newPassword, setNewPassword] = useState('');
+    const [passwordSaved, setPasswordSaved] = useState(false);
+    const setPasswordMutation = useMutation({
+        mutationFn: () => apiClient.post(`/superadmin/users/${passwordUser?.id}/password`, { password: newPassword }),
+        onSuccess: () => {
+            setPasswordSaved(true);
+            toast.success('Password saved');
+            qc.invalidateQueries({ queryKey: ['superadmin-users'] });
+        },
+        onError: (err: any) => toast.error(err?.response?.data?.detail || err?.message || 'Failed to set password'),
+    });
+
     const healthStatus = health?.health_status ?? 'loading';
     const STATUS_COLOR: Record<string, string> = {
         healthy: 'text-emerald-600 bg-emerald-50 border-emerald-200',
@@ -455,7 +454,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                             <span className="text-[10px] text-muted-foreground font-mono">{rolePerms.length} allowed</span>
                                         </div>
                                         <div className="space-y-2 max-h-[300px] overflow-y-auto pr-1">
-                                            {AVAILABLE_ROUTES.map((route) => {
+                                            {DASHBOARD_SECTIONS.map((route) => {
                                                 const hasAccess = rolePerms.includes(route.path);
                                                 return (
                                                     <label key={route.path} className="flex items-center gap-2.5 p-2 rounded-lg hover:bg-background/80 cursor-pointer text-xs font-semibold text-foreground">
@@ -540,8 +539,16 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                                 <span className={cn("w-1.5 h-1.5 rounded-full inline-block mr-1.5", u.is_active ? "bg-emerald-500" : "bg-red-500")} />
                                                 <span className="text-xs">{u.is_active ? 'Active' : 'Inactive'}</span>
                                             </td>
-                                            <td className="py-3 pr-4 text-right">
-                                                <Button 
+                                            <td className="py-3 pr-4 text-right whitespace-nowrap">
+                                                <Button
+                                                    variant="ghost"
+                                                    size="sm"
+                                                    className="h-7 px-2 text-xs font-semibold mr-1"
+                                                    onClick={() => { setPasswordUser(u); setNewPassword(generatePassword()); setPasswordSaved(false); }}
+                                                >
+                                                    Set password
+                                                </Button>
+                                                <Button
                                                     variant="ghost" 
                                                     size="icon" 
                                                     className="h-7 w-7 text-red-500 hover:bg-red-100 dark:hover:bg-red-950/30" 
@@ -557,6 +564,49 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                             </table>
                         )}
                     </div>
+
+                    <Dialog open={!!passwordUser} onOpenChange={(o) => { if (!o) setPasswordUser(null); }}>
+                        <DialogContent className="rounded-3xl border border-border bg-background shadow-2xl p-6 max-w-md">
+                            <DialogHeader>
+                                <DialogTitle className="text-xl font-bold tracking-tight text-foreground">Set login password</DialogTitle>
+                                <DialogDescription className="text-xs text-muted-foreground font-medium mt-1">
+                                    {passwordUser?.name} · {passwordUser?.email}. They can sign in right away; no email is sent.
+                                </DialogDescription>
+                            </DialogHeader>
+                            <div className="space-y-3 pt-2">
+                                <div className="flex gap-2">
+                                    <Input value={newPassword} onChange={(e) => { setNewPassword(e.target.value); setPasswordSaved(false); }} autoComplete="new-password" className="font-mono" disabled={passwordSaved} />
+                                    <Button type="button" variant="outline" onClick={() => setNewPassword(generatePassword())} disabled={passwordSaved}>New</Button>
+                                </div>
+                                {passwordSaved && (
+                                    <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/20 p-3 text-xs space-y-1">
+                                        <p className="font-semibold text-emerald-700 dark:text-emerald-400">Password saved</p>
+                                        <p className="text-muted-foreground">Login: {DASHBOARD_LOGIN_URL.replace('https://', '')}</p>
+                                    </div>
+                                )}
+                            </div>
+                            <DialogFooter className="pt-4 gap-2">
+                                {passwordSaved ? (
+                                    <>
+                                        <Button variant="outline" onClick={async () => {
+                                            try {
+                                                await navigator.clipboard.writeText(loginDetailsText(hotel.name, passwordUser?.email, newPassword));
+                                                toast.success('Login details copied');
+                                            } catch { toast.error('Could not copy — select the text manually'); }
+                                        }}>Copy login details</Button>
+                                        <Button onClick={() => setPasswordUser(null)}>Done</Button>
+                                    </>
+                                ) : (
+                                    <Button
+                                        disabled={setPasswordMutation.isPending || newPassword.length < 8}
+                                        onClick={() => setPasswordMutation.mutate()}
+                                    >
+                                        {setPasswordMutation.isPending ? 'Saving...' : 'Save password'}
+                                    </Button>
+                                )}
+                            </DialogFooter>
+                        </DialogContent>
+                    </Dialog>
 
                     <Dialog open={isAddUserOpen} onOpenChange={setIsAddUserOpen}>
                         <DialogContent className="rounded-3xl border border-border bg-background shadow-2xl p-6 max-w-md">

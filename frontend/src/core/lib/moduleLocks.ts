@@ -14,4 +14,5 @@ export const LOCKABLE_MODULES = [
 ] as const;
 
 export const isModuleLocked = (hotel: any, path: string): boolean =>
-  Array.isArray(hotel?.settings?.locked_modules) && hotel.settings.locked_modules.includes(path);
+  Array.isArray(hotel?.settings?.locked_modules) &&
+  hotel.settings.locked_modules.some((m: string) => path === m || path.startsWith(m + '/'));

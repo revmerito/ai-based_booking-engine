@@ -154,7 +154,7 @@ export default function DynamicPricing() {
     return (
         <PageShell
             title="Dynamic Pricing"
-            description="You set the rules — prices move automatically to fill rooms and lift revenue."
+            subtitle="You set the rules — prices move automatically to fill rooms and lift revenue."
             actions={
                 !editing && (
                     <Button onClick={() => setEditing({ ...BLANK })}>

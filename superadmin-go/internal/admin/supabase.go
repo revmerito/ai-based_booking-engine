@@ -125,6 +125,12 @@ func (s *Supabase) findUserByEmail(ctx context.Context, email string) (string, e
 	return "", nil
 }
 
+// SetPassword sets an auth user's password and marks the email confirmed, so
+// the user can sign in straight away without any email round-trip.
+func (s *Supabase) SetPassword(ctx context.Context, id, password string) error {
+	return s.call(ctx, http.MethodPut, "/auth/v1/admin/users/"+url.PathEscape(id), map[string]any{"password": password, "email_confirm": true}, nil)
+}
+
 // DeleteUser removes a Supabase auth user.
 func (s *Supabase) DeleteUser(ctx context.Context, id string) error {
 	return s.call(ctx, http.MethodDelete, "/auth/v1/admin/users/"+url.PathEscape(id), nil, nil)

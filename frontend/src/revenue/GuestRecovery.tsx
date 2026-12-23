@@ -75,7 +75,7 @@ export default function GuestRecovery() {
     return (
         <PageShell
             title="Guest Recovery"
-            description="Win back guests who picked a room but didn't pay — with an automatic WhatsApp + email nudge."
+            subtitle="Win back guests who picked a room but didn't pay — with an automatic WhatsApp + email nudge."
             actions={
                 <Button onClick={runNow} disabled={running}>
                     {running ? <Loader2 className="h-4 w-4 mr-1 animate-spin" /> : <Send className="h-4 w-4 mr-1" />}

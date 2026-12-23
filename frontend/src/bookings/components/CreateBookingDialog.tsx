@@ -4,7 +4,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { format, differenceInDays, addDays } from 'date-fns';
-import { Calendar as CalendarIcon, Loader2, Plus } from 'lucide-react';
+import { Calendar as CalendarIcon, Loader2, Lock, Plus } from 'lucide-react';
 
 import { Button } from '@/components/ui/button';
 import {

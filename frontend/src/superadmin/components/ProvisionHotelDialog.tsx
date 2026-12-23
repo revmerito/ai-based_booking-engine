@@ -1,9 +1,11 @@
 // ProvisionHotelDialog.tsx
-// Superadmin "Add Hotel" dialog — creates hotel + sends Supabase invite email to owner.
+// Superadmin "Add Hotel" dialog — creates hotel + owner login. The team either sets
+// a password (onboarding hands credentials over) or Supabase emails an invite.
 
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/core/api/client';
+import { DASHBOARD_LOGIN_URL, generatePassword, loginDetailsText } from './loginCredentials';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -31,6 +33,9 @@ import {
   Loader2,
   CheckCircle2,
   Send,
+  KeyRound,
+  Copy,
+  RefreshCw,
 } from 'lucide-react';
 
 interface ProvisionPayload {
@@ -39,6 +44,7 @@ interface ProvisionPayload {
   owner_email: string;
   plan_name: string;
   chain_id?: string;
+  password?: string;
 }
 
 interface ProvisionResult {
@@ -48,6 +54,7 @@ interface ProvisionResult {
   owner_email: string;
   plan: string;
   subscription_end_date: string;
+  password_set?: boolean;
 }
 
 interface ProvisionHotelDialogProps {
@@ -64,6 +71,8 @@ const PLAN_OPTIONS = [
 export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialogProps) {
   const qc = useQueryClient();
   const [result, setResult] = useState<ProvisionResult | null>(null);
+  const [loginMode, setLoginMode] = useState<'password' | 'invite'>('password');
+  const [password, setPassword] = useState(generatePassword);
 
   const [form, setForm] = useState<ProvisionPayload>({
     hotel_name: '',
@@ -98,12 +107,27 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
       toast.error('Please fill in all required fields');
       return;
     }
-    mutation.mutate(form);
+    if (loginMode === 'password' && password.length < 8) {
+      toast.error('Password must be at least 8 characters');
+      return;
+    }
+    mutation.mutate(loginMode === 'password' ? { ...form, password } : form);
+  };
+
+  const copyLoginDetails = async () => {
+    try {
+      await navigator.clipboard.writeText(loginDetailsText(form.hotel_name, result?.owner_email ?? form.owner_email, password));
+      toast.success('Login details copied');
+    } catch {
+      toast.error('Could not copy — select the text manually');
+    }
   };
 
   const handleClose = () => {
     setResult(null);
     setForm({ hotel_name: '', owner_name: '', owner_email: '', plan_name: 'Basic' });
+    setLoginMode('password');
+    setPassword(generatePassword());
     mutation.reset();
     onOpenChange(false);
   };
@@ -119,11 +143,17 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
             </div>
             <div className="space-y-1.5">
               <h3 className="text-lg font-bold">Hotel Provisioned!</h3>
-              <p className="text-sm text-muted-foreground">
-                Invite email sent to{' '}
-                <span className="font-semibold text-foreground">{result.owner_email}</span>.
-                They'll set their password and access the dashboard.
-              </p>
+              {result.password_set ? (
+                <p className="text-sm text-muted-foreground">
+                  The owner can sign in now. Copy the login details and send them to the hotel.
+                </p>
+              ) : (
+                <p className="text-sm text-muted-foreground">
+                  Invite email sent to{' '}
+                  <span className="font-semibold text-foreground">{result.owner_email}</span>.
+                  They'll set their password and access the dashboard.
+                </p>
+              )}
             </div>
             <div className="w-full rounded-lg border bg-muted/40 p-4 text-left text-sm space-y-2">
               <div className="flex justify-between">
@@ -147,6 +177,25 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                 </span>
               </div>
             </div>
+            {result.password_set && (
+              <div className="w-full rounded-lg border border-emerald-200 bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/20 p-4 text-left text-sm space-y-2">
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Login</span>
+                  <span className="font-medium truncate">{DASHBOARD_LOGIN_URL.replace('https://', '')}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Email</span>
+                  <span className="font-medium truncate">{result.owner_email}</span>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <span className="text-muted-foreground">Password</span>
+                  <span className="font-mono font-semibold select-all">{password}</span>
+                </div>
+                <Button type="button" variant="outline" size="sm" className="w-full gap-2 mt-1" onClick={copyLoginDetails}>
+                  <Copy className="h-3.5 w-3.5" /> Copy login details
+                </Button>
+              </div>
+            )}
             <Button className="w-full" onClick={handleClose}>
               Done
             </Button>
@@ -160,7 +209,7 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                 Add Hotel
               </DialogTitle>
               <DialogDescription>
-                Creates the hotel, subscription &amp; sends a "Set Password" invite email to the owner via Supabase.
+                Creates the hotel, its subscription and the owner's dashboard login.
               </DialogDescription>
             </DialogHeader>
 
@@ -210,9 +259,49 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                   onChange={e => setForm(f => ({ ...f, owner_email: e.target.value }))}
                   required
                 />
-                <p className="text-[11px] text-muted-foreground">
-                  A "Set Your Password" email will be sent to this address via Supabase.
-                </p>
+              </div>
+
+              {/* Owner login */}
+              <div className="space-y-2">
+                <Label className="flex items-center gap-1.5 text-sm font-medium">
+                  <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
+                  Owner Login
+                </Label>
+                <div className="grid grid-cols-2 gap-1 rounded-md border p-1 text-xs">
+                  {([['password', 'Set password now'], ['invite', 'Email an invite']] as const).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setLoginMode(mode)}
+                      className={'rounded px-2 py-1.5 font-medium transition-colors ' + (loginMode === mode ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {loginMode === 'password' ? (
+                  <>
+                    <div className="flex gap-2">
+                      <Input
+                        id="ph-password"
+                        value={password}
+                        onChange={e => setPassword(e.target.value)}
+                        autoComplete="new-password"
+                        className="font-mono"
+                      />
+                      <Button type="button" variant="outline" size="icon" title="Generate a new password" onClick={() => setPassword(generatePassword())}>
+                        <RefreshCw className="h-4 w-4" />
+                      </Button>
+                    </div>
+                    <p className="text-[11px] text-muted-foreground">
+                      No email is sent. You'll get the login details to share with the hotel.
+                    </p>
+                  </>
+                ) : (
+                  <p className="text-[11px] text-muted-foreground">
+                    Supabase emails a "Set your password" link to the owner.
+                  </p>
+                )}
               </div>
 
               {/* Plan */}
@@ -264,7 +353,7 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                   ) : (
                     <>
                       <Send className="h-4 w-4" />
-                      Create &amp; Send Invite
+                      {loginMode === 'password' ? 'Create Hotel' : 'Create & Send Invite'}
                     </>
                   )}
                 </Button>

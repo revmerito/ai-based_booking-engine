@@ -1,4 +1,4 @@
-import { isModuleLocked } from '@/core/lib/moduleLocks';
+import { canOpenPath, rolePermissions } from '@/core/lib/rolePermissions';
 import { Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ShieldX, Loader2, LogOut, MessageSquare, AlertCircle, Lock } from 'lucide-react';
 import { useAuth } from '@/core/contexts/AuthContext';
@@ -16,20 +16,6 @@ import { toast } from 'sonner';
 // Mirrors the key written by HotelWorkspace.tsx / SuperAdminDashboard.tsx.
 const SUPERADMIN_ORIGINAL_TOKENS_KEY = 'superadmin_original_tokens';
 
-const DEFAULT_ROLE_PERMISSIONS = {
-  OWNER: [
-    "/dashboard", "/analytics", "/agent", "/rooms", "/rates", "/rate-shopper", 
-    "/availability", "/bookings", "/guests", "/payments", "/addons", "/amenities",
-    "/channel-settings", "/integration", "/settings"
-  ],
-  MANAGER: [
-    "/dashboard", "/analytics", "/rooms", "/rates", "/amenities",
-    "/availability", "/bookings", "/guests", "/payments", "/settings"
-  ],
-  STAFF: [
-    "/availability", "/bookings", "/guests"
-  ]
-};
 
 const getRouteLabel = (path: string) => {
   if (path === '/dashboard') return 'Dashboard';
@@ -197,40 +183,23 @@ export function DashboardLayout() {
     }
   };
 
-  // Route path permission checks
-  const permissions = (hotel?.settings as any)?.role_permissions?.[user?.role || ''] || 
-    (DEFAULT_ROLE_PERMISSIONS as any)[user?.role || 'STAFF'] || [];
-
+  // Route path permission checks (shared with the sidebar).
   const currentPath = location.pathname;
 
   const isPathAllowed = () => {
-    // Super admins can view all paths
-    if (user?.role === 'SUPER_ADMIN') return true;
-
     // Allow root page redirects and profile page
     if (currentPath === '/' || currentPath === '/settings/profile') return true;
 
     // Brand Console path allowed only if user belongs to a chain
     if (currentPath === '/chain/dashboard') {
-      return !!user?.chain_id;
+      return user?.role === 'SUPER_ADMIN' || !!user?.chain_id;
     }
 
-    // Check custom role permissions list
-    if (!permissions.includes(currentPath)) return false;
-
-    // Check hotel specific feature locks
-    if (currentPath === '/agent' && !hotel?.feature_ai_agent) return false;
-    if (isModuleLocked(hotel, currentPath)) return false;
-
-    return true;
+    return canOpenPath(user, hotel, currentPath);
   };
 
-  const allowedPaths = permissions.filter((p: string) => {
-    if (p === '/agent' && !hotel?.feature_ai_agent) return false;
-    if (isModuleLocked(hotel, p)) return false;
-    return true;
-  });
-  
+  const allowedPaths = rolePermissions(hotel, user?.role).filter((p: string) => canOpenPath(user, hotel, p));
+
   const fallbackPath = allowedPaths[0] || '/availability';
   const allowed = isPathAllowed();
 

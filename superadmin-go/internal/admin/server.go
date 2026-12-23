@@ -76,6 +76,7 @@ func New(db *pgxpool.Pool, cache *redis.Client, verifier *auth.Verifier, supa *S
 	mux.HandleFunc("PATCH "+sa+"/users/{user}/role", staff("superadmin.users.write", s.updateUserRole))
 	mux.HandleFunc("PATCH "+sa+"/users/{user}/status", staff("superadmin.users.write", s.updateUserStatus))
 	mux.HandleFunc("DELETE "+sa+"/users/{user}", staff("superadmin.users.write", s.deleteUser))
+	mux.HandleFunc("POST "+sa+"/users/{user}/password", staff("superadmin.users.write", s.setUserPassword))
 	mux.HandleFunc("POST "+sa+"/employees", staff("", s.createEmployee))
 	mux.HandleFunc("POST "+sa+"/hotels/{hotel}/users", staff("superadmin.users.write", s.createHotelUser))
 	mux.HandleFunc("DELETE "+sa+"/hotels/{hotel}/users/{user}", staff("superadmin.users.write", s.removeHotelUser))
