@@ -73,3 +73,18 @@ def resolve_base_url(provider: str, configured_base_url: Optional[str] = None) -
 def resolve_default_model(provider: str, fallback: str = "gpt-4o-mini") -> str:
     """Cheap default model for a provider, used only when none is configured."""
     return _PROVIDER_DEFAULT_MODELS.get(provider, fallback)
+
+
+# A value above a model's own output limit makes the provider reject every
+# request, so one bad console value (e.g. 50000) would break all guest chats.
+# Chat replies never need more than a few thousand tokens: clamp to a safe range.
+MAX_OUTPUT_TOKENS_CAP = 8192
+
+
+def clamp_max_tokens(value: Optional[int], default: int = 1024) -> int:
+    """Configured max output tokens, bounded to what providers accept."""
+    try:
+        v = int(value) if value else default
+    except (TypeError, ValueError):
+        v = default
+    return max(64, min(v, MAX_OUTPUT_TOKENS_CAP))

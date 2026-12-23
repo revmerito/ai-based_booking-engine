@@ -285,7 +285,8 @@ async def chat_with_guest_ai(
                 target_api_key = _ai_key  # already resolved from Vault above
                 ai_model_name = (getattr(integration_settings, 'ai_model', None) or getattr(hotel, 'ai_model', None))
                 ai_base_url_val = (getattr(integration_settings, 'ai_base_url', None) or getattr(hotel, 'ai_base_url', None))
-                fallback_max_tokens = _max_tokens or 1024
+                from app.ai_engine.providers import clamp_max_tokens
+                fallback_max_tokens = clamp_max_tokens(_max_tokens)
 
                 from app.ai_engine.providers import (
                     normalize_provider, resolve_base_url, resolve_default_model,
@@ -303,7 +304,7 @@ async def chat_with_guest_ai(
                 elif effective_provider == "deepseek":
                     from agno.models.deepseek import DeepSeek
                     fallback_llm = DeepSeek(
-                        id=ai_model_name or "deepseek-chat",
+                        id=ai_model_name or "deepseek-flash",
                         api_key=target_api_key,
                         max_tokens=fallback_max_tokens or 1024,
                     )

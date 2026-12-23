@@ -44,6 +44,20 @@ const FEATURE_FLAGS = [
 ];
 
 
+// Example model IDs shown as placeholders only. Staybooker staff choose the
+// model per hotel — nothing is filled in or assumed for them.
+const AI_DEFAULT_MODELS: Record<string, string> = {
+    groq: 'llama-3.1-8b-instant',
+    openai: 'gpt-4o-mini',
+    openrouter: 'openai/gpt-4o-mini',
+    ollama: 'llama3.1',
+    deepseek: 'deepseek-flash',
+    gemini: 'gemini-1.5-flash',
+};
+// Reply length cap. Chat replies need ~500–2000 tokens; a value above a
+// model's own output limit makes the provider reject every chat request.
+const AI_MAX_TOKENS_LIMIT = 8192;
+
 export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImpersonating }: HotelWorkspaceProps) => {
     const qc = useQueryClient();
 
@@ -68,9 +82,18 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
 
     const [aiProvider, setAiProvider] = useState(hotel.ai_provider || 'groq');
     const [aiApiKey, setAiApiKey] = useState(hotel.ai_api_key || '');
-    const [aiModel, setAiModel] = useState(hotel.ai_model || 'llama-3.1-70b-versatile');
+    const [aiModel, setAiModel] = useState(hotel.ai_model || '');
     const [aiBaseUrl, setAiBaseUrl] = useState(hotel.ai_base_url || '');
     const [aiMaxTokens, setAiMaxTokens] = useState(hotel.ai_max_tokens || '');
+    // Unsaved AI edits — the connection test runs on the STORED config, so
+    // "Test" saves pending changes first instead of testing stale values.
+    const aiDirty = !!aiApiKey.trim()
+        || aiProvider !== (hotel.ai_provider || 'groq')
+        || aiModel !== (hotel.ai_model || '')
+        || aiBaseUrl !== (hotel.ai_base_url || '')
+        || String(aiMaxTokens) !== String(hotel.ai_max_tokens || '');
+    const aiMaxTokensNum = aiMaxTokens === '' ? null : Number(aiMaxTokens);
+    const aiMaxTokensInvalid = aiMaxTokensNum !== null && (!Number.isInteger(aiMaxTokensNum) || aiMaxTokensNum < 64 || aiMaxTokensNum > AI_MAX_TOKENS_LIMIT);
 
     // Sync state when hotel prop changes
     useEffect(() => {
@@ -88,7 +111,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
         setSmtpFromEmail(hotel.settings?.smtp_from_email || '');
         setAiProvider(hotel.ai_provider || 'groq');
         setAiApiKey(hotel.ai_api_key || '');
-        setAiModel(hotel.ai_model || 'llama-3.1-70b-versatile');
+        setAiModel(hotel.ai_model || '');
         setAiBaseUrl(hotel.ai_base_url || '');
         setAiMaxTokens(hotel.ai_max_tokens || '');
     }, [hotel]);
@@ -123,7 +146,15 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
         },
     });
 
-    const handleSaveIntegrations = () => {
+    const handleSaveIntegrations = (): Promise<unknown> | undefined => {
+        if (!aiModel.trim() && (aiApiKey.trim() || hotel.ai_api_key_set)) {
+            toast.error('Choose the AI model for this hotel (exact model ID from the provider).');
+            return;
+        }
+        if (aiMaxTokensInvalid) {
+            toast.error(`Max Tokens must be a whole number between 64 and ${AI_MAX_TOKENS_LIMIT}.`);
+            return;
+        }
         // Secret keys are never sent back to the client (redacted server-side), so
         // a blank field ALWAYS means "keep what's stored" — there is no "clear"
         // control in this form. Send the KEEP sentinel for any blank secret so the
@@ -138,7 +169,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
             ai_api_key: secret(aiApiKey),
             ai_model: aiModel,
             ai_base_url: aiBaseUrl || null,
-            ai_max_tokens: aiMaxTokens ? Number(aiMaxTokens) : null,
+            ai_max_tokens: aiMaxTokensNum,
             settings: {
                 whatsapp_phone_number_id: whatsappPhoneNumberId || null,
                 whatsapp_business_account_id: whatsappBusinessAccountId || null,
@@ -154,7 +185,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                 smtp_from_email: smtpFromEmail || null,
             }
         };
-        updateIntegrationMutation.mutate(payload);
+        return updateIntegrationMutation.mutateAsync(payload);
     };
 
     // Small inline indicator so staff can SEE whether a secret is already stored
@@ -762,7 +793,13 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                             <div className="space-y-4">
                                 <div className="space-y-1">
                                     <Label className="text-xs font-bold">AI Provider</Label>
-                                    <Select value={aiProvider} onValueChange={setAiProvider}>
+                                    <Select value={aiProvider} onValueChange={(next) => {
+                                        // A model ID belongs to one provider — don't carry a Groq
+                                        // model over to DeepSeek etc.
+                                        if (aiModel === (hotel.ai_model || '')) setAiModel('');
+                                        setAiProvider(next);
+                                        setAiTestResult(null);
+                                    }}>
                                         <SelectTrigger className="h-10 rounded-xl">
                                             <SelectValue placeholder="Select Provider" />
                                         </SelectTrigger>
@@ -782,22 +819,25 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                     </Select>
                                 </div>
                                 <div className="space-y-1">
-                                    <Label className="text-xs font-bold">AI Model Name</Label>
+                                    <Label className="text-xs font-bold">AI Model Name <span className="text-red-500">*</span></Label>
                                     <Input
-                                        placeholder="e.g. llama-3.1-70b-versatile, gpt-4o"
+                                        placeholder={AI_DEFAULT_MODELS[aiProvider] ? `e.g. ${AI_DEFAULT_MODELS[aiProvider]}` : 'Exact model ID'}
                                         value={aiModel}
-                                        onChange={(e) => setAiModel(e.target.value)}
+                                        onChange={(e) => setAiModel(e.target.value.trim())}
                                         className="h-10 rounded-xl"
                                     />
+                                    <p className="text-[10px] text-muted-foreground">
+                                        Required. Exact model ID from the provider's docs — this is the model the hotel's AI agents will use.
+                                    </p>
                                 </div>
                                 <div className="space-y-1">
                                     <div className="flex items-center justify-between gap-2">
-                                        <Label className="text-xs font-bold">AI API Key (Overrides platform key)</Label>
+                                        <Label className="text-xs font-bold">AI API Key</Label>
                                         <SecretStatus isSet={!!hotel.ai_api_key_set} hint={hotel.settings?.ai_api_key_hint} />
                                     </div>
                                     <Input
                                         type="password"
-                                        placeholder={hotel.ai_api_key_set ? '•••••• Configured — leave blank to keep' : 'Leave empty to use platform default key'}
+                                        placeholder={hotel.ai_api_key_set ? '•••••• Configured — leave blank to keep' : 'Required — the hotel\'s own key from the provider'}
                                         value={aiApiKey}
                                         onChange={(e) => setAiApiKey(e.target.value)}
                                         className="h-10 rounded-xl"
@@ -806,9 +846,9 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                 <div className="space-y-1">
                                     <Label className="text-xs font-bold">Custom API Base URL (Optional)</Label>
                                     <Input
-                                        placeholder="e.g. https://api.openai.com/v1"
+                                        placeholder="Leave blank for the provider's default URL"
                                         value={aiBaseUrl}
-                                        onChange={(e) => setAiBaseUrl(e.target.value)}
+                                        onChange={(e) => setAiBaseUrl(e.target.value.trim())}
                                         className="h-10 rounded-xl"
                                     />
                                 </div>
@@ -816,11 +856,17 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                     <Label className="text-xs font-bold">Max Tokens (Optional)</Label>
                                     <Input
                                         type="number"
-                                        placeholder="e.g. 1000"
+                                        min={64}
+                                        max={AI_MAX_TOKENS_LIMIT}
+                                        step={1}
+                                        placeholder="Blank = 1024"
                                         value={aiMaxTokens}
                                         onChange={(e) => setAiMaxTokens(e.target.value)}
-                                        className="h-10 rounded-xl"
+                                        className={cn("h-10 rounded-xl", aiMaxTokensInvalid && "border-red-400 focus-visible:ring-red-300")}
                                     />
+                                    <p className={cn("text-[10px]", aiMaxTokensInvalid ? "text-red-600 font-semibold" : "text-muted-foreground")}>
+                                        Longest reply the AI may write. 1000–2000 suits chat replies; capped at {AI_MAX_TOKENS_LIMIT}.
+                                    </p>
                                 </div>
 
                                 {/* Save first, then verify — the test runs against the STORED
@@ -829,16 +875,23 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                     <Button
                                         type="button"
                                         variant="outline"
-                                        onClick={() => testAiMutation.mutate()}
-                                        disabled={testAiMutation.isPending || !hotel.ai_api_key_set}
+                                        onClick={async () => {
+                                            setAiTestResult(null);
+                                            if (aiDirty) {
+                                                try { await handleSaveIntegrations(); } catch { return; }
+                                                if (aiMaxTokensInvalid || !aiModel.trim()) return;
+                                            }
+                                            testAiMutation.mutate();
+                                        }}
+                                        disabled={testAiMutation.isPending || updateIntegrationMutation.isPending || (!hotel.ai_api_key_set && !aiApiKey.trim())}
                                         className="w-full h-10 rounded-xl font-bold gap-2"
                                     >
                                         <BrainCircuit className="w-4 h-4" />
-                                        {testAiMutation.isPending ? 'Testing…' : 'Test AI Connection'}
+                                        {updateIntegrationMutation.isPending ? 'Saving…' : testAiMutation.isPending ? 'Testing…' : aiDirty ? 'Save & Test AI Connection' : 'Test AI Connection'}
                                     </Button>
-                                    {!hotel.ai_api_key_set && (
+                                    {!hotel.ai_api_key_set && !aiApiKey.trim() && (
                                         <p className="text-[10px] text-muted-foreground">
-                                            Save an AI API key first, then test it.
+                                            Enter the hotel's AI API key to test it. The guest chat stays offline until a key is saved.
                                         </p>
                                     )}
                                     {aiTestResult && (
@@ -984,7 +1037,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
 
                     <div className="flex justify-end gap-3 pt-4 border-t border-border">
                         <Button
-                            onClick={handleSaveIntegrations}
+                            onClick={() => { handleSaveIntegrations()?.catch(() => { /* toast shown in onError */ }); }}
                             className="bg-indigo-600 hover:bg-indigo-750 text-white font-bold h-11 px-8 rounded-xl transition-all"
                             disabled={updateIntegrationMutation.isPending}
                         >

@@ -92,7 +92,7 @@ def create_global_concierge_graph(
     elif effective_provider == "deepseek":
         from agno.models.deepseek import DeepSeek
         llm_model = DeepSeek(
-            id=ai_model or "deepseek-chat",
+            id=ai_model or "deepseek-flash",
             api_key=ai_api_key,
             max_tokens=1024,
             cache_response=True,

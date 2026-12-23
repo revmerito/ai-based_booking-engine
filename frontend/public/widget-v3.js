@@ -373,8 +373,34 @@
             }, 350);
         }
 
+        var scrollLocked = false, savedHtmlOv = '', savedBodyOv = '';
+        function lockHostScroll(lock) {
+            if (lock === scrollLocked) return;
+            scrollLocked = lock;
+            if (lock) {
+                savedHtmlOv = document.documentElement.style.overflow;
+                savedBodyOv = document.body.style.overflow;
+                document.documentElement.style.overflow = 'hidden';
+                document.body.style.overflow = 'hidden';
+            } else {
+                document.documentElement.style.overflow = savedHtmlOv;
+                document.body.style.overflow = savedBodyOv;
+            }
+        }
+
+        // Open panel never taller than the space above its bottom offset, so the
+        // header/close button can't be pushed off the top of short windows.
+        function openDesktopHeight() {
+            return Math.max(320, Math.min(650, window.innerHeight - bottomFor() - 16));
+        }
+
         function positionChat() {
             if (!chatIframe) return;
+            if (chatOpen && isMobileView()) {
+                chatIframe.style.height = window.innerHeight + 'px';
+                return;
+            }
+            if (chatOpen) chatIframe.style.height = openDesktopHeight() + 'px';
             if (!chatOpen) chatIframe.style.width = closedWidth();
             chatIframe.style.bottom = bottomFor() + 'px';
             chatIframe.style.right = rightFor() + 'px';
@@ -384,7 +410,7 @@
             if (chatIframe) return;
             chatIframe = document.createElement('iframe');
             chatIframe.id = 'hotelier-chat-widget';
-            chatIframe.src = frontendUrl + '/book/' + encodeURIComponent(hotelSlug) + '/chat';
+            chatIframe.src = frontendUrl + '/book/' + encodeURIComponent(hotelSlug) + '/chat' + (isMobileView() ? '?layout=phone' : '');
             chatIframe.title = 'Hotel AI Concierge Chat';
             // Same isolation as the booking iframe — sandboxed to our own origin,
             // no access to the host page, no top-navigation hijack.
@@ -415,13 +441,33 @@
                 } else if (data.type === 'CHAT_OPEN') {
                     chatReveal();
                     chatOpen = true;
-                    chatIframe.style.width = isMobileView() ? '95vw' : '400px';
-                    chatIframe.style.height = isMobileView() ? '80vh' : '650px';
-                    chatIframe.style.borderRadius = '16px';
-                    chatIframe.style.boxShadow = '0 25px 50px -12px rgba(0,0,0,.25)';
+                    if (isMobileView()) {
+                        // Phones: full-screen chat (header + input always visible,
+                        // never sitting on top of the booking widget).
+                        lockHostScroll(true);
+                        chatIframe.style.top = '0';
+                        chatIframe.style.left = '0';
+                        chatIframe.style.right = '0';
+                        chatIframe.style.bottom = '0';
+                        chatIframe.style.width = '100%';
+                        chatIframe.style.height = window.innerHeight + 'px';
+                        chatIframe.style.borderRadius = '0';
+                        chatIframe.style.boxShadow = 'none';
+                    } else {
+                        chatIframe.style.width = '400px';
+                        chatIframe.style.height = openDesktopHeight() + 'px';
+                        // The panel inside draws its own shadow; a shadow on the
+                        // transparent iframe box painted a grey rectangle behind it.
+                        chatIframe.style.borderRadius = '0';
+                        chatIframe.style.boxShadow = 'none';
+                    }
                 } else if (data.type === 'CHAT_CLOSE') {
                     chatReveal();
                     chatOpen = false;
+                    lockHostScroll(false);
+                    chatIframe.style.top = 'auto';
+                    chatIframe.style.left = 'auto';
+                    positionChat();
                     chatIframe.style.width = closedWidth();
                     chatIframe.style.height = BTN_H;
                     chatIframe.style.borderRadius = '0';

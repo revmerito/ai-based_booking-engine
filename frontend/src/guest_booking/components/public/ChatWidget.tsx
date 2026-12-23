@@ -1,10 +1,11 @@
+import { cn } from '@/core/lib/utils';
 import { useState, useRef, useEffect } from 'react';
 import { formatMoney } from '@/core/utils/money';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
-    MessageCircle, X, Send, Bot, User,
+    MessageCircle, X, Send,
     Coffee, MapPin, Clock,
-    Sparkles, CreditCard, ArrowRight, ChevronRight
+    Sparkles, CreditCard, ArrowRight
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -120,6 +121,14 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
     const [isVisible, setIsVisible] = useState(true);
+    // Phones get a full-screen chat. Inside the embed the closed launcher
+    // iframe is tiny, so its own width says nothing about the device — the
+    // loader passes ?layout=phone instead.
+    const isPhone = !isStaticPreview && typeof window !== 'undefined' && (
+        // Embedded: the loader knows the host viewport and says so.
+        new URLSearchParams(window.location.search).get('layout') === 'phone'
+        || (window.parent === window && window.innerWidth <= 768)
+    );
     const scrollRef = useRef<HTMLDivElement>(null);
 
     const getNormalizedColor = (col?: string | null) => {
@@ -135,12 +144,12 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                 if (res.ok) {
                     const data = await res.json();
                     setHotelInfo({ name: data.hotel_name, primary_color: data.primary_color, logo_url: data.logo_url, currency: data.currency });
-                    setMessages([{ role: 'assistant', content: `Welcome to ${data.hotel_name}! 🏨 I'm your personal concierge. Are you planning a leisure stay, a romantic getaway, a family trip, or something else? I'd love to help you find the perfect room.` }]);
+                    setMessages([{ role: 'assistant', content: `Hi! I'm the ${data.hotel_name} concierge. Ask me about rooms, prices and the hotel, or tell me your dates and I'll help you book.` }]);
                 } else {
-                    setMessages([{ role: 'assistant', content: "Welcome! I'm your personal concierge. Are you planning a leisure stay, a romantic getaway, a family trip, or something else?" }]);
+                    setMessages([{ role: 'assistant', content: "Hi! I'm the hotel concierge. Ask me about rooms, prices and the hotel, or tell me your dates and I'll help you book." }]);
                 }
             } catch (e) {
-                setMessages([{ role: 'assistant', content: "Welcome! I'm your personal concierge. Are you planning a leisure stay, a romantic getaway, a family trip, or something else?" }]);
+                setMessages([{ role: 'assistant', content: "Hi! I'm the hotel concierge. Ask me about rooms, prices and the hotel, or tell me your dates and I'll help you book." }]);
             }
         };
         fetchConfig();
@@ -227,7 +236,7 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
         setIsLoading(true);
 
         try {
-            const history = [...messages, { role: 'user', content: promptText }].map(m => ({ role: m.role, content: m.content }));
+            const history = messages.map(m => ({ role: m.role, content: m.content }));
 
             const res = await fetch(`${getApiUrl()}/public/chat/guest`, {
                 method: 'POST',
@@ -252,7 +261,10 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
     };
 
     return (
-        <div className={`${isStaticPreview ? 'absolute bottom-4 right-4' : `fixed ${bottomOffset} right-4`} z-50 flex flex-col items-end font-sans transition-all duration-300`}>
+        <div className={cn(
+            'z-50 flex flex-col items-end font-sans transition-all duration-300',
+            isStaticPreview ? 'absolute bottom-4 right-4' : (isPhone && isOpen) ? 'fixed inset-0' : `fixed ${bottomOffset} right-4`
+        )}>
             <AnimatePresence>
                 {isOpen && (
                     <motion.div
@@ -260,48 +272,49 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                         animate={{ opacity: 1, scale: 1, y: 0 }}
                         exit={{ opacity: 0, scale: 0.95, y: 15 }}
                         transition={{ duration: 0.25, ease: 'easeOut' }}
-                        className="mb-4 w-full max-w-[calc(100vw-2rem)] md:w-[380px] shadow-[0_20px_50px_rgba(0,0,0,0.12)] rounded-3xl overflow-hidden border border-slate-100"
+                        className={isPhone
+                            ? "w-full h-full overflow-hidden bg-white"
+                            : "mb-3 w-[360px] max-w-[calc(100vw-1.5rem)] shadow-[0_12px_40px_-8px_rgba(15,23,42,0.28)] rounded-2xl overflow-hidden border border-slate-200/70 bg-white"}
                     >
-                        <Card className="border-0 shadow-none h-[calc(100vh-140px)] max-h-[580px] min-h-[420px] flex flex-col bg-white overflow-hidden rounded-3xl">
-                            {/* Premium Glassmorphic Header */}
+                        <Card className={isPhone
+                            ? "border-0 shadow-none h-[100dvh] flex flex-col bg-white overflow-hidden rounded-none"
+                            : "border-0 shadow-none h-[calc(100vh-112px)] max-h-[560px] min-h-[280px] flex flex-col bg-white overflow-hidden rounded-2xl"}>
+                            {/* Header: hotel identity, one clear status line, close */}
                             <CardHeader
-                                className="flex flex-row items-center justify-between p-4 relative z-10 shrink-0 shadow-[0_2px_15px_rgba(0,0,0,0.03)]"
-                                style={{
-                                    background: `linear-gradient(135deg, ${primaryColor}, ${primaryColor}e0)`,
-                                    minHeight: '72px'
-                                }}
+                                className="flex flex-row items-center justify-between gap-3 px-4 py-3 pt-[max(0.75rem,env(safe-area-inset-top))] space-y-0 shrink-0"
+                                style={{ backgroundColor: primaryColor, color: getContrastText(primaryColor) }}
                             >
-                                <div className="flex items-center gap-3">
-                                    <div className="bg-white/10 p-1.5 rounded-2xl backdrop-blur-md border border-white/20 shadow-md flex items-center justify-center w-11 h-11 text-white overflow-hidden">
-                                        {hotelInfo?.logo_url ? (
-                                            <img src={hotelInfo.logo_url} alt="Hotel Logo" className="w-full h-full object-contain rounded-xl" />
-                                        ) : (
-                                            <Bot className="w-6 h-6" />
-                                        )}
-                                    </div>
-                                    <div className="flex flex-col justify-center">
-                                        <span className="text-[15px] font-extrabold text-white leading-tight tracking-tight max-w-[200px] truncate">
-                                            {hotelInfo?.name || 'Concierge'}
-                                        </span>
-                                        <div className="flex items-center gap-1.5 mt-0.5">
-                                            <span className="w-2.5 h-2.5 bg-emerald-400 rounded-full animate-pulse shadow-[0_0_8px_rgba(52,211,153,0.8)]" />
-                                            <span className="text-[10px] font-bold text-white/80 uppercase tracking-widest leading-none">Concierge Active</span>
+                                <div className="flex items-center gap-3 min-w-0">
+                                    <div className="relative shrink-0">
+                                        <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center overflow-hidden ring-2 ring-white/30">
+                                            {hotelInfo?.logo_url && !logoFailed ? (
+                                                <img src={hotelInfo.logo_url} alt="" className="w-full h-full object-contain p-1" onError={() => setLogoFailed(true)} />
+                                            ) : (
+                                                <span className="text-base font-bold" style={{ color: primaryColor }}>
+                                                    {(hotelInfo?.name || 'H').trim().charAt(0).toUpperCase()}
+                                                </span>
+                                            )}
                                         </div>
+                                        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 rounded-full bg-emerald-400 border-2" style={{ borderColor: primaryColor }} />
+                                    </div>
+                                    <div className="min-w-0">
+                                        <p className="text-[15px] font-semibold leading-tight truncate">{hotelInfo?.name || 'Hotel concierge'}</p>
+                                        <p className="text-xs opacity-80 leading-tight mt-0.5">AI concierge · replies instantly</p>
                                     </div>
                                 </div>
-                                <Button
-                                    variant="ghost"
-                                    size="icon"
-                                    className="h-8 w-8 text-white/80 hover:text-white hover:bg-white/10 rounded-xl transition-all"
+                                <button
+                                    type="button"
+                                    className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center hover:bg-white/15 active:bg-white/25 transition-colors"
+                                    aria-label="Close chat"
                                     onClick={() => setIsOpen(false)}
                                 >
                                     <X className="w-5 h-5" />
-                                </Button>
+                                </button>
                             </CardHeader>
 
-                            <CardContent className="p-0 flex-1 flex flex-col overflow-hidden bg-[#fafafa]">
-                                <ScrollArea className="flex-1 px-4 py-5">
-                                    <div className="space-y-4">
+                            <CardContent className="p-0 flex-1 flex flex-col overflow-hidden bg-white">
+                                <ScrollArea className="flex-1 px-4 py-4">
+                                    <div className="space-y-3">
                                         {messages.map((msg, idx) => {
                                             const parts = msg.content.split("ACTION:BOOKING_LINK|");
                                             const chatText = parts[0].replace(/\[IMAGES: .*?\]/g, '').replace(/https:\/\/.*?\.(jpg|jpeg|png|webp)(\?.*?)?/gi, '').trim();
@@ -319,49 +332,41 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                                             return (
                                                 <div
                                                     key={idx}
-                                                    className={`flex items-start gap-2.5 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'} animate-in fade-in slide-in-from-bottom-2 duration-300`}
+                                                    className={`flex items-start gap-2 ${msg.role === 'user' ? 'flex-row-reverse' : 'flex-row'} animate-in fade-in slide-in-from-bottom-2 duration-300`}
                                                 >
-                                                    <div className={`w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-sm ${msg.role === 'user'
-                                                        ? 'bg-slate-200 border border-slate-300'
-                                                        : 'bg-white border border-slate-100'
-                                                        }`}>
-                                                        {msg.role === 'user' ? (
-                                                            <User className="w-4 h-4 text-slate-600" />
-                                                        ) : (
-                                                            hotelInfo?.logo_url ? (
-                                                                <img src={hotelInfo.logo_url} alt="AI" className="w-5 h-5 object-contain rounded-full" />
-                                                            ) : (
-                                                                <Bot className="w-4 h-4 text-slate-500" />
-                                                            )
-                                                        )}
-                                                    </div>
+                                                    {msg.role !== 'user' && (
+                                                        <div className="w-7 h-7 mt-0.5 rounded-full flex items-center justify-center shrink-0 overflow-hidden text-[11px] font-bold"
+                                                             style={{ backgroundColor: `${primaryColor}14`, color: primaryColor }}>
+                                                            {hotelInfo?.logo_url && !logoFailed
+                                                                ? <img src={hotelInfo.logo_url} alt="" className="w-full h-full object-contain p-0.5" />
+                                                                : (hotelInfo?.name || 'H').trim().charAt(0).toUpperCase()}
+                                                        </div>
+                                                    )}
 
-                                                    <div className="flex flex-col max-w-[80%]">
+                                                    <div className={cn("flex flex-col", msg.role === 'user' ? "max-w-[82%] items-end" : "max-w-[85%]")}>
                                                         {chatText && (
                                                             <div
-                                                                className={`px-4 py-3 text-[14px] leading-relaxed relative ${msg.role === 'user'
-                                                                    ? 'rounded-[20px] rounded-tr-[4px] shadow-sm'
-                                                                    : 'rounded-[20px] rounded-tl-[4px] shadow-sm border border-slate-100'
+                                                                className={`px-3.5 py-2.5 text-[14px] leading-relaxed relative ${msg.role === 'user'
+                                                                    ? 'rounded-2xl rounded-br-md'
+                                                                    : 'rounded-2xl rounded-tl-md bg-slate-100 text-slate-800'
                                                                     }`}
                                                                 style={msg.role === 'user' ? {
-                                                                    background: `linear-gradient(135deg, ${primaryColor}, ${primaryColor}dd)`,
+                                                                    backgroundColor: primaryColor,
                                                                     color: getContrastText(primaryColor)
-                                                                } : {
-                                                                    backgroundColor: '#ffffff',
-                                                                    color: '#334155'
-                                                                }}
+                                                                } : undefined}
                                                             >
-                                                                <div className="prose prose-sm max-w-none break-words font-medium">
+                                                                <div className="max-w-none break-words">
                                                                     <ReactMarkdown
                                                                         components={{
-                                                                            p: ({ children }) => <p className="m-0 mb-1 last:mb-0 leading-relaxed">{children}</p>,
+                                                                            p: ({ children }) => <p className="m-0 mb-1.5 last:mb-0 leading-relaxed">{children}</p>,
+                                                                            strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
                                                                             a: ({ href, children }) => (
-                                                                                <a href={href} className="font-bold underline hover:opacity-85 transition-opacity" target="_blank" rel="noopener noreferrer" style={{ color: primaryColor }}>
+                                                                                <a href={href} className="font-semibold underline underline-offset-2 hover:opacity-85 transition-opacity" target="_blank" rel="noopener noreferrer" style={msg.role === 'user' ? undefined : { color: primaryColor }}>
                                                                                     {children}
                                                                                 </a>
                                                                             ),
                                                                             ul: ({ children }) => <ul className="mb-2 list-disc pl-4 space-y-0.5">{children}</ul>,
-                                                                            li: ({ children }) => <li className="text-[13px]">{children}</li>,
+                                                                            li: ({ children }) => <li>{children}</li>,
                                                                         }}
                                                                     >
                                                                         {chatText}
@@ -488,65 +493,37 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                                             );
                                         })}
 
-                                        {/* suggestion inquiries on welcome screen */}
+                                        {/* Suggested questions on the welcome screen */}
                                         {messages.length === 1 && !isLoading && (
-                                            <div className="mt-4 space-y-2.5 pl-10.5 animate-in fade-in slide-in-from-bottom-2 duration-300">
-                                                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest block">Quick Options</span>
-                                                <div className="grid grid-cols-1 gap-2">
+                                            <div className="pl-9 pt-1 flex flex-wrap gap-2 animate-in fade-in slide-in-from-bottom-2 duration-300">
+                                                {[
+                                                    { icon: Sparkles, label: 'Romantic getaway', prompt: "I'm planning a romantic getaway, help me find the best room" },
+                                                    { icon: Coffee, label: 'Family trip', prompt: 'Family trip with kids, looking for a spacious room' },
+                                                    { icon: MapPin, label: 'Amenities', prompt: 'What amenities and facilities are available at the hotel?' },
+                                                    { icon: Clock, label: 'Check-in & policies', prompt: 'What are the check-in time, check-out time and cancellation policy?' },
+                                                ].map(({ icon: Icon, label, prompt }) => (
                                                     <button
-                                                        onClick={() => triggerQuickAsk("I'm planning a romantic getaway, help me find the best room")}
-                                                        className="flex items-center justify-between text-left text-xs bg-white hover:bg-slate-50 border border-slate-150 text-slate-700 px-3.5 py-2.5 rounded-xl transition-all shadow-sm hover:border-slate-200 group active:scale-[0.99]"
+                                                        key={label}
+                                                        type="button"
+                                                        onClick={() => triggerQuickAsk(prompt)}
+                                                        className="inline-flex items-center gap-1.5 text-[13px] font-medium px-3 py-1.5 rounded-full border bg-white transition-colors hover:bg-slate-50 active:scale-[0.98]"
+                                                        style={{ borderColor: `${primaryColor}40`, color: primaryColor }}
                                                     >
-                                                        <div className="flex items-center gap-2">
-                                                            <Sparkles className="w-4 h-4 group-hover:scale-105 transition-transform" style={{ color: primaryColor }} />
-                                                            <span className="font-medium text-slate-600">Romantic Getaway</span>
-                                                        </div>
-                                                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
+                                                        <Icon className="w-3.5 h-3.5" />
+                                                        {label}
                                                     </button>
-                                                    <button
-                                                        onClick={() => triggerQuickAsk("Family trip with kids, looking for a spacious room")}
-                                                        className="flex items-center justify-between text-left text-xs bg-white hover:bg-slate-50 border border-slate-150 text-slate-700 px-3.5 py-2.5 rounded-xl transition-all shadow-sm hover:border-slate-200 group active:scale-[0.99]"
-                                                    >
-                                                        <div className="flex items-center gap-2">
-                                                            <Coffee className="w-4 h-4 group-hover:scale-105 transition-transform" style={{ color: primaryColor }} />
-                                                            <span className="font-medium text-slate-600">Family Trip</span>
-                                                        </div>
-                                                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => triggerQuickAsk("What amenities and facilities are available at the hotel?")}
-                                                        className="flex items-center justify-between text-left text-xs bg-white hover:bg-slate-50 border border-slate-150 text-slate-700 px-3.5 py-2.5 rounded-xl transition-all shadow-sm hover:border-slate-200 group active:scale-[0.99]"
-                                                    >
-                                                        <div className="flex items-center gap-2">
-                                                            <MapPin className="w-4 h-4 group-hover:scale-105 transition-transform" style={{ color: primaryColor }} />
-                                                            <span className="font-medium text-slate-600">Amenities & Facilities</span>
-                                                        </div>
-                                                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
-                                                    </button>
-                                                    <button
-                                                        onClick={() => triggerQuickAsk("What are the check-in time, check-out time and cancellation policy?")}
-                                                        className="flex items-center justify-between text-left text-xs bg-white hover:bg-slate-50 border border-slate-150 text-slate-700 px-3.5 py-2.5 rounded-xl transition-all shadow-sm hover:border-slate-200 group active:scale-[0.99]"
-                                                    >
-                                                        <div className="flex items-center gap-2">
-                                                            <Clock className="w-4 h-4 group-hover:scale-105 transition-transform" style={{ color: primaryColor }} />
-                                                            <span className="font-medium text-slate-600">Timings & Policies</span>
-                                                        </div>
-                                                        <ChevronRight className="w-3.5 h-3.5 text-slate-400 opacity-0 group-hover:opacity-100 group-hover:translate-x-0.5 transition-all" />
-                                                    </button>
-                                                </div>
+                                                ))}
                                             </div>
                                         )}
 
                                         {isLoading && (
-                                            <div className="flex items-start gap-2.5 flex-row animate-in fade-in slide-in-from-bottom-1 duration-300">
-                                                <div className="w-8 h-8 rounded-full flex items-center justify-center shrink-0 shadow-sm border bg-white border-slate-100">
-                                                    <Bot className="w-4 h-4 text-slate-400" />
-                                                </div>
-                                                <div className="bg-white border border-slate-100 rounded-[20px] rounded-tl-[4px] px-4 py-2.5 shadow-sm">
+                                            <div className="flex items-start gap-2 flex-row animate-in fade-in slide-in-from-bottom-1 duration-300">
+                                                <div className="w-7 h-7 rounded-full shrink-0" style={{ backgroundColor: `${primaryColor}14` }} />
+                                                <div className="bg-slate-100 rounded-2xl rounded-tl-md px-4 py-3">
                                                     <div className="flex gap-1.5 px-0.5 py-1">
-                                                        <span className="w-1.5 h-1.5 bg-slate-300 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
-                                                        <span className="w-1.5 h-1.5 bg-slate-300 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
-                                                        <span className="w-1.5 h-1.5 bg-slate-300 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
+                                                        <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '0ms' }} />
+                                                        <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '150ms' }} />
+                                                        <span className="w-1.5 h-1.5 bg-slate-400 rounded-full animate-bounce" style={{ animationDelay: '300ms' }} />
                                                     </div>
                                                 </div>
                                             </div>
@@ -556,7 +533,7 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                                 </ScrollArea>
 
                                 {/* Input Panel */}
-                                <div className="p-3.5 bg-white border-t border-slate-100 shadow-[0_-2px_15px_rgba(0,0,0,0.015)]">
+                                <div className="px-3 pt-2.5 pb-[max(0.625rem,env(safe-area-inset-bottom))] bg-white border-t border-slate-100">
                                     <form
                                         onSubmit={(e) => {
                                             e.preventDefault();
@@ -567,23 +544,24 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                                         <Input
                                             value={input}
                                             onChange={(e) => setInput(e.target.value)}
-                                            placeholder="Message Concierge..."
+                                            placeholder="Type your message…"
+                                            aria-label="Message"
                                             disabled={isLoading}
-                                            className="text-slate-900 placeholder:text-slate-400 focus-visible:ring-0 focus-visible:ring-offset-0 border-slate-200 rounded-2xl px-4 py-5 text-[14px] bg-slate-50/50 pr-12 h-11 transition-all focus:bg-white focus:border-slate-300 shadow-inner font-medium"
+                                            className="text-slate-900 placeholder:text-slate-400 focus-visible:ring-0 focus-visible:ring-offset-0 border-slate-200 rounded-full pl-4 pr-12 h-11 text-[16px] sm:text-[14px] bg-slate-50 transition-colors focus:bg-white focus:border-slate-300"
                                         />
                                         <Button
                                             type="submit"
                                             size="icon"
                                             disabled={isLoading || !input.trim()}
-                                            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-xl h-8 w-8 bg-slate-200 hover:opacity-95 text-white transition-all shadow-sm active:scale-95 flex items-center justify-center border-0"
+                                            aria-label="Send"
+                                            className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full h-8 w-8 bg-slate-200 hover:opacity-95 text-white transition-all active:scale-95 flex items-center justify-center border-0"
                                             style={!isLoading && input.trim() ? { backgroundColor: primaryColor } : {}}
                                         >
                                             <Send className="w-3.5 h-3.5" />
                                         </Button>
                                     </form>
-                                    <p className="text-[8px] text-center mt-2 font-bold uppercase tracking-widest bg-gradient-to-r from-violet-500 to-indigo-500 bg-clip-text text-transparent">
-                                        Powered by webmerito AI
-                                    </p>                                </div>
+                                    <p className="text-[10px] text-slate-400 text-center mt-1.5">AI answers can be wrong. Please confirm details before you book.</p>
+                                </div>
                             </CardContent>
                         </Card>
                     </motion.div>
@@ -591,51 +569,41 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
             </AnimatePresence>
 
             <AnimatePresence>
-                {isVisible && (
+                {isVisible && !(isPhone && isOpen) && (
                     <motion.button
                         key="chat-button"
-                        layout
+                        type="button"
+                        aria-label={isOpen ? 'Close chat' : 'Chat with the hotel'}
                         initial={{ scale: 0.8, opacity: 0, y: 20 }}
                         animate={{ scale: 1, opacity: 1, y: 0 }}
                         exit={{ scale: 0.8, opacity: 0, y: 20 }}
                         onClick={() => setIsOpen(!isOpen)}
-                        whileHover={{ scale: 1.04, y: -2 }}
+                        whileHover={{ y: -2 }}
                         whileTap={{ scale: 0.96 }}
-                        className="flex items-center gap-3 bg-white/95 backdrop-blur-md shadow-[0_8px_30px_rgba(0,0,0,0.12)] rounded-full px-5 py-2.5 hover:shadow-[0_8px_35px_rgba(0,0,0,0.18)] transition-all border border-slate-100 group"
-                        style={{ padding: isOpen ? '0.75rem' : '0.6rem 1.4rem' } as any}
+                        className={cn(
+                            "flex items-center gap-2.5 shadow-[0_8px_24px_-6px_rgba(15,23,42,0.35)] rounded-full transition-shadow hover:shadow-[0_10px_28px_-6px_rgba(15,23,42,0.45)]",
+                            isOpen || isPhone ? "h-14 w-14 justify-center" : "h-14 pl-2 pr-5"
+                        )}
+                        style={{ backgroundColor: primaryColor, color: getContrastText(primaryColor) }}
                     >
                         {isOpen ? (
-                            <div
-                                className="p-2 rounded-full shadow-inner bg-slate-50"
-                            >
-                                <X className="w-5.5 h-5.5 text-slate-500" />
-                            </div>
+                            <X className="w-6 h-6" />
                         ) : (
                             <>
-                                <div className="relative w-10 h-10 flex items-center justify-center">
-                                    <div className="absolute inset-0 rounded-full animate-ping scale-150 opacity-10" style={{ backgroundColor: primaryColor }} />
-                                    {/* Hotel's own logo (Settings → Branding); otherwise a neutral chat
-                                        icon in the hotel's colour — never another brand's mark. */}
-                                    {hotelInfo?.logo_url && !logoFailed ? (
-                                        <img
-                                            src={hotelInfo.logo_url}
-                                            alt="Chat"
-                                            className="w-full h-full object-contain relative z-10 drop-shadow-md group-hover:rotate-12 transition-transform"
-                                            onError={() => setLogoFailed(true)}
-                                        />
+                                <span className={cn("flex items-center justify-center rounded-full overflow-hidden", isPhone ? "w-14 h-14" : "w-10 h-10 bg-white")}>
+                                    {/* Hotel's own logo (Settings → Branding); otherwise a neutral chat icon. */}
+                                    {hotelInfo?.logo_url && !logoFailed && !isPhone ? (
+                                        <img src={hotelInfo.logo_url} alt="" className="w-full h-full object-contain p-1" onError={() => setLogoFailed(true)} />
                                     ) : (
-                                        <MessageCircle className="w-7 h-7 relative z-10" style={{ color: primaryColor }} />
+                                        <MessageCircle className="w-6 h-6" style={isPhone ? undefined : { color: primaryColor }} />
                                     )}
-                                </div>
-                                <div className="hidden md:flex flex-col items-start pr-2 ml-1">
-                                    <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Live Concierge</span>
-                                    <span
-                                        className="text-[15px] font-black tracking-tight"
-                                        style={{ color: primaryColor }}
-                                    >
-                                        How can I help?
+                                </span>
+                                {!isPhone && (
+                                    <span className="flex flex-col items-start leading-tight text-left">
+                                        <span className="text-[15px] font-semibold">Chat with us</span>
+                                        <span className="text-[11px] opacity-80">Rooms, prices &amp; bookings</span>
                                     </span>
-                                </div>
+                                )}
                             </>
                         )}
                     </motion.button>

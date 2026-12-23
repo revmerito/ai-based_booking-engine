@@ -573,22 +573,23 @@ async def create_guest_agent_graph(
         )
 
         effective_provider = normalize_provider(ai_provider, ai_api_key)
+        from app.ai_engine.providers import clamp_max_tokens
 
         if effective_provider in ("gemini", "google"):
             from agno.models.google import Gemini
             llm_model = Gemini(
                 id=ai_model or "gemini-1.5-flash",
                 api_key=ai_api_key,
-                max_output_tokens=ai_max_tokens or 1024,
+                max_output_tokens=clamp_max_tokens(ai_max_tokens),
                 cache_response=True,
                 cache_ttl=300,
             )
         elif effective_provider == "deepseek":
             from agno.models.deepseek import DeepSeek
             llm_model = DeepSeek(
-                id=ai_model or "deepseek-chat",
+                id=ai_model or "deepseek-flash",
                 api_key=ai_api_key,
-                max_tokens=ai_max_tokens or 1024,
+                max_tokens=clamp_max_tokens(ai_max_tokens),
                 cache_response=True,
                 cache_ttl=300,
             )
@@ -603,7 +604,7 @@ async def create_guest_agent_graph(
                 # base URL. This used to be None for anything that wasn't groq, so
                 # their keys were sent to api.openai.com and every call failed.
                 base_url=resolve_base_url(effective_provider, ai_base_url),
-                max_tokens=ai_max_tokens or 1024,
+                max_tokens=clamp_max_tokens(ai_max_tokens),
                 # AI-05: cache identical requests (e.g. repeated greetings) for a
                 # short window so common messages don't re-hit the LLM. Short TTL
                 # keeps availability answers reasonably fresh (the booking endpoint

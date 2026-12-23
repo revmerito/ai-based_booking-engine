@@ -900,7 +900,8 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
     # For Hotelier AI Assistant (dashboard), we enforce a floor of 1536 tokens
     # so that detailed reports and JSON charts do not get truncated mid-generation,
     # even if a smaller limit was set for guest-facing WhatsApp endpoints.
-    effective_max_tokens = max(target_max_tokens or 2048, 1536)
+    from app.ai_engine.providers import clamp_max_tokens
+    effective_max_tokens = clamp_max_tokens(max(int(target_max_tokens or 2048), 1536))
 
     target_provider = (
         getattr(int_settings, 'ai_provider', None) or 
@@ -947,7 +948,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
     elif effective_provider == "deepseek":
         from agno.models.deepseek import DeepSeek
         llm_model = DeepSeek(
-            id=target_model or "deepseek-chat",
+            id=target_model or "deepseek-flash",
             api_key=target_api_key,
             max_tokens=effective_max_tokens,
         )

@@ -4,10 +4,12 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 )
 
@@ -22,7 +24,7 @@ var providerBaseURLs = map[string]string{
 
 var providerModels = map[string]string{
 	"groq": "llama-3.1-8b-instant", "openrouter": "openai/gpt-4o-mini", "ollama": "llama3.1",
-	"openai": "gpt-4o-mini", "deepseek": "deepseek-chat", "gemini": "gemini-1.5-flash", "google": "gemini-1.5-flash",
+	"openai": "gpt-4o-mini", "deepseek": "deepseek-flash", "gemini": "gemini-1.5-flash", "google": "gemini-1.5-flash",
 }
 
 func normalizeProvider(provider, key string) string {
@@ -80,18 +82,49 @@ func (s *Server) testAI(_ http.ResponseWriter, r *request) (any, error) {
 		integration = object{}
 	}
 	provider := normalizeProvider(firstNonEmpty(str(integration, "ai_provider"), str(hotel, "ai_provider")), key)
-	model := firstNonEmpty(str(integration, "ai_model"), str(hotel, "ai_model"), providerModels[provider], "gpt-4o-mini")
+	// Test exactly what the hotel's agents will run: no guessed default model.
+	model := firstNonEmpty(str(integration, "ai_model"), str(hotel, "ai_model"))
+	if model == "" {
+		return object{"status": "error", "message": "No AI model set for this hotel. Enter the exact model ID, save, then test."}, nil
+	}
 	base := firstNonEmpty(str(integration, "ai_base_url"), str(hotel, "ai_base_url"), providerBaseURLs[provider], providerBaseURLs["openai"])
 	reply, err := s.askProvider(ctx, provider, base, model, key)
 	if err != nil {
 		s.logger.Warn("super-admin AI connection test failed", "provider", provider, "error", err)
-		return object{"status": "error", "message": "Connection failed. Check the provider, model ID and API key."}, nil
+		return object{"status": "error", "message": aiTestFailure(err, model)}, nil
 	}
 	reply = strings.TrimSpace(reply)
 	if len([]rune(reply)) > 120 {
 		reply = string([]rune(reply)[:120])
 	}
-	return object{"status": "success", "message": "Connection successful. AI replied: " + reply}, nil
+	return object{"status": "success", "message": "Connection successful (" + provider + " / " + model + "). AI replied: " + reply}, nil
+}
+
+// providerStatusError carries only the provider's HTTP status — never its body,
+// so keys or raw provider text cannot leak to the console.
+type providerStatusError struct{ status int }
+
+func (e providerStatusError) Error() string { return fmt.Sprintf("provider status %d", e.status) }
+
+// aiTestFailure turns a failed test into a message staff can act on.
+func aiTestFailure(err error, model string) string {
+	var pe providerStatusError
+	if errors.As(err, &pe) {
+		switch {
+		case pe.status == 401 || pe.status == 403:
+			return "The provider rejected the API key. Check the key and that it belongs to the selected provider."
+		case pe.status == 402:
+			return "The provider account has no credit or balance left. Top it up, then test again."
+		case pe.status == 404 || pe.status == 400 || pe.status == 422:
+			return "The provider rejected the request. Check the model name \"" + model + "\" (it must be an exact model ID from the provider) and the base URL."
+		case pe.status == 429:
+			return "The provider is rate limiting this key. Wait a minute and test again, or check the key's limits."
+		case pe.status >= 500:
+			return "The provider is having problems right now (status " + strconv.Itoa(pe.status) + "). Try again shortly."
+		}
+		return "Connection failed (provider status " + strconv.Itoa(pe.status) + "). Check the provider, model ID and API key."
+	}
+	return "Could not reach the provider. Check the base URL and provider, then try again."
 }
 
 func (s *Server) askProvider(ctx context.Context, provider, base, model, key string) (string, error) {
@@ -125,7 +158,7 @@ func (s *Server) askProvider(ctx context.Context, provider, base, model, key str
 		return "", err
 	}
 	if resp.StatusCode >= 300 {
-		return "", fmt.Errorf("provider status %d", resp.StatusCode)
+		return "", providerStatusError{status: resp.StatusCode}
 	}
 	var out struct {
 		Choices []struct {
