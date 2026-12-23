@@ -108,6 +108,11 @@ class EmailService:
             template = template.replace(f"{{{k}}}", str(v))
         return template
 
+    @staticmethod
+    def _currency(hotel_settings: dict) -> str:
+        """Hotel's configured currency code (Settings → Hotel Profile)."""
+        return (hotel_settings or {}).get("currency") or "INR"
+
     async def _dispatch_hotel_email(self, hotel_settings: dict, to_emails, subject, html_content, cc_emails=None):
         smtp_host = hotel_settings.get("smtp_host")
         smtp_password = hotel_settings.get("smtp_password")
@@ -174,7 +179,7 @@ class EmailService:
                 <p><strong>Booking Reference:</strong> {booking_number}</p>
                 <p><strong>Check-in:</strong> {check_in}</p>
                 <p><strong>Check-out:</strong> {check_out}</p>
-                <p><strong>Total Amount:</strong> INR {total_amount}</p>
+                <p><strong>Total Amount:</strong> {self._currency(hotel_settings)} {total_amount}</p>
                 {sig_html}
             </body></html>"""
         await self._dispatch_hotel_email(hotel_settings, [guest_email], subject, html_content)
@@ -183,6 +188,8 @@ class EmailService:
         self, hotel_emails, booking_number, guest_name, check_in, check_out, total_amount, hotel_settings=None
     ):
         hotel_settings = hotel_settings or {}
+        if hotel_settings.get("notify_new_booking") is False:
+            return  # hotelier turned off new-booking alerts in Settings → Notifications
         if not hotel_emails:
             hotel_emails = self.settings.HOTEL_NOTIFICATION_EMAILS
             if not hotel_emails:
@@ -195,7 +202,7 @@ class EmailService:
             <p><strong>Guest Name:</strong> {guest_name}</p>
             <p><strong>Check-in:</strong> {check_in}</p>
             <p><strong>Check-out:</strong> {check_out}</p>
-            <p><strong>Total Revenue:</strong> INR {total_amount}</p>
+            <p><strong>Total Revenue:</strong> {self._currency(hotel_settings)} {total_amount}</p>
         </body></html>"""
         emails = [e.strip() for e in hotel_emails.split(",") if e.strip()]
         cc_list = hotel_settings.get("email_cc_list")
@@ -220,7 +227,7 @@ class EmailService:
             html_content = f"""<html><body>
                 <h2>Hi {guest_name},</h2>
                 <p>Your booking <strong>{booking_number}</strong> has been successfully cancelled.</p>
-                <p><strong>Refund Amount:</strong> INR {refund_amount}</p>
+                <p><strong>Refund Amount:</strong> {self._currency(hotel_settings)} {refund_amount}</p>
                 <p>If you have any questions, please contact the hotel directly.</p>
             </body></html>"""
         await self._dispatch_hotel_email(hotel_settings, [guest_email], subject, html_content)
@@ -229,6 +236,8 @@ class EmailService:
         self, hotel_emails, booking_number, guest_name, refund_amount, hotel_settings=None
     ):
         hotel_settings = hotel_settings or {}
+        if hotel_settings.get("notify_cancellation") is False:
+            return  # hotelier turned off cancellation alerts in Settings → Notifications
         if not hotel_emails:
             hotel_emails = self.settings.HOTEL_NOTIFICATION_EMAILS
             if not hotel_emails:
@@ -238,7 +247,7 @@ class EmailService:
             <h2>Booking Cancellation Alert</h2>
             <p><strong>Booking Reference:</strong> {booking_number}</p>
             <p><strong>Guest Name:</strong> {guest_name}</p>
-            <p><strong>Refund Amount:</strong> INR {refund_amount}</p>
+            <p><strong>Refund Amount:</strong> {self._currency(hotel_settings)} {refund_amount}</p>
         </body></html>"""
         emails = [e.strip() for e in hotel_emails.split(",") if e.strip()]
         await self._dispatch_hotel_email(hotel_settings, emails, subject, html_content)

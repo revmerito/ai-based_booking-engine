@@ -337,17 +337,13 @@ func (snap snapshot) price(room, plan object, adults, children int) (object, err
 		extraAdults := max(0, adults-int(num(room, "base_occupancy", 2)))
 		extraChildren := max(0, children-max(0, int(num(room, "base_occupancy", 2))-adults))
 		adultPrice, childPrice := num(room, "extra_adult_price", 0), num(room, "extra_child_price", 0)
+		// Extra-guest charges come only from the room type (dashboard). No
+		// platform default: an unset price means no extra charge.
 		if adultPrice == 0 {
 			adultPrice = num(room, "extra_person_price", 0)
-			if adultPrice == 0 {
-				adultPrice = 1000
-			}
 		}
 		if childPrice == 0 {
 			childPrice = num(room, "extra_person_price", 0)
-			if childPrice == 0 {
-				childPrice = 500
-			}
 		}
 		total += max(0, nightly) + money(float64(extraAdults)*adultPrice+float64(extraChildren)*childPrice)
 	}

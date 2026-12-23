@@ -244,7 +244,7 @@ async def create_public_booking(
                 nightly_total = dynamic_price + plan_modifier
                 extra_adults = max(0, room_req.guests - rt.base_occupancy)
                 if extra_adults > 0:
-                    rate_adult = float(rt.extra_adult_price) if rt.extra_adult_price else float(rt.extra_person_price or 1000.0)
+                    rate_adult = float(rt.extra_adult_price) if rt.extra_adult_price else float(rt.extra_person_price or 0.0)
                     nightly_total += extra_adults * rate_adult
                 recalculated_total += nightly_total
                 curr_day += timedelta(days=1)

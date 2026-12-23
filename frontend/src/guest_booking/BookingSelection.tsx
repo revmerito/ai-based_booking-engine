@@ -56,6 +56,9 @@ export default function BookingSelection() {
     const { setBaseCurrency } = useGuestPreferences();
 
     const [rooms, setRooms] = useState<PublicRoomSearchResult[]>([]);
+    // Latest rooms for the SSE refresh callback (avoids a stale closure).
+    const roomsRef = useRef<PublicRoomSearchResult[]>([]);
+    roomsRef.current = rooms;
     const [addons, setAddons] = useState<AddOn[]>([]);
     const [hotel, setHotel] = useState<Hotel | null>(null);
     const [seasonalDeal, setSeasonalDeal] = useState<{ active: boolean; name?: string; discount_type?: string; discount_value?: number; end_date?: string | null } | null>(null);
@@ -95,6 +98,14 @@ export default function BookingSelection() {
     // Loyalty checking states
     const [loyaltyEmail, setLoyaltyEmail] = useState('');
     const [isLoyaltyChecked, setIsLoyaltyChecked] = useState(false);
+    // Hotel's own loyalty program (Dashboard → Loyalty). Hidden until confirmed active.
+    const [loyaltyProgram, setLoyaltyProgram] = useState<{ enabled: boolean; name: string }>({ enabled: false, name: '' });
+    useEffect(() => {
+        if (!hotelSlug) return;
+        apiClient.get<any>(`/public/hotels/slug/${hotelSlug}/widget-config`)
+            .then(cfg => setLoyaltyProgram({ enabled: !!cfg?.loyalty_enabled, name: cfg?.loyalty_program_name || 'Loyalty Program' }))
+            .catch(() => {});
+    }, [hotelSlug]);
     const [loyaltyBalance, setLoyaltyBalance] = useState(0);
     const [loyaltyMessage, setLoyaltyMessage] = useState('');
     const [loyaltyChecking, setLoyaltyChecking] = useState(false);
@@ -397,7 +408,7 @@ export default function BookingSelection() {
     };
 
     // Filters
-    const [priceRange, setPriceRange] = useState<[number, number]>([0, 20000]);
+    const [priceRange, setPriceRange] = useState<[number, number]>([0, Infinity]); // Infinity = no price cap
     const [selectedMealPlans, setSelectedMealPlans] = useState<string[]>([]);
     const [sortBy, setSortBy] = useState<'price_asc' | 'price_desc' | 'recommended'>('recommended');
     const [searchType, setSearchType] = useState<'room' | 'package'>('room');
@@ -445,6 +456,16 @@ export default function BookingSelection() {
         return Array.from(set).sort();
     }, [rooms]);
 
+    // Price slider max comes from this search's actual prices (multi-tenant:
+    // no fixed currency amount), rounded up to a tidy number.
+    const priceCeiling = useMemo(() => {
+        const prices = rooms.flatMap(r => (r.rate_options || []).map(o => o.total_price || 0));
+        const top = Math.max(0, ...prices);
+        if (top <= 0) return 1000;
+        const unit = Math.pow(10, Math.max(0, Math.floor(Math.log10(top)) - 1));
+        return Math.ceil(top / unit) * unit;
+    }, [rooms]);
+
     // Filtered rooms logic
     const filteredRooms = rooms
         .filter(room => {
@@ -455,7 +476,7 @@ export default function BookingSelection() {
             if (displayRates.length === 0) return false;
 
             const minPrice = Math.min(...displayRates.map(o => o.total_price || 0));
-            const matchesPrice = minPrice <= priceRange[1] || priceRange[1] === 0 || priceRange[1] >= 20000;
+            const matchesPrice = minPrice <= priceRange[1];
             const matchesMeal = selectedMealPlans.length === 0 || displayRates.some(o => selectedMealPlans.includes(o.meal_plan_code || ''));
             
             const matchesAmenities = selectedAmenities.length === 0 || selectedAmenities.every(sa => room.amenities?.some((a: any) => a.name === sa));
@@ -750,6 +771,14 @@ export default function BookingSelection() {
                 `/hotels/${hotelSlug}/rooms?${query}`
             );
 
+            // A room the page has never seen (newly added / reactivated) can't be
+            // merged — it needs images & metadata, so do a full background refetch.
+            const knownIds = new Set(roomsRef.current.map(r => r.id));
+            if (freshRooms.some(r => !knownIds.has(r.id))) {
+                fetchDataRef.current?.(true);
+                return;
+            }
+
             // Merge: update dynamic fields, mark rooms absent from response as sold out
             const freshById = new Map(freshRooms.map(r => [r.id, r]));
             setRooms(prev => prev.map(existing => {
@@ -1041,7 +1070,7 @@ export default function BookingSelection() {
                         <span>
                             {seasonalDeal.name}: {seasonalDeal.discount_type === 'percentage'
                                 ? `${seasonalDeal.discount_value}% off`
-                                : `₹${seasonalDeal.discount_value} off`} applied automatically
+                                : `${formatCurrency(seasonalDeal.discount_value)} off`} applied automatically
                             {seasonalDeal.end_date ? ` · ends ${seasonalDeal.end_date}` : ''}
                         </span>
                     </div>
@@ -1083,14 +1112,16 @@ export default function BookingSelection() {
                     showFlexibleDates={hotel?.settings?.widget_show_flexible_dates !== false}
                 />
 
-                {/* Loyalty Program Member Verification Banner */}
+                {/* Loyalty Program Member Verification Banner — only when the hotel
+                    (or its chain) has an active program, shown under its own name. */}
+                {loyaltyProgram.enabled && (
                 <div className="mb-6 bg-gradient-to-r from-amber-500/10 via-orange-500/5 to-transparent border border-amber-500/20 rounded-3xl p-5 md:p-6 shadow-sm flex flex-col md:flex-row items-center justify-between gap-4">
                     <div className="flex items-center gap-4">
                         <div className="w-12 h-12 rounded-2xl bg-amber-500/10 flex items-center justify-center text-amber-600 flex-shrink-0">
                             <Sparkles className="w-6 h-6 animate-pulse" />
                         </div>
                         <div>
-                            <h3 className="font-black text-slate-800 tracking-tight text-base">Staybooker Loyalty Program</h3>
+                            <h3 className="font-black text-slate-800 tracking-tight text-base">{loyaltyProgram.name}</h3>
                             <p className="text-xs text-slate-500 font-medium">
                                 {isLoyaltyChecked
                                     ? (loyaltyMessage || "You're checked in to the loyalty program for this stay.")
@@ -1142,6 +1173,7 @@ export default function BookingSelection() {
                         )}
                     </div>
                 </div>
+                )}
 
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
                     {/* Left Sidebar Filters */}
@@ -1150,6 +1182,8 @@ export default function BookingSelection() {
                         <RoomFiltersSort
                             priceRange={priceRange}
                             setPriceRange={setPriceRange}
+                            priceCeiling={priceCeiling}
+                            formatCurrency={formatCurrency}
                             selectedMealPlans={selectedMealPlans}
                             setSelectedMealPlans={setSelectedMealPlans}
                             selectedAmenities={selectedAmenities}
@@ -1227,7 +1261,7 @@ export default function BookingSelection() {
                                     <button 
                                         className="px-6 py-2 text-white rounded-xl font-bold transition-all active:scale-95 shadow-md" 
                                         style={{ backgroundColor: themeColor }}
-                                        onClick={() => { setPriceRange([0, 20000]); setSelectedMealPlans([]); }}
+                                        onClick={() => { setPriceRange([0, Infinity]); setSelectedMealPlans([]); }}
                                     >
                                         Clear Filters
                                     </button>
@@ -1357,7 +1391,7 @@ export default function BookingSelection() {
                                     filteredRooms.map((room) => {
                                         const roomFilteredRates = (room.rate_options || []).filter(o => {
                                             if (o.is_package) return false;
-                                            const matchesPrice = (o.total_price || 0) <= priceRange[1] || priceRange[1] === 0 || priceRange[1] >= 20000;
+                                            const matchesPrice = (o.total_price || 0) <= priceRange[1];
                                             const matchesMeal = selectedMealPlans.length === 0 || selectedMealPlans.includes(o.meal_plan_code || '');
                                             return matchesPrice && matchesMeal;
                                         });
@@ -1410,6 +1444,7 @@ export default function BookingSelection() {
                 onBook={handleSelectRate}
                 guests={(adults + children).toString() || '1'}
                 themeColor={themeColor}
+                formatCurrency={formatCurrency}
             />
 
             {/* Enhancements Add-on Sheet */}

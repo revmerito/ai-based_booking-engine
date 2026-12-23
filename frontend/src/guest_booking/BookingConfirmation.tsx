@@ -8,6 +8,7 @@ import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { format } from 'date-fns';
 import { publicGet } from '@/core/api/publicBooking';
+import { formatMoney } from '@/core/utils/money';
 
 export default function BookingConfirmation() {
     const { hotelSlug } = useParams();
@@ -24,6 +25,8 @@ export default function BookingConfirmation() {
     }, [hotelSlug]);
 
     const booking = location.state?.booking;
+    // Amounts in the hotel's configured currency (never a hardcoded INR).
+    const money = (amount: number) => formatMoney(amount, hotel?.settings?.currency);
 
     if (!booking) {
         return (
@@ -79,14 +82,14 @@ export default function BookingConfirmation() {
                     ? `${room.room_type_name}\nPolicy: ${room.cancellation_policy}`
                     : `${room.room_type_name}`,
                 `Room Stay`,
-                new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(room.total_price)
+                money(room.total_price)
             ]
         ]);
 
         const addonsListBody = (booking.addons || []).map((addon: any) => [
             addon.name,
             `Experience / Activity`,
-            new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(addon.price)
+            money(addon.price)
         ]);
 
         const tableBody = [...roomsListBody, ...addonsListBody];
@@ -110,7 +113,7 @@ export default function BookingConfirmation() {
         // Subtotal
         doc.text("Subtotal:", 140, yOffset);
         doc.text(
-            new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(booking.subtotal_amount || booking.total_amount),
+            money(booking.subtotal_amount || booking.total_amount),
             196, yOffset,
             { align: 'right' }
         );
@@ -120,7 +123,7 @@ export default function BookingConfirmation() {
         const taxName = booking.tax_details?.tax_name || "Taxes";
         doc.text(`${taxName}:`, 140, yOffset);
         doc.text(
-            new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(booking.tax_amount || 0),
+            money(booking.tax_amount || 0),
             196, yOffset,
             { align: 'right' }
         );
@@ -129,7 +132,7 @@ export default function BookingConfirmation() {
         if (booking.discount_amount > 0) {
             doc.text("Discount:", 140, yOffset);
             doc.text(
-                `-${new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(booking.discount_amount)}`,
+                `-${money(booking.discount_amount)}`,
                 196, yOffset,
                 { align: 'right' }
             );
@@ -140,7 +143,7 @@ export default function BookingConfirmation() {
         doc.setFont("helvetica", "bold");
         doc.text(booking.payment_method === 'pay_at_property' ? "Amount Due at Property:" : "Total Paid:", 140, yOffset + 2);
         doc.text(
-            new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(booking.total_amount),
+            money(booking.total_amount),
             196, yOffset + 2,
             { align: 'right' }
         );
@@ -239,7 +242,7 @@ export default function BookingConfirmation() {
                                                 )}
                                             </div>
                                             <span className="font-bold text-slate-900">
-                                                {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(room.total_price)}
+                                                {money(room.total_price)}
                                             </span>
                                         </div>
                                     ))}
@@ -257,7 +260,7 @@ export default function BookingConfirmation() {
                                         <div key={i} className="flex justify-between items-center p-3 rounded-xl bg-white border border-slate-100 shadow-sm text-sm">
                                             <span className="text-slate-600 font-medium">{addon.name}</span>
                                             <span className="font-bold text-slate-900">
-                                                {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(addon.price)}
+                                                {money(addon.price)}
                                             </span>
                                         </div>
                                     ))}
@@ -269,20 +272,20 @@ export default function BookingConfirmation() {
                             <div className="flex justify-between">
                                 <span>Subtotal</span>
                                 <span className="font-semibold text-slate-800">
-                                    {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(booking.subtotal_amount || booking.total_amount)}
+                                    {money(booking.subtotal_amount || booking.total_amount)}
                                 </span>
                             </div>
                             <div className="flex justify-between">
                                 <span>Taxes ({booking.tax_details?.tax_name || "GST"})</span>
                                 <span className="font-semibold text-slate-800">
-                                    {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(booking.tax_amount || 0)}
+                                    {money(booking.tax_amount || 0)}
                                 </span>
                             </div>
                             {booking.discount_amount > 0 && (
                                 <div className="flex justify-between text-green-600">
                                     <span>Discount</span>
                                     <span className="font-bold">
-                                        -{new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(booking.discount_amount)}
+                                        -{money(booking.discount_amount)}
                                     </span>
                                 </div>
                             )}
@@ -291,7 +294,7 @@ export default function BookingConfirmation() {
                                     {booking.payment_method === 'pay_at_property' ? 'Amount Due at Property' : 'Total Paid'}
                                 </p>
                                 <p className="text-3xl font-black tracking-tight" style={{ color: themeColor }}>
-                                    {new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR' }).format(booking.total_amount)}
+                                    {money(booking.total_amount)}
                                 </p>
                             </div>
                         </div>

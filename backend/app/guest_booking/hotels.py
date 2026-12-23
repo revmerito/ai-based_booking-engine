@@ -270,7 +270,24 @@ async def get_widget_config(hotel_slug: str, session: DbSession):
         "widget_show_packages": getattr(settings, 'widget_show_packages', True) if settings else True,
         "widget_show_flexible_dates": getattr(settings, 'widget_show_flexible_dates', True) if settings else True,
         "multi_room_cart": (hotel.settings.get("multi_room_cart", True) if hotel.settings else True),
+        "currency": (hotel.settings or {}).get("currency") or "INR",
     }
+
+    # Loyalty banner on the booking page shows the hotel's own program (or the
+    # chain's), by its own name — and only when the hotelier has activated it.
+    from app.loyalty.loyalty_model import LoyaltyProgram
+    program = (await session.execute(
+        select(LoyaltyProgram)
+        .where(
+            LoyaltyProgram.is_active == True,
+            or_(LoyaltyProgram.hotel_id == hotel.id,
+                and_(LoyaltyProgram.chain_id.is_not(None), LoyaltyProgram.chain_id == hotel.chain_id)),
+        )
+        .order_by(LoyaltyProgram.hotel_id.nulls_last())
+        .limit(1)
+    )).scalar_one_or_none()
+    res_dict["loyalty_enabled"] = program is not None
+    res_dict["loyalty_program_name"] = program.program_name if program else None
 
     return res_dict
 

@@ -45,26 +45,6 @@ export function SettingsPage() {
   const { hotel, user, setHotel } = useAuth();
   const { toast } = useToast();
   const [isSaving, setIsSaving] = useState(false);
-  const [rooms, setRooms] = useState<any[]>([]);
-  const [loadingRooms, setLoadingRooms] = useState(false);
-
-  useEffect(() => {
-    if (activeTab === 'branding' && hotel?.slug && rooms.length === 0) {
-      setLoadingRooms(true);
-      // This endpoint is an availability search and *requires* check_in/check_out
-      // (returns 422 without them). We only need the room list here, not real
-      // availability, so pass today→tomorrow as a harmless default window.
-      const today = new Date();
-      const tomorrow = new Date(today);
-      tomorrow.setDate(today.getDate() + 1);
-      const ci = today.toISOString().split('T')[0];
-      const co = tomorrow.toISOString().split('T')[0];
-      apiClient.get<any[]>(`/public/hotels/${hotel.slug}/rooms?check_in=${ci}&check_out=${co}`)
-        .then(res => setRooms(res || []))
-        .catch(() => {})
-        .finally(() => setLoadingRooms(false));
-    }
-  }, [activeTab, hotel?.slug, rooms.length]);
 
   const [formData, setFormData] = useState({
     name: hotel?.name || '',
@@ -124,7 +104,10 @@ export function SettingsPage() {
       whatsapp_template_booking_confirmed: hotel?.settings?.whatsapp_template_booking_confirmed || '',
       whatsapp_template_booking_cancelled: hotel?.settings?.whatsapp_template_booking_cancelled || '',
     },
-    photos: hotel?.photos || []
+    photos: hotel?.photos || [],
+    // Hydrate saved videos — otherwise the uploader starts empty and the
+    // next upload overwrites the persisted list.
+    videos: (hotel?.videos || []) as MediaVideo[],
   });
 
   const handleUpdate = (section: string, field: string, value: any) => {
@@ -324,13 +307,7 @@ export function SettingsPage() {
 
           {/* Branding Settings */}
           {activeTab === 'branding' && (
-            loadingRooms ? (
-              <div className="flex items-center justify-center h-48">
-                <Loader2 className="w-8 h-8 animate-spin text-primary" />
-              </div>
-            ) : (
-              <BrandingTab formData={formData} handleUpdate={handleUpdate} handleSave={handleSave} isSaving={isSaving} setIsSaving={setIsSaving} hotel={hotel} rooms={rooms} />
-            )
+            <BrandingTab formData={formData} handleUpdate={handleUpdate} handleSave={handleSave} isSaving={isSaving} setIsSaving={setIsSaving} hotel={hotel} />
           )}
 
           {/* Email Settings */}
@@ -377,7 +354,7 @@ export function SettingsPage() {
                   <p className="text-sm text-muted-foreground">Showcase clips (walkthrough, lobby, pool…). MP4/WebM, up to 5. Saved automatically.</p>
                 </div>
                 <VideoUploader
-                  videos={((formData as any).videos as MediaVideo[]) || []}
+                  videos={formData.videos}
                   max={5}
                   onChange={async (videos) => {
                     setFormData(prev => ({ ...prev, videos }));

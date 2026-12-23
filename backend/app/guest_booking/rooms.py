@@ -170,6 +170,7 @@ async def search_public_rooms(
         return d + timedelta(days=num)
 
     hotel_policy = hotel.settings.get("cancellation_policy") if hotel.settings else None
+    hotel_currency = (hotel.settings or {}).get("currency") or "INR"
 
     # Cache removed to allow instant updates
 
@@ -378,11 +379,11 @@ async def search_public_rooms(
                              extra_children = max(0, avg_children - remaining_base_slots)
                              
                              if extra_adults > 0:
-                                 rate_adult = float(rt.extra_adult_price) if rt.extra_adult_price else float(rt.extra_person_price or 1000.0)
+                                 rate_adult = float(rt.extra_adult_price) if rt.extra_adult_price else float(rt.extra_person_price or 0.0)
                                  nightly_rate += (extra_adults * rate_adult)
                                  
                              if extra_children > 0:
-                                 rate_child = float(rt.extra_child_price) if rt.extra_child_price else float(rt.extra_person_price or 500.0)
+                                 rate_child = float(rt.extra_child_price) if rt.extra_child_price else float(rt.extra_person_price or 0.0)
                                  nightly_rate += (extra_children * rate_child)
                                  
                              total_plan_price += nightly_rate
@@ -404,7 +405,7 @@ async def search_public_rooms(
                                  discount = promo.discount_value
                              
                              if discount > 0:
-                                 savings_text = f"Save INR {int(discount)}"
+                                 savings_text = f"Save {hotel_currency} {int(discount)}"
                                  plan_total -= discount
 
                         # cancellation policy override
@@ -442,10 +443,10 @@ async def search_public_rooms(
                         extra_children = max(0, avg_children - remaining_base_slots)
                         
                         if extra_adults > 0:
-                            rate_adult = float(rt.extra_adult_price) if rt.extra_adult_price else float(rt.extra_person_price or 1000.0)
+                            rate_adult = float(rt.extra_adult_price) if rt.extra_adult_price else float(rt.extra_person_price or 0.0)
                             nightly_base += (extra_adults * rate_adult)
                         if extra_children > 0:
-                            rate_child = float(rt.extra_child_price) if rt.extra_child_price else float(rt.extra_person_price or 500.0)
+                            rate_child = float(rt.extra_child_price) if rt.extra_child_price else float(rt.extra_person_price or 0.0)
                             nightly_base += (extra_children * rate_child)
                         total_standard_price += nightly_base
                         current_date = addDays(current_date, 1)
@@ -461,7 +462,7 @@ async def search_public_rooms(
                         else:
                             discount = promo.discount_value
                         if discount > 0:
-                            savings_text = f"Save INR {int(discount)}"
+                            savings_text = f"Save {hotel_currency} {int(discount)}"
                             total_standard_price -= discount
 
                     rate_options.append(RateOption(
@@ -470,7 +471,9 @@ async def search_public_rooms(
                         meal_plan_code="EP",
                         price_per_night=standard_price_per_night,
                         total_price=total_standard_price,
-                        inclusions=["Free Wi-Fi", "Complimentary Breakfast"],
+                        # No rate plan configured: don't advertise inclusions the
+                        # hotel never set (EP = room only).
+                        inclusions=[],
                         is_refundable=True,
                         cancellation_policy=getattr(rt, "cancellation_policy", None) or hotel_policy or "Free cancellation up to 24 hours before check-in",
                         savings_text=savings_text,

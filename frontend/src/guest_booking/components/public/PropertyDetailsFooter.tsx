@@ -149,6 +149,16 @@ export function PropertyDetailsFooter({ hotel }: PropertyDetailsFooterProps) {
                     <div className="flex flex-wrap items-center gap-2 justify-center text-center md:text-left">
                         <MapPin className="w-3.5 h-3.5 shrink-0 opacity-80" />
                         <span>{name}, {fullAddress}</span>
+                        {contact?.phone && (
+                            <a href={`tel:${contact.phone.replace(/\s+/g, '')}`} className="flex items-center gap-1.5 hover:underline md:ml-3">
+                                <Phone className="w-3.5 h-3.5 shrink-0 opacity-80" />{contact.phone}
+                            </a>
+                        )}
+                        {contact?.email && (
+                            <a href={`mailto:${contact.email}`} className="flex items-center gap-1.5 hover:underline md:ml-3">
+                                <Mail className="w-3.5 h-3.5 shrink-0 opacity-80" />{contact.email}
+                            </a>
+                        )}
                     </div>
                     {settings?.gst_number && (
                         <div className="shrink-0 flex items-center gap-1.5 px-3 py-1 bg-black/10 rounded-full">

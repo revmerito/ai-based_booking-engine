@@ -234,6 +234,11 @@ func (s *Service) deliverNext(ctx context.Context) (resultErr error) {
 		if cc := str(h.Settings, "email_cc_list", ""); cc != "" {
 			staffEmails += "," + cc
 		}
+		// Respect the hotelier's Settings → Notifications toggles for staff alerts.
+		if (event == "booking_cancelled" && !flag(h.Settings, "notify_cancellation", true)) ||
+			(event != "booking_cancelled" && !flag(h.Settings, "notify_new_booking", true)) {
+			staffEmails = ""
+		}
 		seen := map[string]bool{}
 		for _, address := range append([]string{guestEmail}, strings.Split(staffEmails, ",")...) {
 			to := strings.ToLower(strings.TrimSpace(address))

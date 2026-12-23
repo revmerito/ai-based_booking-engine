@@ -66,18 +66,12 @@ interface RoomDetailModalProps {
     onBook: (room: PublicRoomSearchResult, ratePlan: RateOption) => void;
     guests: string;
     themeColor?: string;
+    /** Page's currency formatter (hotel currency / guest's chosen currency). */
+    formatCurrency: (amount: number) => string;
 }
 
-export function RoomDetailModal({ room, open, onOpenChange, onBook, guests, themeColor }: RoomDetailModalProps) {
+export function RoomDetailModal({ room, open, onOpenChange, onBook, guests, themeColor, formatCurrency }: RoomDetailModalProps) {
     if (!room) return null;
-
-    const formatCurrency = (amount: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0,
-        }).format(amount);
-    };
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>

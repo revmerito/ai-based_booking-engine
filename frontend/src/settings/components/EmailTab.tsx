@@ -244,15 +244,15 @@ export function EmailTab({ formData, handleUpdate, handleSave, isSaving, hotel }
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
                         <ProviderStatus
                             label="Brevo"
-                            isOn={!!formData.settings?.has_brevo_key}
+                            isOn={!!hotel?.settings?.has_brevo_key}
                         />
                         <ProviderStatus
                             label="SMTP"
-                            isOn={!!formData.settings?.has_smtp_config}
+                            isOn={!!hotel?.settings?.has_smtp_config}
                         />
                         <ProviderStatus
                             label="Custom SMTP Password"
-                            isOn={!!formData.settings?.has_smtp_password}
+                            isOn={!!hotel?.settings?.has_smtp_password}
                         />
                     </div>
                 </CardContent>

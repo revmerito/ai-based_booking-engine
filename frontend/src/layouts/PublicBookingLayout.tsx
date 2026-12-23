@@ -52,11 +52,16 @@ export function PublicBookingLayout() {
             {/* Header */}
             <header className="sticky top-0 z-50 w-full border-b border-slate-200 bg-white shadow-sm">
                 <div className="max-w-7xl mx-auto px-4 flex h-14 items-center justify-between">
-                    <div className="flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-lg bg-violet-600 flex items-center justify-center">
-                            <span className="text-white font-black text-xs">S</span>
-                        </div>
-                        <span className="font-bold text-base tracking-tight text-violet-700">Staybooker</span>
+                    {/* White-label: the hotel's own logo/name/colour (Settings → Branding). */}
+                    <div className="flex items-center gap-2 min-w-0">
+                        {hotel?.logo_url ? (
+                            <img src={hotel.logo_url} alt={hotel?.name || ''} className="h-8 max-w-[120px] object-contain" />
+                        ) : hotel?.name ? (
+                            <div className="w-7 h-7 rounded-lg flex items-center justify-center shrink-0" style={{ backgroundColor: hotel?.primary_color || '#334155' }}>
+                                <span className="text-white font-black text-xs">{hotel.name.trim().charAt(0).toUpperCase()}</span>
+                            </div>
+                        ) : null}
+                        <span className="font-bold text-base tracking-tight truncate" style={{ color: hotel?.primary_color || '#334155' }}>{hotel?.name || ''}</span>
                         <span className="text-slate-400 text-sm font-normal hidden sm:inline">· Secure Booking</span>
                     </div>
                     <div className="flex items-center gap-1.5 text-xs font-semibold text-slate-500">

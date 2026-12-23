@@ -29,6 +29,9 @@ interface RoomFiltersSortProps {
     availableViews: string[];
     availableCancellationTypes: string[];
     themeColor: string;
+    /** Highest room price for this search — slider max (derived, never hardcoded). */
+    priceCeiling: number;
+    formatCurrency: (amount: number) => string;
 }
 
 export function RoomFiltersSort({
@@ -58,6 +61,8 @@ export function RoomFiltersSort({
     availableViews,
     availableCancellationTypes,
     themeColor,
+    priceCeiling,
+    formatCurrency,
 }: RoomFiltersSortProps) {
     return (
         <>
@@ -70,9 +75,9 @@ export function RoomFiltersSort({
                 >
                     <SlidersHorizontal className="w-4 h-4" />
                     Filters
-                    {(selectedMealPlans.length > 0 || priceRange[1] < 20000 || selectedAmenities.length > 0 || selectedBedTypes.length > 0 || selectedPolicies.length > 0 || selectedViews.length > 0 || selectedCancellation.length > 0) && (
+                    {(selectedMealPlans.length > 0 || priceRange[1] !== Infinity || selectedAmenities.length > 0 || selectedBedTypes.length > 0 || selectedPolicies.length > 0 || selectedViews.length > 0 || selectedCancellation.length > 0) && (
                         <span className="w-5 h-5 rounded-full text-white text-[10px] font-black flex items-center justify-center" style={{ backgroundColor: themeColor }}>
-                            {selectedMealPlans.length + (priceRange[1] < 20000 ? 1 : 0) + selectedAmenities.length + selectedBedTypes.length + selectedPolicies.length + selectedViews.length + selectedCancellation.length}
+                            {selectedMealPlans.length + (priceRange[1] !== Infinity ? 1 : 0) + selectedAmenities.length + selectedBedTypes.length + selectedPolicies.length + selectedViews.length + selectedCancellation.length}
                         </span>
                     )}
                 </button>
@@ -93,16 +98,19 @@ export function RoomFiltersSort({
                                 <input 
                                     type="range" 
                                     min="0" 
-                                    max="20000" 
-                                    step="500"
-                                    value={priceRange[1]}
-                                    onChange={(e) => setPriceRange([0, parseInt(e.target.value)])}
+                                    max={priceCeiling}
+                                    step={Math.max(1, Math.round(priceCeiling / 40))}
+                                    value={Math.min(priceRange[1], priceCeiling)}
+                                    onChange={(e) => {
+                                        const v = parseInt(e.target.value);
+                                        setPriceRange([0, v >= priceCeiling ? Infinity : v]);
+                                    }}
                                     className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer"
                                     style={{ accentColor: themeColor }}
                                 />
                                 <div className="flex justify-between mt-2 text-xs font-bold text-slate-600">
-                                    <span>₹0</span>
-                                    <span>Up to ₹{priceRange[1].toLocaleString()}</span>
+                                    <span>{formatCurrency(0)}</span>
+                                    <span>{priceRange[1] === Infinity ? 'Any price' : `Up to ${formatCurrency(priceRange[1])}`}</span>
                                 </div>
                             </div>
                         </div>
@@ -268,7 +276,7 @@ export function RoomFiltersSort({
                         variant="ghost" 
                         className="w-full mt-6 text-xs font-bold text-slate-400 hover:text-red-500"
                         onClick={() => {
-                            setPriceRange([0, 20000]);
+                            setPriceRange([0, Infinity]);
                             setSelectedMealPlans([]);
                             setSelectedAmenities([]);
                             setSelectedBedTypes([]);

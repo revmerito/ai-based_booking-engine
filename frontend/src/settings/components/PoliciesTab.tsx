@@ -110,6 +110,17 @@ export function PoliciesTab({ formData, handleUpdate, handleSave, isSaving, hote
                   </div>
 
                   <div className="space-y-2">
+                    <Label htmlFor="terms_conditions">Terms & Conditions</Label>
+                    <Textarea
+                      id="terms_conditions"
+                      placeholder="Booking terms guests agree to..."
+                      value={formData.settings.terms_conditions}
+                      onChange={(e) => handleUpdate('settings', 'terms_conditions', e.target.value)}
+                      className="min-h-[150px]"
+                    />
+                  </div>
+
+                  <div className="space-y-2">
                     <Label htmlFor="important_info">Important Information</Label>
                     <Textarea
                       id="important_info"

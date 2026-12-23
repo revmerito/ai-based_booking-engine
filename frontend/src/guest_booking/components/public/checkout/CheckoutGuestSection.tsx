@@ -75,7 +75,7 @@ export function CheckoutGuestSection() {
                                                 id="phone"
                                                 type="tel"
                                                 className="pl-14 h-14 pr-6 rounded-2xl bg-slate-50 border-transparent focus:border-primary focus:bg-white transition-all text-lg font-medium"
-                                                placeholder="+91 98765 43210"
+                                                placeholder="Phone number with country code"
                                                 {...register('phone', { required: 'Phone is required' })}
                                             />
                                         </div>

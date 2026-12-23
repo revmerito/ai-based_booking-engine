@@ -9,7 +9,7 @@ import { Loader2, ArrowRight, MapPin, Sparkles, ShieldCheck, Info } from 'lucide
 import { cn } from '@/core/lib/utils';
 
 export function CheckoutSummary() {
-    const { room, state, getNormalizedColor, themeColor, formatCurrency, roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName, promoCode, setPromoCode, promoMessage, handleApplyPromo, isValidating, discountAmount, finalTotal, isSubmitting, nights, roomsTotal, addonsTotal, appliedRoomTaxRate, roomTaxCalculationMethod, roomTaxAmount, addonTaxRate, addonTaxAmount, appliedPromo, setAppliedPromo, setDiscountAmount, pointsBalance = 0, setPointsBalance, redeemPointsActive = false, setRedeemPointsActive, handleOpenDateChange } = useBookingCheckout();
+    const { hotel, room, state, getNormalizedColor, themeColor, formatCurrency, roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName, promoCode, setPromoCode, promoMessage, handleApplyPromo, isValidating, discountAmount, finalTotal, isSubmitting, nights, roomsTotal, addonsTotal, appliedRoomTaxRate, roomTaxCalculationMethod, roomTaxAmount, addonTaxRate, addonTaxAmount, appliedPromo, setAppliedPromo, setDiscountAmount, pointsBalance = 0, setPointsBalance, redeemPointsActive = false, setRedeemPointsActive, handleOpenDateChange } = useBookingCheckout();
     
     return (
                     <div className="lg:sticky lg:top-8 h-fit animate-enter" style={{ animationDelay: '0.1s' }}>
@@ -50,12 +50,12 @@ export function CheckoutSummary() {
                                     <div className="bg-slate-50 rounded-2xl p-4 border border-slate-100">
                                         <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1">Check-in</p>
                                         <p className="font-bold text-slate-900">{format(new Date(state.checkInDate), 'MMM dd')}</p>
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase">2:00 PM</p>
+                                        <p className="text-[10px] text-slate-500 font-bold uppercase">{formatHotelTime(hotel?.settings?.check_in_time)}</p>
                                     </div>
                                     <div className="bg-slate-50 rounded-2xl p-4 border border-slate-100">
                                         <p className="text-[10px] text-slate-400 font-black uppercase tracking-widest mb-1">Check-out</p>
                                         <p className="font-bold text-slate-900">{format(new Date(state.checkOutDate), 'MMM dd')}</p>
-                                        <p className="text-[10px] text-slate-500 font-bold uppercase">11:00 AM</p>
+                                        <p className="text-[10px] text-slate-500 font-bold uppercase">{formatHotelTime(hotel?.settings?.check_out_time)}</p>
                                     </div>
                                 </div>
                                 <Button
@@ -267,5 +267,10 @@ export function CheckoutSummary() {
     );
 }
 
-
-
+/** "14:00" (Settings → Hotel Profile) → "2:00 PM". Empty when the hotel hasn't set it. */
+function formatHotelTime(hhmm?: string | null): string {
+    const m = /^(\d{1,2}):(\d{2})/.exec(hhmm || '');
+    if (!m) return '';
+    const h = Number(m[1]);
+    return `${((h + 11) % 12) + 1}:${m[2]} ${h < 12 ? 'AM' : 'PM'}`;
+}
