@@ -317,7 +317,9 @@
         // that small too, or it swallows taps on the host page under it.
         function closedWidth() { return isMobileView() ? '112px' : BTN_W; }
         var chatOpen = false;
-        function bottomFor() { return isMobileView() ? 16 : (hasBookingWidget ? 110 : 24); }
+        // The booking widget is inline (never a sticky bar), so the launcher can sit
+        // near the corner like any chat button.
+        function bottomFor() { return isMobileView() ? 16 : 32; }
         function rightFor() { return isMobileView() ? 10 : 20; }
 
         // Placeholder pill — host page ke saath hi turant dikh jata hai, real
