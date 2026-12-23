@@ -426,7 +426,11 @@ async def get_public_chain(request: Request, chain_slug: str, session: DbSession
     ]
 
     # City count for the "X properties across Y cities" social-proof badge.
-    cities = {p["city"] for p in properties if p.get("city")}
+    # "Unknown" is the placeholder for a hotel without an address, not a city.
+    cities = {
+        p["city"].strip().lower() for p in properties
+        if p.get("city") and p["city"].strip().lower() not in ("unknown", "n/a", "-")
+    }
 
     response = {
         "id": chain.id,

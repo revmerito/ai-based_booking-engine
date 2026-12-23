@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
-import { format, addDays } from 'date-fns';
+import { format, addDays, addMonths, startOfMonth } from 'date-fns';
 import {
     Building2, Calendar as CalendarIcon, Users, Search,
     ChevronDown, Minus, Plus, X, MapPin, Loader2,
@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button';
 import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/core/lib/utils';
+import { publicGet } from '@/core/api/publicBooking';
 
 interface ChainProperty {
     hotel_id: string;
@@ -74,6 +75,9 @@ export default function ChainBookingWidget() {
     const [children, setChildren] = useState(0);
     const [rooms, setRooms] = useState(1);
     const [startingPrice, setStartingPrice] = useState<number>(0);
+    // Per-day lowest rate + availability for the selected property.
+    const [dayRates, setDayRates] = useState<Record<string, { min_price: number | null; available: boolean }>>({});
+    const [calendarMonth, setCalendarMonth] = useState<Date>(startOfMonth(new Date()));
 
     // ── UI state ────────────────────────────────────────────────────────────
     const [isPropertyOpen, setIsPropertyOpen] = useState(false);
@@ -134,20 +138,31 @@ export default function ChainBookingWidget() {
                             if (o.price_per_night < lowest) lowest = o.price_per_night;
                         });
                     });
-                    if (lowest !== Infinity && lowest > 0) {
-                        setStartingPrice(lowest);
-                    } else {
-                        setStartingPrice(4200); // Default fallback
-                    }
+                    setStartingPrice(lowest !== Infinity && lowest > 0 ? lowest : 0);
                 } else {
-                    setStartingPrice(4200); // Default fallback
+                    setStartingPrice(0);
                 }
             })
             .catch(err => {
                 console.error("Failed to fetch rooms for chain widget price:", err);
-                setStartingPrice(4200); // Fallback
+                setStartingPrice(0);
             });
     }, [selectedProperty]);
+
+    // ── Per-day rates for the visible months ───────────────────────────────
+    useEffect(() => { setDayRates({}); }, [selectedProperty?.slug]);
+    useEffect(() => {
+        if (!selectedProperty) return;
+        let cancelled = false;
+        [calendarMonth, addMonths(calendarMonth, 1)].forEach(m => {
+            publicGet<Record<string, { min_price: number | null; available: boolean }>>(
+                `/hotels/${selectedProperty.slug}/calendar?month=${format(m, 'yyyy-MM')}`
+            )
+                .then(data => { if (!cancelled) setDayRates(prev => ({ ...prev, ...data })); })
+                .catch(() => { /* prices are optional */ });
+        });
+        return () => { cancelled = true; };
+    }, [selectedProperty?.slug, calendarMonth]);
 
     // ── Transparent body for iframe ─────────────────────────────────────────
     useEffect(() => {
@@ -283,10 +298,6 @@ export default function ChainBookingWidget() {
                 .rdp-day_selected {
                     background-color: ${primaryColor} !important;
                     color: white !important;
-                    box-shadow: 0 4px 14px 0 ${primaryColor}40;
-                }
-                .rdp-caption {
-                    background-color: ${primaryColor} !important;
                 }
                 .rdp-day_today:not(.rdp-day_selected) {
                     color: ${primaryColor} !important;
@@ -322,7 +333,7 @@ export default function ChainBookingWidget() {
                         <Building2 className="w-4 h-4" style={{ color: primaryColor }} />
                     </div>
                 )}
-                <span className="text-xs font-black text-slate-500 uppercase tracking-widest">
+                <span className="text-sm font-semibold text-slate-800">
                     {chainName}
                 </span>
 
@@ -363,7 +374,7 @@ export default function ChainBookingWidget() {
                                         <MapPin className="w-4 h-4" style={{ color: primaryColor }} />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">
+                                        <p className="text-[11px] font-medium text-slate-500 leading-none mb-1">
                                             Property
                                         </p>
                                         <p className={cn(
@@ -469,7 +480,7 @@ export default function ChainBookingWidget() {
                                         <CalendarIcon className="w-4 h-4" style={{ color: primaryColor }} />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">
+                                        <p className="text-[11px] font-medium text-slate-500 leading-none mb-1">
                                             Dates
                                         </p>
                                         <p className="text-sm font-bold text-slate-800 leading-none">
@@ -490,7 +501,7 @@ export default function ChainBookingWidget() {
                             >
                                 <div className="px-4 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between">
                                     <div>
-                                        <p className="text-xs font-black text-slate-800 uppercase tracking-wider">Select Dates</p>
+                                        <p className="text-sm font-semibold text-slate-900">Select dates</p>
                                         <p className="text-[11px] text-slate-400 mt-0.5">Tap check-in, then check-out</p>
                                     </div>
                                     <button
@@ -503,6 +514,8 @@ export default function ChainBookingWidget() {
                                 <div className="p-3">
                                     <Calendar
                                         mode="range"
+                                        showOutsideDays={false}
+                                        onMonthChange={(m: Date) => setCalendarMonth(startOfMonth(m))}
                                         numberOfMonths={isMobile ? 1 : 2}
                                         selected={{ from: checkInDate, to: checkOutDate }}
                                         onSelect={(range: any) => {
@@ -518,51 +531,52 @@ export default function ChainBookingWidget() {
                                         classNames={{
                                             cell: 'h-9 w-9 sm:h-11 sm:w-11 text-center text-xs p-0 relative focus-within:relative focus-within:z-20',
                                             day: 'h-9 w-9 sm:h-11 sm:w-11 p-0 font-normal group aria-selected:opacity-100 hover:bg-slate-100 rounded-xl transition-all',
-                                            day_selected: 'font-bold shadow-md',
-                                            day_today: 'font-bold border border-slate-200 bg-slate-50',
-                                            head_cell: 'text-slate-500 font-black uppercase tracking-wider text-[10px] w-9 sm:w-11 pb-2 text-center',
-                                            caption: 'flex justify-center py-2.5 px-3 relative items-center rounded-xl mb-3 shadow-sm',
-                                            caption_label: 'text-xs font-extrabold tracking-wide uppercase text-white',
-                                            nav_button: 'h-7 w-7 bg-white/20 text-white rounded-lg hover:bg-white/30 transition-colors flex items-center justify-center p-0',
+                                            day_selected: 'font-semibold',
+                                            day_today: 'font-semibold underline underline-offset-4',
+                                            head_cell: 'text-slate-500 font-medium text-[11px] w-9 sm:w-11 pb-2 text-center',
+                                            caption: 'flex justify-center pt-1 pb-3 relative items-center',
+                                            caption_label: 'text-sm font-semibold text-slate-900',
+                                            nav_button: 'h-8 w-8 text-slate-600 rounded-md hover:bg-slate-100 transition-colors flex items-center justify-center p-0',
                                             months: 'flex flex-col md:flex-row space-y-3 md:space-x-4 md:space-y-0',
                                         }}
                                         modifiersStyles={{
                                             selected: { backgroundColor: primaryColor, color: '#fff' },
                                         }}
                                         components={{
-                                            DayContent: ({ date }: any) => {
+                                            DayContent: ({ date, activeModifiers }: any) => {
                                                 const todayObj = new Date(new Date().setHours(0, 0, 0, 0));
-                                                const isPast = date < todayObj;
+                                                const isPast = date < todayObj || !!activeModifiers?.outside;
                                                 
                                                 if (!selectedProperty) {
                                                     return (
                                                         <div className="flex flex-col items-center justify-center h-full w-full p-0.5">
-                                                            <span className="text-xs font-bold leading-none">{date.getDate()}</span>
+                                                            <span className="text-[13px] font-medium leading-none">{date.getDate()}</span>
                                                         </div>
                                                     );
                                                 }
                                                 
-                                                // Show the property's real starting ("from") rate only when
-                                                // known. No fabricated weekend surcharge and no fake per-day
-                                                // "Sold Out": real price & availability are confirmed on the
-                                                // next step against live inventory.
-                                                const showCellPrice = showPrice && !isPast && startingPrice > 0;
+                                                // Real per-day lowest rate from the property's calendar.
+                                                const day = dayRates[format(date, 'yyyy-MM-dd')];
+                                                const soldOut = !isPast && day && !day.available;
+                                                const price = !isPast && showPrice && day?.available ? day.min_price : null;
                                                 return (
                                                     <div className="flex flex-col items-center justify-center h-full w-full p-0.5">
-                                                        <span className="text-xs font-bold leading-none">{date.getDate()}</span>
-                                                        {showCellPrice && (
-                                                            <span className="text-[9px] font-extrabold leading-none mt-1 text-emerald-600 group-aria-selected:text-white group-hover:text-emerald-700 font-bold">
-                                                                ₹{startingPrice}
+                                                        <span className={cn('text-[13px] font-medium leading-none', soldOut && 'text-slate-400')}>{date.getDate()}</span>
+                                                        {soldOut ? (
+                                                            <span className="text-[11px] leading-none mt-1 text-slate-400">✕</span>
+                                                        ) : price ? (
+                                                            <span className="text-[11px] font-medium leading-none mt-1 text-emerald-700 group-aria-selected:text-white">
+                                                                {price >= 10000 ? `${(price / 1000).toFixed(1).replace(/\.0$/, '')}k` : Math.round(price).toLocaleString('en-IN')}
                                                             </span>
-                                                        )}
+                                                        ) : null}
                                                     </div>
                                                 );
                                             }
                                         }}
                                     />
                                     {selectedProperty && (
-                                        <div className="border-t border-slate-100 pt-3 mt-2 text-center text-xs text-slate-500 flex items-center justify-center gap-1.5 font-bold tracking-wide">
-                                            Starting (&ldquo;from&rdquo;) rates &middot; final price &amp; availability confirmed at the next step
+                                        <div className="border-t border-slate-100 pt-3 mt-2 text-center text-xs text-slate-500">
+                                            Lowest nightly rate shown under each date · ✕ sold out · final price confirmed on the next step
                                         </div>
                                     )}
                                 </div>
@@ -582,7 +596,7 @@ export default function ChainBookingWidget() {
                                         <Users className="w-4 h-4" style={{ color: primaryColor }} />
                                     </div>
                                     <div className="flex-1 min-w-0">
-                                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none mb-1">
+                                        <p className="text-[11px] font-medium text-slate-500 leading-none mb-1">
                                             Guests & Rooms
                                         </p>
                                         <p className="text-sm font-bold text-slate-800 leading-none">
@@ -606,7 +620,7 @@ export default function ChainBookingWidget() {
                                         <div key={label} className="flex items-center justify-between">
                                             <div>
                                                 <p className="font-bold text-sm text-slate-900">{label}</p>
-                                                <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">{sub}</p>
+                                                <p className="text-xs text-slate-500">{sub}</p>
                                             </div>
                                             <div className="flex items-center gap-3 bg-slate-50 p-1 rounded-xl border border-slate-100">
                                                 <Button

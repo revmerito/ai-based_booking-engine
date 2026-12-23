@@ -166,8 +166,8 @@ export function RoomSearchHeader({
         <>
             <div className="px-4 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0">
                 <div>
-                    <p className="text-xs font-black text-slate-800 uppercase tracking-wider">Select Dates</p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">Tap check-in, then check-out</p>
+                    <p className="text-sm font-semibold text-slate-900">Select dates</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Choose your check-in, then check-out</p>
                 </div>
                 <button onClick={() => setIsCalendarOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 transition-colors">
                     <X className="w-4 h-4 text-slate-500" />
@@ -191,6 +191,7 @@ export function RoomSearchHeader({
                 `}</style>
                 <Calendar
                     mode="range"
+                    showOutsideDays={false}
                     numberOfMonths={isMobile ? 1 : 2}
                     selected={{ from: checkInDate, to: checkOutDate }}
                     onSelect={(range: any, selectedDay: Date) => {
@@ -249,26 +250,26 @@ export function RoomSearchHeader({
                     classNames={{
                         cell: "h-8 w-8 sm:h-10 sm:w-10 text-center text-[11px] p-0 relative [&:has([aria-selected].day-range-end)]:rounded-r-lg first:[&:has([aria-selected])]:rounded-l-lg last:[&:has([aria-selected])]:rounded-r-lg focus-within:relative focus-within:z-20",
                         day: "h-8 w-8 sm:h-10 sm:w-10 p-0 font-normal group aria-selected:opacity-100 hover:bg-slate-100 rounded-lg transition-all",
-                        day_selected: "text-white font-bold shadow-md",
-                        day_today: "font-bold border border-slate-200 bg-slate-50",
-                        head_cell: "text-slate-500 font-black uppercase tracking-wider text-[9px] w-8 sm:w-10 pb-1 text-center",
-                        caption: "flex justify-center py-2.5 px-3 relative items-center text-white rounded-xl mb-3 shadow-sm",
-                        caption_label: "text-xs font-extrabold tracking-wide uppercase",
-                        nav_button: "h-7 w-7 bg-white/20 text-white rounded-lg hover:bg-white/30 transition-colors flex items-center justify-center p-0",
+                        day_selected: "text-white font-semibold",
+                        day_today: "font-semibold underline underline-offset-4",
+                        head_cell: "text-slate-500 font-medium text-[11px] w-8 sm:w-10 pb-2 text-center",
+                        caption: "flex justify-center pt-1 pb-3 relative items-center",
+                        caption_label: "text-sm font-semibold text-slate-900",
+                        nav_button: "h-8 w-8 text-slate-600 rounded-md hover:bg-slate-100 transition-colors flex items-center justify-center p-0",
                         // Width-driven (isMobile), not the md: breakpoint —
                         // the embedded iframe is often <768px on desktop.
                         months: isMobile ? "flex flex-col space-y-3" : "flex flex-row space-x-4"
                     }}
-                    styles={{ caption: { backgroundColor: themeColor } }}
                     modifiersStyles={{
                         selected: { backgroundColor: themeColor, color: '#fff' },
                         today: { color: themeColor, fontWeight: 700 }
                     }}
                     onMonthChange={(month: Date) => setDisplayMonth(startOfMonth(month))}
                     components={{
-                        DayContent: ({ date }: any) => {
+                        DayContent: ({ date, activeModifiers }: any) => {
                             const todayObj = new Date(new Date().setHours(0, 0, 0, 0));
-                            const isPast = date < todayObj;
+                            // Days spilling in from the next/previous month carry no price.
+                            const isPast = date < todayObj || !!activeModifiers?.outside;
                             const key = format(date, 'yyyy-MM-dd');
                             const dayData = calendarData[key];
                             const isSoldOut = dayData ? !dayData.available : false;
@@ -280,7 +281,7 @@ export function RoomSearchHeader({
                             return (
                                 <div className="flex flex-col items-center justify-center h-full w-full p-0.5">
                                     <span className={cn(
-                                        "text-[12px] font-extrabold leading-none",
+                                        "text-[13px] font-medium leading-none",
                                         isPast ? "text-slate-400" : "text-slate-800 group-aria-selected:text-white"
                                     )}>
                                         {date.getDate()}
@@ -290,14 +291,14 @@ export function RoomSearchHeader({
                                             <span className="mt-1 h-[7px] w-6 rounded-full bg-slate-200 animate-pulse" aria-hidden="true" />
                                         ) : (
                                         <span className={cn(
-                                            "text-[8px] font-extrabold leading-none mt-0.5",
+                                            "text-[11px] leading-none mt-1",
                                             isSoldOut
-                                                ? "text-red-500"
+                                                ? "text-slate-400"
                                                 : price !== null
-                                                    ? "text-slate-700 group-aria-selected:text-white group-hover:text-slate-900"
+                                                    ? "font-medium text-emerald-700 group-aria-selected:text-white"
                                                     : "text-slate-300"
                                         )}>
-                                            {isSoldOut ? "Sold" : price !== null ? formatPriceCompact(price) : ''}
+                                            {isSoldOut ? "✕" : price !== null ? formatPriceCompact(price) : ''}
                                         </span>
                                         )
                                     )}
@@ -306,8 +307,8 @@ export function RoomSearchHeader({
                         }
                     }}
                 />
-                <div className="border-t border-slate-100 pt-3 mt-2 text-center text-xs text-slate-500 flex items-center justify-center gap-1.5 font-bold tracking-wide">
-                    <span className="text-red-400 font-extrabold">Sold</span> = No rooms &nbsp;·&nbsp; From-price per night · taxes &amp; extra guests may apply
+                <div className="border-t border-slate-100 pt-3 mt-2 text-center text-xs text-slate-500">
+                    Lowest nightly rate shown under each date · <span className="text-slate-400">✕</span> sold out
                 </div>
             </div>
         </>
@@ -574,14 +575,14 @@ export function RoomSearchHeader({
                         <div className="space-y-6">
                             <div className="flex items-center justify-between">
                                 <div>
-                                    <p className="font-bold text-sm text-slate-900">Rooms</p>
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Total Rooms</p>
+                                    <p className="font-medium text-sm text-slate-900">Rooms</p>
+                                    <p className="text-xs text-slate-500">Number of rooms</p>
                                 </div>
                                 <div className="flex items-center gap-4 bg-slate-50 p-1 rounded-xl border border-slate-100">
                                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setRoomsCount(Math.max(1, roomsCount - 1))} disabled={roomsCount <= 1}>
                                         <Minus className="h-3 w-3" />
                                     </Button>
-                                    <span className="w-4 text-center text-sm font-black text-slate-900">{roomsCount}</span>
+                                    <span className="w-4 text-center text-sm font-semibold text-slate-900">{roomsCount}</span>
                                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setRoomsCount(Math.min(5, roomsCount + 1))} disabled={roomsCount >= 5}>
                                         <Plus className="h-3 w-3" />
                                     </Button>
@@ -590,14 +591,14 @@ export function RoomSearchHeader({
                             <div className="h-px bg-slate-50" />
                             <div className="flex items-center justify-between">
                                 <div>
-                                    <p className="font-bold text-sm text-slate-900">Adults</p>
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Ages 13+</p>
+                                    <p className="font-medium text-sm text-slate-900">Adults</p>
+                                    <p className="text-xs text-slate-500">Ages 13+</p>
                                 </div>
                                 <div className="flex items-center gap-4 bg-slate-50 p-1 rounded-xl border border-slate-100">
                                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setAdults(Math.max(1, adults - 1))} disabled={adults <= 1}>
                                         <Minus className="h-3 w-3" />
                                     </Button>
-                                    <span className="w-4 text-center text-sm font-black text-slate-900">{adults}</span>
+                                    <span className="w-4 text-center text-sm font-semibold text-slate-900">{adults}</span>
                                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setAdults(Math.min(10, adults + 1))} disabled={adults >= 10}>
                                         <Plus className="h-3 w-3" />
                                     </Button>
@@ -606,14 +607,14 @@ export function RoomSearchHeader({
                             <div className="h-px bg-slate-50" />
                             <div className="flex items-center justify-between">
                                 <div>
-                                    <p className="font-bold text-sm text-slate-900">Children</p>
-                                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-wider">Ages 0-12</p>
+                                    <p className="font-medium text-sm text-slate-900">Children</p>
+                                    <p className="text-xs text-slate-500">Ages 0-12</p>
                                 </div>
                                 <div className="flex items-center gap-4 bg-slate-50 p-1 rounded-xl border border-slate-100">
                                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setChildren(Math.max(0, children - 1))} disabled={children <= 0}>
                                         <Minus className="h-3 w-3" />
                                     </Button>
-                                    <span className="w-4 text-center text-sm font-black text-slate-900">{children}</span>
+                                    <span className="w-4 text-center text-sm font-semibold text-slate-900">{children}</span>
                                     <Button variant="ghost" size="icon" className="h-8 w-8 rounded-lg hover:bg-white hover:shadow-sm transition-all" onClick={() => setChildren(Math.min(6, children + 1))} disabled={children >= 6}>
                                         <Plus className="h-3 w-3" />
                                     </Button>
