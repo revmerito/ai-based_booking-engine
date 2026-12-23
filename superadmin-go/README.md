@@ -40,3 +40,21 @@ SUPERADMIN_INTEGRATION=1 go test ./...  # starts an embedded PostgreSQL
 
 Docker builds from the repository root:
 `docker build -f superadmin-go/Dockerfile .`
+
+## Production (deployed 23 December 2026)
+
+- Railway service `superadmin-go` in project `staybooker.ai`:
+  https://superadmin-go-production.up.railway.app (`/health`).
+  Built from the repository root with `RAILWAY_DOCKERFILE_PATH=superadmin-go/Dockerfile`:
+  `railway up --ci -s superadmin-go`.
+- Variables were copied from the Python backend (same database, Redis and
+  Supabase project); `DATABASE_URL` additionally uses
+  `sslmode=verify-full` with the bundled Supabase CA.
+- Cloudflare Pages production variable
+  `SUPERADMIN_GO_ORIGIN=https://superadmin-go-production.up.railway.app`
+  switches the console to Go. Delete it (and redeploy) to roll back to Python.
+- Like the Python backend, production currently has no `MASTER_ADMIN_EMAILS`
+  and no `SUPABASE_JWT_SECRET`: nobody is a master admin (adding employees and
+  promoting to SUPER_ADMIN are refused), tokens are verified through the JWKS,
+  and impersonation tokens are signed with `SECRET_KEY`. Set those variables on
+  both services if master-admin actions are needed.

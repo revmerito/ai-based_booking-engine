@@ -2,52 +2,60 @@
 
 ## Purpose
 Platform-level control. Sirf Staybooker team ke log (not hotel owners) use karte hain.
-Hotel management, subscriptions, KYC, payouts, revenue, system health sab yahan hai.
+Current scope: **Hotels** (list, features, integrations, provision, delete, impersonate) aur
+**Users** (staff, employees, roles). Purane tabs (KYC, payouts, tickets, revenue...) 2026-06 mein hata diye gaye the.
 
-## Auth Gate
+## Kaun serve karta hai
+Backend ab **Go service `superadmin-go/`** hai (Railway service `superadmin-go`).
+UI wahi React console hai (`frontend/src/superadmin/`).
+
 ```
-backend/app/api/deps.py
-  → get_super_admin()         ← basic superadmin check
-  → require_permission()      ← financial/PII endpoints ke liye
+superadmin.staybooker.ai / app.staybooker.ai
+  → React console calls /api/v1/superadmin/* (same origin)   ← frontend/src/core/api/client.ts (baseFor)
+  → Cloudflare Pages worker                                   ← frontend/public/_worker.js
+  → SUPERADMIN_GO_ORIGIN (superadmin-go on Railway)           ← Pages env var
 ```
+`SUPERADMIN_GO_ORIGIN` hata do to worker wapas Python API (`api.staybooker.ai`) pe bhejta hai — yahi rollback hai.
+Python routes (`backend/app/superadmin/`, `backend/app/system/admin.py`) abhi rakhe gaye hain sirf rollback ke liye.
 
----
-
-## Frontend → Backend → Model Trail
-
-| UI Tab | Frontend Component | API Endpoint File | Model File |
-|---|---|---|---|
-| Hotels list | `components/superadmin/HotelsTab.tsx` | `api/v1/superadmin/hotels.py` | `models/hotel.py` |
-| Users list | `components/superadmin/UsersTab.tsx` | `api/v1/superadmin/users.py` | `models/user.py` |
-| Subscriptions | `components/superadmin/SubscriptionModal.tsx` | `api/v1/superadmin/subscriptions.py` | `models/subscription.py` |
-| KYC | `components/superadmin/KycTab.tsx` | `api/v1/superadmin/kyc.py` | `models/kyc.py` |
-| Revenue | `components/superadmin/RevenueTab.tsx` | `api/v1/superadmin/revenue.py` | `models/payment.py` |
-| Payouts | `components/superadmin/PayoutsTab.tsx` | `api/v1/superadmin/payouts.py` | `models/payment.py` |
-| Commissions | `components/superadmin/CommissionsTab.tsx` | `api/v1/superadmin/commissions.py` | `models/commission.py` |
-| Chains/Brands | `components/superadmin/BrandsTab.tsx` | `api/v1/superadmin/chains.py` | `models/chain.py` |
-| Tickets | `components/superadmin/TicketsTab.tsx` | `api/v1/superadmin/tickets.py` | `models/ticket.py` |
-| Audit Logs | `components/superadmin/AuditLogsTab.tsx` | `api/v1/superadmin/sessions.py` | `models/audit.py` |
-| Platform Settings | `components/superadmin/PlatformTab.tsx` | `api/v1/superadmin/platform.py` | `models/platform.py` |
-| Cache Management | `components/superadmin/CacheTab.tsx` | `api/v1/superadmin/cache_mgmt.py` | `core/cache.py` |
-| System Health | `components/superadmin/HealthTab.tsx` | `api/v1/superadmin/health.py` | (system checks) |
-| Bulk Ops | — | `api/v1/superadmin/bulk.py` | multiple |
-| Exports | — | `api/v1/superadmin/exports.py` | multiple |
-| Hotel Integrations | `components/superadmin/HotelIntegrationsTab.tsx` | `api/v1/superadmin/integrations.py` | `models/integration.py` |
-
----
-
-## Entry Point Files
+## Auth Gate (Go)
 ```
-Frontend entry:   frontend/src/pages/superadmin/SuperAdminDashboard.tsx
-Backend router:   backend/main.py  (superadmin router registered here)
-All tab components: frontend/src/components/superadmin/
-All API files:    backend/app/api/v1/superadmin/
+superadmin-go/internal/auth/jwt.go      ← Supabase token verify (ES256 JWKS / HS256)
+superadmin-go/internal/admin/access.go  ← SUPER_ADMIN check, revoked sessions, sub-role permissions
 ```
+- `MASTER_ADMIN_EMAILS` wale log master admin hain: sirf wahi employee add / SUPER_ADMIN promote kar sakte hain.
+- `super_admin_roles` row nahi hai = owner (`*`). Row hai to us tier ki permissions (`superadmin.hotels.*` jaise wildcard chalte hain).
+
+## UI → Go handler trail
+
+| UI | Frontend Component | Go handler |
+|---|---|---|
+| Tabs / access | `superadmin/SuperAdminDashboard.tsx` | `access.go` → `myAccess` |
+| Hotels list | `superadmin/components/HotelsTab.tsx` | `hotels.go` → `listHotels` |
+| Hotel workspace (features, AI, integrations, permissions) | `superadmin/components/HotelWorkspace.tsx` | `hotels.go` → `updateHotel`, `updateRolePermissions`; `aitest.go` → `testAI` |
+| Bulk actions | `HotelsTab.tsx` | `hotels.go` → `bulkHotels` |
+| Delete hotel | `HotelWorkspace.tsx` | `hotels.go` → `deleteHotel` |
+| Provision hotel | `superadmin/components/ProvisionHotelDialog.tsx` | `provision.go` → `provisionHotel` |
+| Impersonate | `SuperAdminDashboard.tsx` | `hotels.go` → `impersonate` |
+| Users / employees | `superadmin/components/UsersTab.tsx` | `users.go` |
+| Legacy admin screens | `frontend/src/admin/` | `legacy.go` |
+
+## Secrets
+Razorpay secret, webhook secret, SMTP password, WhatsApp key aur AI key **Supabase Vault** mein jaate hain (`vault.go`).
+Form `__KEEP__` / khali bheje to purana secret nahi badalta; `__CLEAR__` bheje to hatta hai. UI ko sirf `*_hint` (masked) aur `has_*` flags milte hain.
 
 ## Common Bugs & Where to Look
 ```
-"403 Forbidden"       → deps.py → get_super_admin() or require_permission()
-"Data nahi aa raha"   → specific superadmin/*.py endpoint → check DB query
-"Tab blank hai"       → components/superadmin/<TabName>.tsx → API call check karo
-"Payout fail"         → superadmin/payouts.py → models/payment.py
+"401"                 → token expired / revoked → access.go authenticate()
+"403 Forbidden"       → role ya sub-role permission → access.go permissionGranted()
+"Data nahi aa raha"   → Railway logs: railway logs -s superadmin-go
+"Secret save nahi"    → vault.go (Vault fail hone pe request reject hoti hai, plain text kabhi save nahi hota)
+"Tab blank hai"       → superadmin/components/<Tab>.tsx → network tab mein /api/v1/superadmin/* response
 ```
+
+## Deploy
+```
+railway up --ci -s superadmin-go            # repo root se; Dockerfile: superadmin-go/Dockerfile
+SUPERADMIN_INTEGRATION=1 go test ./...      # superadmin-go/ ke andar
+```
+Frontend deploy hamesha Pages production env ke saath build karo (Turnstile key etc.), warna login captcha toot jata hai.

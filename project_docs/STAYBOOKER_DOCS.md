@@ -123,8 +123,16 @@ HOTELIER logs in  →  Supabase Auth checks email/password
 | Database | PostgreSQL (hosted on Supabase) |
 | Auth Service | Supabase Auth |
 | Cache | Redis (hosted on Railway) |
-| Deployment | Railway (backend + Redis) |
-| Frontend Hosting | Railway or any static host |
+| Deployment | Railway (Python backend, Go `public-booking-go`, Go `superadmin-go`, Redis) |
+| Frontend Hosting | Cloudflare Pages (`ai-based-booking-engine`) + Pages worker routing |
+
+### Go Services
+| Service | Folder | Owns | How the frontend reaches it |
+|---|---|---|---|
+| `public-booking-go` | `public-booking/` | `/api/v1/public/*` (except AI chat) | Same-origin; Pages worker forwards to Railway |
+| `superadmin-go` | `superadmin-go/` | `/api/v1/superadmin/*`, `/api/v1/admin/*` | Same-origin on `app.`/`superadmin.staybooker.ai`; worker forwards to `SUPERADMIN_GO_ORIGIN` |
+
+Both use the same Supabase Postgres and Redis as the Python backend. The React UI is the same for all of them.
 
 ---
 
@@ -638,6 +646,33 @@ These are called by guests on the booking page.
 
 ### Super Admin Endpoints (SUPER_ADMIN Only)
 
+Served by the Go `superadmin-go` service (see `superadmin-go/README.md`).
+
+| Method | Path | What It Does |
+|--------|------|--------------|
+| GET | `/superadmin/me/access` | Current admin's sub-role and allowed tabs |
+| GET | `/superadmin/hotels` | All hotels (secrets never returned) |
+| PATCH | `/superadmin/hotels/{id}` | Update hotel, features, AI config, integration secrets (Vault) |
+| PATCH | `/superadmin/hotels/{id}/permissions` | Per-role page permissions |
+| POST | `/superadmin/hotels/{id}/test-ai` | Test the hotel's AI key |
+| POST | `/superadmin/hotels/bulk` | Enable/disable/pause/unpause up to 100 hotels |
+| DELETE | `/superadmin/hotels/{id}` | Permanently delete a hotel and its data |
+| POST | `/superadmin/hotels/provision` | Create hotel + owner + subscription, send invite |
+| POST | `/superadmin/impersonate/{id}` | 30-minute login token as the hotel owner |
+| POST | `/superadmin/social-proof/refresh` | Recompute social-proof stats |
+| POST | `/superadmin/media/sweep-orphans` | Delete unreferenced media |
+| GET | `/superadmin/users` | All users (filters: role, query, limit, offset) |
+| PATCH | `/superadmin/users/{id}/role` | Change role |
+| PATCH | `/superadmin/users/{id}/status` | Enable/disable user |
+| DELETE | `/superadmin/users/{id}` | Delete user |
+| POST | `/superadmin/employees` | Create Staybooker employee (master admins only) |
+| POST | `/superadmin/hotels/{id}/users` | Add a hotel user |
+| DELETE | `/superadmin/hotels/{id}/users/{user_id}` | Remove a user from a hotel |
+| GET/POST | `/admin/stats`, `/admin/subscriptions`, `/admin/users`, `/admin/hotels` | Legacy admin screens |
+
+<details><summary>Older endpoint list (removed in the 2026-06 scope reduction)</summary>
+
+
 | Method | Path | What It Does |
 |--------|------|--------------|
 | GET | `/superadmin/hotels` | All hotels in the system |
@@ -654,6 +689,8 @@ These are called by guests on the booking page.
 | GET | `/superadmin/cache/stats` | Redis cache stats |
 | GET | `/superadmin/health` | System health check |
 | GET | `/superadmin/hotels/{id}/export/bookings` | Download booking data as CSV |
+
+</details>
 
 ---
 

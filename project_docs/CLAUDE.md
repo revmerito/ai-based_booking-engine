@@ -8,7 +8,9 @@
 
 ### Tech Stack & Locations
 - **Frontend (`frontend/`)**: React + Vite + TailwindCSS. Deployed on **Cloudflare Pages**.
-- **Backend (`backend/`)**: Python + FastAPI. Deployed on **Railway**.
+- **Backend (`backend/`)**: Python + FastAPI. Deployed on **Railway**. Hotel dashboard, AI and everything not listed below.
+- **Public booking API (`public-booking/`)**: Go service on **Railway** (`public-booking-go`). Owns `/api/v1/public/*` (search, quotes, bookings, Razorpay, cancellation, loyalty). The React booking pages call it same-origin; the Cloudflare Pages worker (`frontend/public/_worker.js`) forwards it.
+- **Super Admin API (`superadmin-go/`)**: Go service on **Railway** (`superadmin-go`). Owns `/api/v1/superadmin/*` and legacy `/api/v1/admin/*`. The worker forwards these (with the bearer token) to `SUPERADMIN_GO_ORIGIN`; without it they fall back to the Python API.
 - **Database**: PostgreSQL hosted on **Supabase**.
 - **Caching & Rate Limiting**: **Redis** (hosted on Railway internal network).
 
@@ -26,7 +28,7 @@
 - **Frontend**: Stores JWT token in local storage.
 - **Backend**: Every non-public route depends on `CurrentUser` (`app/api/deps.py`). The backend strictly verifies the JWT against Supabase's JWKS.
 - **Role-Based Access Control (RBAC)**: We enforce roles (`OWNER`, `MANAGER`, `STAFF`) via `require_hotel_role()`. `STAFF` cannot modify critical settings.
-- **Superadmin**: Global platform admins use `get_super_admin` and `require_permission()`.
+- **Superadmin**: Served by `superadmin-go` (Go). Same rules as the Python `get_super_admin` / `require_permission()`: `SUPER_ADMIN` role (or `MASTER_ADMIN_EMAILS`), sub-role permissions from `super_admin_roles`, master-admin guards, audit log on every write. The Python routes remain only as the rollback path.
 
 ### Caching Architecture
 We use a multi-layered caching system to protect the database and ensure lightning-fast speeds:
