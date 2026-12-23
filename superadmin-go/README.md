@@ -53,8 +53,10 @@ Docker builds from the repository root:
 - Cloudflare Pages production variable
   `SUPERADMIN_GO_ORIGIN=https://superadmin-go-production.up.railway.app`
   switches the console to Go. Delete it (and redeploy) to roll back to Python.
-- Like the Python backend, production currently has no `MASTER_ADMIN_EMAILS`
-  and no `SUPABASE_JWT_SECRET`: nobody is a master admin (adding employees and
-  promoting to SUPER_ADMIN are refused), tokens are verified through the JWKS,
-  and impersonation tokens are signed with `SECRET_KEY`. Set those variables on
-  both services if master-admin actions are needed.
+- `MASTER_ADMIN_EMAILS=tech.revmerito@gmail.com` is set on both `superadmin-go`
+  and the Python backend (23 December 2026); only master admins can add
+  employees or promote users to SUPER_ADMIN.
+- Production has no `SUPABASE_JWT_SECRET`: tokens are verified through the
+  JWKS and impersonation tokens are signed with `SECRET_KEY`, which the
+  backends cannot verify (same as before the migration). Set the Supabase JWT
+  secret on both services to make "Login As" work.
