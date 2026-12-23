@@ -1,4 +1,5 @@
 import { useState, useRef, useEffect } from 'react';
+import { formatMoney } from '@/core/utils/money';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
     MessageCircle, X, Send, Bot, User,
@@ -113,7 +114,8 @@ const getApiUrl = () => {
 
 export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d11026', bottomOffset = 'bottom-4', isStaticPreview = false }: ChatWidgetProps) {
     const [isOpen, setIsOpen] = useState(false);
-    const [hotelInfo, setHotelInfo] = useState<{ name: string, primary_color: string, logo_url?: string } | null>(null);
+    const [logoFailed, setLogoFailed] = useState(false);
+    const [hotelInfo, setHotelInfo] = useState<{ name: string, primary_color: string, logo_url?: string, currency?: string } | null>(null);
     const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
@@ -132,7 +134,7 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                 const res = await fetch(`${getApiUrl()}/public/hotels/slug/${hotelSlug}/widget-config`);
                 if (res.ok) {
                     const data = await res.json();
-                    setHotelInfo({ name: data.hotel_name, primary_color: data.primary_color, logo_url: data.logo_url });
+                    setHotelInfo({ name: data.hotel_name, primary_color: data.primary_color, logo_url: data.logo_url, currency: data.currency });
                     setMessages([{ role: 'assistant', content: `Welcome to ${data.hotel_name}! 🏨 I'm your personal concierge. Are you planning a leisure stay, a romantic getaway, a family trip, or something else? I'd love to help you find the perfect room.` }]);
                 } else {
                     setMessages([{ role: 'assistant', content: "Welcome! I'm your personal concierge. Are you planning a leisure stay, a romantic getaway, a family trip, or something else?" }]);
@@ -452,7 +454,7 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                                                                         <div className="text-right">
                                                                             <span className="text-[9px] font-medium text-slate-400 block">Total Price</span>
                                                                             <span className="text-[15px] font-black" style={{ color: primaryColor }}>
-                                                                                ₹{bookingData.totalRoomPrice.toLocaleString('en-IN')}
+                                                                                {formatMoney(bookingData.totalRoomPrice, hotelInfo?.currency, 0)}
                                                                             </span>
                                                                         </div>
                                                                     </div>
@@ -612,15 +614,18 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                             <>
                                 <div className="relative w-10 h-10 flex items-center justify-center">
                                     <div className="absolute inset-0 rounded-full animate-ping scale-150 opacity-10" style={{ backgroundColor: primaryColor }} />
-                                    {/* Use the hotelier's uploaded logo (Settings → Branding). Falls back
-                                        to the Staybooker mark if none is set or the image fails to load —
-                                        never show a broken image (the old /webmerito-icon.png didn't exist). */}
-                                    <img
-                                        src={hotelInfo?.logo_url || '/logo.png'}
-                                        alt="Chat"
-                                        className="w-full h-full object-contain relative z-10 drop-shadow-md group-hover:rotate-12 transition-transform"
-                                        onError={(e) => { if (!e.currentTarget.src.endsWith('/logo.png')) e.currentTarget.src = '/logo.png'; }}
-                                    />
+                                    {/* Hotel's own logo (Settings → Branding); otherwise a neutral chat
+                                        icon in the hotel's colour — never another brand's mark. */}
+                                    {hotelInfo?.logo_url && !logoFailed ? (
+                                        <img
+                                            src={hotelInfo.logo_url}
+                                            alt="Chat"
+                                            className="w-full h-full object-contain relative z-10 drop-shadow-md group-hover:rotate-12 transition-transform"
+                                            onError={() => setLogoFailed(true)}
+                                        />
+                                    ) : (
+                                        <MessageCircle className="w-7 h-7 relative z-10" style={{ color: primaryColor }} />
+                                    )}
                                 </div>
                                 <div className="hidden md:flex flex-col items-start pr-2 ml-1">
                                     <span className="text-[10px] font-bold text-slate-400 uppercase tracking-widest leading-none mb-1">Live Concierge</span>

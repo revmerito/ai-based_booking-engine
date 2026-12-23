@@ -382,11 +382,11 @@ export function RoomSearchHeader({
                             We split the hit areas into two buttons inside the PopoverTrigger so we can set activeDateType on click, 
                             using e.stopPropagation() so Radix doesn't accidentally auto-close it when we manually open it.
                         */}
-                        <div className={cn("flex-[2] flex flex-row items-stretch", isOta ? "gap-1.5" : "gap-3")}>
+                        <div className={cn("flex-[2] flex flex-row items-stretch", isOta ? "gap-1.5" : "gap-2 sm:gap-3")}>
                             <button 
                                 className={isOta 
                                     ? "flex-1 flex items-center px-4 h-[64px] bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
-                                    : "flex-1 flex items-center gap-3 p-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
+                                    : "flex-1 min-w-0 flex items-center gap-2 sm:gap-3 px-2.5 py-3 sm:p-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
                                 }
                                 style={isOta ? {} : { 
                                     borderColor: (isCalendarOpen && activeDateType === 'checkIn') ? themeColor : 'rgba(226, 232, 240, 0.6)', 
@@ -413,13 +413,13 @@ export function RoomSearchHeader({
                                     </div>
                                 ) : (
                                     <>
-                                        <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                                        <div className="hidden sm:flex w-10 h-10 rounded-xl items-center justify-center shrink-0"
                                              style={{ backgroundColor: `${themeColor}15`, color: themeColor }}>
                                             <CalendarIcon className="w-5 h-5" />
                                         </div>
                                         <div className="min-w-0">
-                                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Check In</span>
-                                            <span className="text-sm font-extrabold text-slate-800 block">
+                                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider sm:tracking-widest block whitespace-nowrap">Check In</span>
+                                            <span className="text-[13px] sm:text-sm font-extrabold text-slate-800 block whitespace-nowrap truncate">
                                                 {checkInDate ? format(checkInDate, 'dd MMM yyyy') : 'Select Date'}
                                             </span>
                                             <span className="text-xs text-slate-500 block truncate">
@@ -433,7 +433,7 @@ export function RoomSearchHeader({
                             <button
                                 className={isOta
                                     ? "flex-1 flex items-center px-4 h-[64px] bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
-                                    : "flex-1 flex items-center gap-3 p-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
+                                    : "flex-1 min-w-0 flex items-center gap-2 sm:gap-3 px-2.5 py-3 sm:p-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
                                 }
                                 style={isOta ? {} : { 
                                     borderColor: (isCalendarOpen && activeDateType === 'checkOut') ? themeColor : 'rgba(226, 232, 240, 0.6)', 
@@ -461,13 +461,13 @@ export function RoomSearchHeader({
                                     </div>
                                 ) : (
                                     <>
-                                        <div className="w-10 h-10 rounded-xl flex items-center justify-center shrink-0"
+                                        <div className="hidden sm:flex w-10 h-10 rounded-xl items-center justify-center shrink-0"
                                              style={{ backgroundColor: `${themeColor}15`, color: themeColor }}>
                                             <CalendarIcon className="w-5 h-5" />
                                         </div>
                                         <div className="min-w-0">
-                                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">Check Out</span>
-                                            <span className="text-sm font-extrabold text-slate-800 block">
+                                            <span className="text-[10px] font-black text-slate-400 uppercase tracking-wider sm:tracking-widest block whitespace-nowrap">Check Out</span>
+                                            <span className="text-[13px] sm:text-sm font-extrabold text-slate-800 block whitespace-nowrap truncate">
                                                 {checkOutDate ? format(checkOutDate, 'dd MMM yyyy') : 'Select Date'}
                                             </span>
                                             <span className="text-xs text-slate-500 block truncate">
@@ -558,7 +558,7 @@ export function RoomSearchHeader({
                                     </div>
                                     <div className="min-w-0">
                                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block">{t('booking.search.guests')}</span>
-                                        <span className="text-sm font-extrabold text-slate-800 block">
+                                        <span className="text-sm font-extrabold text-slate-800 block whitespace-nowrap truncate">
                                             {adults + children} {adults + children === 1 ? 'Guest' : 'Guests'}
                                         </span>
                                         <span className="text-xs text-slate-500 block truncate">

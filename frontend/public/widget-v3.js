@@ -268,6 +268,10 @@
         var BTN_H = '76px';
 
         function isMobileView() { return window.innerWidth <= 768; }
+        // Closed launcher is icon-only on phones: keep the (transparent) iframe
+        // that small too, or it swallows taps on the host page under it.
+        function closedWidth() { return isMobileView() ? '112px' : BTN_W; }
+        var chatOpen = false;
         function bottomFor() { return isMobileView() ? 16 : (hasBookingWidget ? 110 : 24); }
         function rightFor() { return isMobileView() ? 10 : 20; }
 
@@ -324,6 +328,7 @@
 
         function positionChat() {
             if (!chatIframe) return;
+            if (!chatOpen) chatIframe.style.width = closedWidth();
             chatIframe.style.bottom = bottomFor() + 'px';
             chatIframe.style.right = rightFor() + 'px';
         }
@@ -341,7 +346,7 @@
                 'allow-same-origin allow-scripts allow-forms allow-popups allow-popups-to-escape-sandbox allow-storage-access-by-user-activation'
             );
             chatIframe.style.cssText =
-                'position:fixed;left:auto;top:auto;width:' + BTN_W + ';height:' + BTN_H + ';' +
+                'position:fixed;left:auto;top:auto;width:' + closedWidth() + ';height:' + BTN_H + ';' +
                 'border:none;z-index:99999;background:transparent;color-scheme:normal;box-shadow:none;' +
                 'opacity:0;transition:opacity .3s ease,width .3s ease,height .3s ease;';
             positionChat();
@@ -362,13 +367,15 @@
                     chatReveal();
                 } else if (data.type === 'CHAT_OPEN') {
                     chatReveal();
+                    chatOpen = true;
                     chatIframe.style.width = isMobileView() ? '95vw' : '400px';
                     chatIframe.style.height = isMobileView() ? '80vh' : '650px';
                     chatIframe.style.borderRadius = '16px';
                     chatIframe.style.boxShadow = '0 25px 50px -12px rgba(0,0,0,.25)';
                 } else if (data.type === 'CHAT_CLOSE') {
                     chatReveal();
-                    chatIframe.style.width = BTN_W;
+                    chatOpen = false;
+                    chatIframe.style.width = closedWidth();
                     chatIframe.style.height = BTN_H;
                     chatIframe.style.borderRadius = '0';
                     chatIframe.style.boxShadow = 'none';
