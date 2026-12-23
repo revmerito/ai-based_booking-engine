@@ -21,7 +21,7 @@ type Supabase struct {
 
 // NewSupabase returns a client; base is SUPABASE_URL, key the service-role key.
 func NewSupabase(base, key string) *Supabase {
-	return &Supabase{base: strings.TrimRight(base, "/"), key: key, client: &http.Client{Timeout: 20 * time.Second}}
+	return &Supabase{base: strings.TrimRight(base, "/"), key: key, client: &http.Client{Timeout: 60 * time.Second}}
 }
 
 // supabaseError keeps the provider message for logs and duplicate detection.
@@ -130,17 +130,72 @@ func (s *Supabase) DeleteUser(ctx context.Context, id string) error {
 	return s.call(ctx, http.MethodDelete, "/auth/v1/admin/users/"+url.PathEscape(id), nil, nil)
 }
 
+// CreateInvitedUser creates (or finds) the owner's auth account without
+// sending any email, so provisioning never waits on SMTP. generate_link with
+// type "invite" creates the user and returns immediately.
+func (s *Supabase) CreateInvitedUser(ctx context.Context, email string, data map[string]any, redirect string) (string, error) {
+	var res struct {
+		ID   string `json:"id"`
+		User struct {
+			ID string `json:"id"`
+		} `json:"user"`
+	}
+	body := map[string]any{"type": "invite", "email": email, "data": data}
+	if redirect != "" {
+		body["redirect_to"] = redirect
+	}
+	err := s.call(ctx, http.MethodPost, "/auth/v1/admin/generate_link", body, &res)
+	if err == nil {
+		if res.ID != "" {
+			return res.ID, nil
+		}
+		if res.User.ID != "" {
+			return res.User.ID, nil
+		}
+	}
+	// Already registered (an earlier attempt or an orphaned account): reuse it.
+	existing, lookupErr := s.findUserByEmail(ctx, email)
+	if lookupErr == nil && existing != "" {
+		return existing, nil
+	}
+	if err == nil {
+		err = fmt.Errorf("supabase returned no user id")
+	}
+	return "", err
+}
+
+// SendSetPasswordEmail emails the "set your password" link. It goes through the
+// project's SMTP and can be slow, so callers run it in the background.
+func (s *Supabase) SendSetPasswordEmail(ctx context.Context, email, redirect string) error {
+	query := ""
+	if redirect != "" {
+		query = "?redirect_to=" + url.QueryEscape(redirect)
+	}
+	return s.call(ctx, http.MethodPost, "/auth/v1/recover"+query, map[string]any{"email": email}, nil)
+}
+
 // InviteUser creates the auth user and sends the "set your password" email.
 func (s *Supabase) InviteUser(ctx context.Context, email string, data map[string]any, redirect string) (string, error) {
 	var u authUser
-	path := "/auth/v1/invite"
+	query := ""
 	if redirect != "" {
-		path += "?redirect_to=" + url.QueryEscape(redirect)
+		query = "?redirect_to=" + url.QueryEscape(redirect)
 	}
-	if err := s.call(ctx, http.MethodPost, path, map[string]any{"email": email, "data": data}, &u); err != nil {
+	err := s.call(ctx, http.MethodPost, "/auth/v1/invite"+query, map[string]any{"email": email, "data": data}, &u)
+	if err == nil {
+		return u.ID, nil
+	}
+	// The auth account may already exist: a previous attempt whose invite
+	// email was slow (the request timed out after Supabase created the user),
+	// or an orphaned account. Re-use it and send a "set password" email.
+	existing, lookupErr := s.findUserByEmail(ctx, email)
+	if lookupErr != nil || existing == "" {
 		return "", err
 	}
-	return u.ID, nil
+	if recErr := s.call(ctx, http.MethodPost, "/auth/v1/recover"+query, map[string]any{"email": email}, nil); recErr != nil {
+		return "", fmt.Errorf("account exists but the set-password email failed: %w", recErr)
+	}
+	return existing, nil
 }
 
 const publicBucket = "hotel-assets"

@@ -79,7 +79,8 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
 
   const mutation = useMutation({
     mutationFn: (data: ProvisionPayload) =>
-      apiClient.post<ProvisionResult>('/superadmin/hotels/provision', data),
+      // Supabase sends the invite email synchronously; allow for slow SMTP.
+      apiClient.post<ProvisionResult>('/superadmin/hotels/provision', data, { timeout: 90000 }),
     onSuccess: (data) => {
       setResult(data);
       qc.invalidateQueries({ queryKey: ['superadmin-hotels'] });

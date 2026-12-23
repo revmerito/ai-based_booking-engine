@@ -89,6 +89,7 @@ type fakeSupabase struct {
 	created   []string
 	deleted   []string
 	invited   []string
+	recovered []string
 	removed   []string
 	objects   []storageObject
 	srv       *httptest.Server
@@ -119,6 +120,12 @@ func newFakeSupabase() *fakeSupabase {
 			id := fmt.Sprintf("00000000-0000-0000-0000-%012d", f.idCounter)
 			f.created = append(f.created, fmt.Sprint(m["email"]))
 			_ = json.NewEncoder(w).Encode(map[string]string{"id": id, "email": fmt.Sprint(m["email"])})
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/admin/generate_link":
+			f.idCounter++
+			f.invited = append(f.invited, fmt.Sprint(m["email"]))
+			_ = json.NewEncoder(w).Encode(map[string]string{"id": fmt.Sprintf("00000000-0000-0000-0000-%012d", f.idCounter)})
+		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/recover":
+			f.recovered = append(f.recovered, fmt.Sprint(m["email"]))
 		case r.Method == http.MethodPost && r.URL.Path == "/auth/v1/invite":
 			f.idCounter++
 			f.invited = append(f.invited, fmt.Sprint(m["email"]))
@@ -418,7 +425,7 @@ func TestUsersAndProvisioning(t *testing.T) {
 
 	f.supa.failNext = true
 	code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Hill Top", "owner_name": "Ann", "owner_email": "ann@hill.com", "plan_name": "pro"})
-	if code != 502 || f.scalar(`SELECT count(*) FROM hotels WHERE name='Hill Top'`).(int64) != 0 {
+	if code != 422 || f.scalar(`SELECT count(*) FROM hotels WHERE name='Hill Top'`).(int64) != 0 {
 		t.Fatalf("failed invite left data: %d %v", code, body)
 	}
 	code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Hill Top", "owner_name": "Ann", "owner_email": "ann@hill.com", "plan_name": "pro"})

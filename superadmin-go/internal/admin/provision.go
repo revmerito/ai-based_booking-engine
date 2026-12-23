@@ -154,12 +154,14 @@ VALUES(gen_random_uuid()::text,$1,$2,'active','paid',timezone('utc',now()),$3,$4
 	if body.RedirectURL != nil && *body.RedirectURL != "" {
 		redirect = *body.RedirectURL
 	}
-	// The invite creates the Supabase auth user and emails the owner. If it
-	// fails nothing is committed, so no hotel exists without a way to log in.
-	authID, err := s.supa.InviteUser(ctx, body.OwnerEmail, map[string]any{"name": body.OwnerName, "hotel_id": hotelID}, redirect)
+	// Create the owner's auth account first (fast, no email). If that fails
+	// nothing is committed, so no hotel exists without a way to log in. The
+	// set-password email is sent after commit, in the background.
+	authID, err := s.supa.CreateInvitedUser(ctx, body.OwnerEmail, map[string]any{"name": body.OwnerName, "hotel_id": hotelID}, redirect)
 	if err != nil {
-		s.logger.Error("supabase invite failed", "error", err)
-		return nil, errf(502, "Supabase invite email failed. Please check Supabase SMTP settings.")
+		s.logger.Error("supabase owner account creation failed", "error", err)
+		// 422, not 502: proxies replace 5xx bodies with their own error page.
+		return nil, errf(422, "The owner's login account could not be created, so the hotel was not created. Please try again.")
 	}
 	if authID != "" {
 		if _, err = tx.Exec(ctx, `UPDATE users SET supabase_id=$2 WHERE id=$1`, userID, authID); err != nil {
@@ -167,7 +169,7 @@ VALUES(gen_random_uuid()::text,$1,$2,'active','paid',timezone('utc',now()),$3,$4
 			return nil, err
 		}
 	}
-	desc := fmt.Sprintf("Provisioned hotel '%s' (slug=%s, plan=%s) for owner '%s' <%s>. Supabase invite sent.", body.HotelName, slug, plan, body.OwnerName, body.OwnerEmail)
+	desc := fmt.Sprintf("Provisioned hotel '%s' (slug=%s, plan=%s) for owner '%s' <%s>. Set-password email queued.", body.HotelName, slug, plan, body.OwnerName, body.OwnerEmail)
 	if err = audit(ctx, tx, r.admin, hotelID, "PROVISION_HOTEL", desc, s.clientIP(r.Request)); err != nil {
 		s.deleteAuthUser(authID)
 		return nil, err
@@ -176,11 +178,24 @@ VALUES(gen_random_uuid()::text,$1,$2,'active','paid',timezone('utc',now()),$3,$4
 		s.deleteAuthUser(authID)
 		return nil, err
 	}
+	go s.sendSetPasswordEmail(body.OwnerEmail, redirect)
 	return created{object{
-		"message":  fmt.Sprintf("Hotel '%s' provisioned. Invite email sent to %s.", body.HotelName, body.OwnerEmail),
+		"message":  fmt.Sprintf("Hotel '%s' created. A set-password email is on its way to %s.", body.HotelName, body.OwnerEmail),
 		"hotel_id": hotelID, "hotel_slug": slug, "owner_email": body.OwnerEmail, "plan": plan,
 		"subscription_end_date": end.Format("2006-01-02T15:04:05.999999"),
 	}}, nil
+}
+
+// sendSetPasswordEmail emails the owner outside the request so slow SMTP never
+// blocks the console. Failures are logged; the owner can use "Forgot password".
+func (s *Server) sendSetPasswordEmail(email, redirect string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+	defer cancel()
+	// Re-inviting an unconfirmed invited user sends the proper invite email;
+	// InviteUser falls back to a password-reset email for confirmed accounts.
+	if _, err := s.supa.InviteUser(ctx, email, nil, redirect); err != nil {
+		s.logger.Warn("set-password email failed", "error", err)
+	}
 }
 
 // deleteAuthUser removes an auth account created for a write that was rolled back.
