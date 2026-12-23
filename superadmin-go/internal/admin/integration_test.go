@@ -466,3 +466,80 @@ func TestDeleteHotelAndSweep(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 }
+
+func TestTeamTiersAndOwnerOnlyActions(t *testing.T) {
+	f := newFixture(t)
+	admin := f.token("sub-admin", "founder@staybooker.ai")
+	code, body, _ := f.do("POST", "/api/v1/superadmin/employees", admin, map[string]any{"email": "ops@staybooker.ai", "name": "Ops", "password": "pw"})
+	if code != 200 || body["admin_tier"] != "support" {
+		t.Fatalf("default tier %d %v", code, body)
+	}
+	opsID := body["id"].(string)
+	if f.scalar(`SELECT role_tier FROM super_admin_roles WHERE user_id=$1`, opsID) != "support" {
+		t.Fatal("tier row missing")
+	}
+	if code, _, _ = f.do("PATCH", "/api/v1/superadmin/users/"+opsID+"/tier", f.token("sub-viewer", "viewer@staybooker.ai"), map[string]any{"role_tier": "owner"}); code != 403 {
+		t.Fatalf("non-master tier change %d", code)
+	}
+	if code, body, _ = f.do("PATCH", "/api/v1/superadmin/users/"+opsID+"/tier", admin, map[string]any{"role_tier": "ops"}); code != 200 {
+		t.Fatalf("tier change %d %v", code, body)
+	}
+	_, _, users := f.do("GET", "/api/v1/superadmin/users?role=SUPER_ADMIN", admin, nil)
+	tiers := map[string]any{}
+	for _, u := range users {
+		m := u.(map[string]any)
+		tiers[m["email"].(string)] = m["admin_tier"]
+	}
+	if tiers["ops@staybooker.ai"] != "ops" || tiers["founder@staybooker.ai"] != "owner" || tiers["viewer@staybooker.ai"] != "viewer" {
+		t.Fatalf("tiers %v", tiers)
+	}
+	// An ops employee (support desk) can edit hotels and plans, not destroy or touch secrets.
+	authID := f.scalar(`SELECT supabase_id FROM users WHERE id=$1`, opsID).(string)
+	ops := f.token(authID, "ops@staybooker.ai")
+	if code, _, _ = f.do("PATCH", "/api/v1/superadmin/hotels/h1", ops, map[string]any{"feature_custom_widget": true}); code != 200 {
+		t.Fatalf("ops feature toggle %d", code)
+	}
+	if code, body, _ = f.do("PATCH", "/api/v1/superadmin/hotels/h1", ops, map[string]any{"settings": map[string]any{"razorpay_key_secret": "x"}}); code != 403 {
+		t.Fatalf("ops secret write %d %v", code, body)
+	}
+	if code, _, _ = f.do("PATCH", "/api/v1/superadmin/hotels/h1", ops, map[string]any{"settings": map[string]any{"razorpay_key_secret": secretKeep, "locked_modules": []string{"/rate-shopper"}}}); code != 200 {
+		t.Fatalf("ops keep-secret + module lock %d", code)
+	}
+	for _, c := range []struct{ method, path string }{{"DELETE", "/api/v1/superadmin/hotels/h1"}, {"POST", "/api/v1/superadmin/impersonate/h1"}} {
+		if code, _, _ = f.do(c.method, c.path, ops, map[string]any{}); code != 403 {
+			t.Fatalf("ops %s %s got %d", c.method, c.path, code)
+		}
+	}
+	if f.scalar(`SELECT settings::jsonb->'locked_modules'->>0 FROM hotels WHERE id='h1'`) != "/rate-shopper" {
+		t.Fatal("module lock not saved")
+	}
+}
+
+func TestSubscriptionManagement(t *testing.T) {
+	f := newFixture(t)
+	admin, viewer := f.token("sub-admin", "founder@staybooker.ai"), f.token("sub-viewer", "viewer@staybooker.ai")
+	if code, _, _ := f.do("PUT", "/api/v1/superadmin/hotels/h1/subscription", viewer, map[string]any{"plan_name": "Pro", "end_date": "2027-12-31"}); code != 403 {
+		t.Fatalf("viewer write %d", code)
+	}
+	code, body, _ := f.do("PUT", "/api/v1/superadmin/hotels/h1/subscription", admin, map[string]any{"plan_name": "Enterprise", "status": "active", "payment_status": "paid", "end_date": "2027-12-31", "amount": 45000, "whatsapp_credits": 9000})
+	if code != 200 || body["plan_name"] != "Enterprise" || body["whatsapp_credits"] != 9000.0 || body["ai_hotelier_daily_limit"] != 200000.0 {
+		t.Fatalf("update %d %v", code, body)
+	}
+	if f.scalar(`SELECT count(*) FROM subscriptions WHERE hotel_id='h1'`).(int64) != 1 {
+		t.Fatal("update created a new row")
+	}
+	code, body, _ = f.do("PUT", "/api/v1/superadmin/hotels/h1/subscription", admin, map[string]any{"plan_name": "Pro", "end_date": "2028-01-31", "renew": true})
+	if code != 200 || body["status"] != "active" {
+		t.Fatalf("renew %d %v", code, body)
+	}
+	code, got, _ := f.do("GET", "/api/v1/superadmin/hotels/h1/subscription", admin, nil)
+	if code != 200 || len(got["history"].([]any)) != 2 || got["current"].(map[string]any)["plan_name"] != "Pro" {
+		t.Fatalf("history %d %v", code, got)
+	}
+	if code, _, _ = f.do("PUT", "/api/v1/superadmin/hotels/h1/subscription", admin, map[string]any{"plan_name": "Pro", "end_date": "nope"}); code != 422 {
+		t.Fatalf("bad date %d", code)
+	}
+	if code, _, _ = f.do("PUT", "/api/v1/superadmin/hotels/missing/subscription", admin, map[string]any{"plan_name": "Pro", "end_date": "2027-01-01"}); code != 404 {
+		t.Fatalf("missing hotel %d", code)
+	}
+}

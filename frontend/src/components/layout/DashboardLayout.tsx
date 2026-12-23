@@ -1,3 +1,4 @@
+import { isModuleLocked } from '@/core/lib/moduleLocks';
 import { Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { ShieldX, Loader2, LogOut, MessageSquare, AlertCircle, Lock } from 'lucide-react';
 import { useAuth } from '@/core/contexts/AuthContext';
@@ -219,12 +220,14 @@ export function DashboardLayout() {
 
     // Check hotel specific feature locks
     if (currentPath === '/agent' && !hotel?.feature_ai_agent) return false;
+    if (isModuleLocked(hotel, currentPath)) return false;
 
     return true;
   };
 
   const allowedPaths = permissions.filter((p: string) => {
     if (p === '/agent' && !hotel?.feature_ai_agent) return false;
+    if (isModuleLocked(hotel, p)) return false;
     return true;
   });
   

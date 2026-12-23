@@ -94,6 +94,10 @@ func (s *Server) authenticate(ctx context.Context, r *http.Request, gate gateKin
 // loadPermissions resolves the sub-role. No (active) SuperAdminRole row means
 // founder/owner access, exactly as in get_effective_permissions().
 func (s *Server) loadPermissions(ctx context.Context, a *adminUser) error {
+	if a.IsMaster { // founders always keep full access
+		a.Tier, a.Permissions, a.IsOwner = "owner", []string{"*"}, true
+		return nil
+	}
 	role, err := one(ctx, s.db, `SELECT jsonb_build_object('tier',role_tier,'permissions',COALESCE(permissions::jsonb,'[]'::jsonb),'is_active',is_active) FROM super_admin_roles WHERE user_id=$1 LIMIT 1`, a.ID)
 	if err != nil {
 		return err
@@ -159,5 +163,5 @@ func (s *Server) myAccess(_ http.ResponseWriter, r *request) (any, error) {
 			tabs = append(tabs, t.tab)
 		}
 	}
-	return map[string]any{"tier": r.admin.Tier, "permissions": r.admin.Permissions, "is_owner": r.admin.IsOwner, "allowed_tabs": tabs}, nil
+	return map[string]any{"tier": r.admin.Tier, "permissions": r.admin.Permissions, "is_owner": r.admin.IsOwner, "is_master": r.admin.IsMaster, "allowed_tabs": tabs}, nil
 }

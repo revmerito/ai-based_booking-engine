@@ -18,6 +18,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/core/api/client';
 import { toast } from 'sonner';
 import { cn } from '@/core/lib/utils';
+import { HotelPlanPanel, HotelModuleLocks } from '@/superadmin/components/HotelPlanPanel';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 interface HotelWorkspaceProps {
@@ -386,6 +387,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
             <Tabs defaultValue="features" className="space-y-5">
                 <TabsList className="rounded-xl bg-muted/50 p-1 flex-wrap h-auto gap-1">
                     <TabsTrigger value="features" className="rounded-lg text-xs font-bold">Features</TabsTrigger>
+                    <TabsTrigger value="plan" className="rounded-lg text-xs font-bold">Plan & Billing</TabsTrigger>
                     <TabsTrigger value="integrations" className="rounded-lg text-xs font-bold">Integrations</TabsTrigger>
                     <TabsTrigger value="permissions" className="rounded-lg text-xs font-bold">Permissions</TabsTrigger>
                     <TabsTrigger value="users" className="rounded-lg text-xs font-bold">Users</TabsTrigger>
@@ -393,6 +395,9 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                 </TabsList>
 
                 {/* ── PLAN & BILLING ── */}
+                <TabsContent value="plan" className="mt-0">
+                    <HotelPlanPanel hotelId={hotel.id} />
+                </TabsContent>
 
                 {/* ── FEATURES ── */}
                 <TabsContent value="features" className="mt-0">
@@ -426,6 +431,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                         })}
                         </div>
                     </div>
+                    <div className="mt-4"><HotelModuleLocks hotel={hotel} /></div>
                 </TabsContent>
 
                 {/* ── INTEGRATIONS ── */}

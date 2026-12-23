@@ -1,4 +1,5 @@
 // Main Application Sidebar — Professional Light Design with Dark Mode
+import { isModuleLocked } from '@/core/lib/moduleLocks';
 import { useLocation } from 'react-router-dom';
 import {
   LayoutDashboard, Bed, IndianRupee, Calendar, BookOpen,
@@ -93,6 +94,7 @@ export function AppSidebar() {
 
     // Check hotel specific feature locks
     if (item.url === '/agent' && !hotel?.feature_ai_agent) return false;
+    if (isModuleLocked(hotel, item.url)) return false;
 
     return true;
   };

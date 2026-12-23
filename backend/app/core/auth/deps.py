@@ -3,7 +3,7 @@ Authentication Dependencies
 Protected routes ke liye current user retrieve karta hai.
 """
 from typing import Annotated
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
@@ -209,15 +209,50 @@ async def get_current_user(
     return user
 
 
+# Dashboard modules Staybooker staff can lock per hotel from the Super Admin
+# console (hotel.settings.locked_modules). Maps module → API path prefixes it owns.
+LOCKABLE_MODULE_API_PREFIXES = {
+    "/analytics": ("/api/v1/analytics/dashboard", "/api/v1/analytics/reports"),
+    "/reports": ("/api/v1/reports",),
+    "/rate-shopper": ("/api/v1/competitors",),
+    "/reviews": ("/api/v1/integration/google",),
+    "/channel-settings": ("/api/v1/channel-manager",),
+    "/loyalty": ("/api/v1/loyalty",),
+    "/addons": ("/api/v1/addons",),
+    "/revenue/pricing": ("/api/v1/revenue/pricing-rules",),
+    "/revenue/recovery": ("/api/v1/revenue/recovery",),
+}
+
+
+def locked_module_for(hotel, path: str, method: str):
+    """Return the locked module a request belongs to, or None."""
+    locked = ((getattr(hotel, "settings", None) or {}).get("locked_modules") or []) if hotel else []
+    for module in locked:
+        for prefix in LOCKABLE_MODULE_API_PREFIXES.get(module, ()):
+            if path.startswith(prefix):
+                # Add-on reads feed the booking dialogs; only management is locked.
+                if module == "/addons" and method == "GET":
+                    return None
+                return module
+    return None
+
+
 async def get_current_active_user(
     current_user: Annotated[User, Depends(get_current_user)],
     token: Annotated[str, Depends(oauth2_scheme)],
+    request: Request,
 ) -> User:
     """Shortcut dependency for active user"""
     if not current_user.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is deactivated")
     if current_user.hotel and not current_user.hotel.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Hotel is deactivated")
+    role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
+    if role != "SUPER_ADMIN" and locked_module_for(current_user.hotel, request.url.path, request.method):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="This feature is locked for your property. Contact Staybooker to enable it.",
+        )
 
     # Check if token has been force-revoked by superadmin
     token_prefix = token[:16] if token else ""

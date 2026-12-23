@@ -31,7 +31,8 @@ func (s *Server) listUsers(_ http.ResponseWriter, r *request) (any, error) {
 		args = append(args, "%"+strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(term)+"%")
 		where = append(where, fmt.Sprintf("(u.email ILIKE $%d OR u.name ILIKE $%d)", len(args), len(args)))
 	}
-	sql := `SELECT jsonb_build_object('id',u.id,'name',u.name,'email',u.email,'role',u.role::text,'hotel_id',u.hotel_id,'hotel_name',COALESCE(h.name,'Platform / Super Admin'),'is_active',u.is_active,'created_at',u.created_at) FROM users u LEFT JOIN hotels h ON h.id=u.hotel_id WHERE ` + strings.Join(where, " AND ") + ` ORDER BY u.created_at DESC NULLS LAST`
+	sql := `SELECT jsonb_build_object('id',u.id,'name',u.name,'email',u.email,'role',u.role::text,'hotel_id',u.hotel_id,'hotel_name',COALESCE(h.name,'Platform / Super Admin'),'is_active',u.is_active,'created_at',u.created_at,
+  'admin_tier',CASE WHEN u.role::text='SUPER_ADMIN' THEN COALESCE(CASE WHEN r.is_active THEN r.role_tier END,'owner') END) FROM users u LEFT JOIN hotels h ON h.id=u.hotel_id LEFT JOIN super_admin_roles r ON r.user_id=u.id WHERE ` + strings.Join(where, " AND ") + ` ORDER BY u.created_at DESC NULLS LAST`
 	if raw := q.Get("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 500 {
@@ -199,6 +200,7 @@ type newUser struct {
 	Name     string `json:"name"`
 	Password string `json:"password"`
 	Role     string `json:"role"`
+	RoleTier string `json:"role_tier"`
 }
 
 func (s *Server) createEmployee(_ http.ResponseWriter, r *request) (any, error) {
@@ -213,6 +215,13 @@ func (s *Server) createEmployee(_ http.ResponseWriter, r *request) (any, error) 
 	email := strings.ToLower(strings.TrimSpace(body.Email))
 	if !validEmail(email) || strings.TrimSpace(body.Name) == "" || body.Password == "" {
 		return nil, errf(422, "email, name and password are required")
+	}
+	tier := strings.ToLower(strings.TrimSpace(body.RoleTier))
+	if tier == "" {
+		tier = "support" // least privilege by default
+	}
+	if !validTier(tier) {
+		return nil, errf(400, "Invalid role. Choose owner, ops, support, finance or viewer")
 	}
 	var exists bool
 	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(email)=$1)`, email).Scan(&exists); err != nil {
@@ -243,7 +252,10 @@ func (s *Server) createEmployee(_ http.ResponseWriter, r *request) (any, error) 
 		u, err = one(ctx, tx, `INSERT INTO users(id,email,name,role,supabase_id,hashed_password,hotel_id,is_active,created_at,updated_at) VALUES(gen_random_uuid()::text,$1,$2,'SUPER_ADMIN',$3,$4,NULL,true,timezone('utc',now()),timezone('utc',now())) RETURNING jsonb_build_object('id',id,'email',email,'name',name,'role',role::text)`, email, body.Name, authID, hash)
 	}
 	if err == nil {
-		err = audit(ctx, tx, r.admin, "", "CREATE_EMPLOYEE", fmt.Sprintf("Added Staybooker employee '%s' as SUPER_ADMIN", email), s.clientIP(r.Request))
+		err = writeTier(ctx, tx, r.admin, str(u, "id"), email, tier)
+	}
+	if err == nil {
+		err = audit(ctx, tx, r.admin, "", "CREATE_EMPLOYEE", fmt.Sprintf("Added Staybooker employee '%s' as SUPER_ADMIN (%s)", email, tier), s.clientIP(r.Request))
 	}
 	if err == nil {
 		err = tx.Commit(ctx)
@@ -256,6 +268,7 @@ func (s *Server) createEmployee(_ http.ResponseWriter, r *request) (any, error) 
 		s.logger.Error("saving employee failed", "error", err)
 		return nil, errf(500, "Failed to save employee. Please try again.")
 	}
+	u["admin_tier"] = tier
 	u["message"] = fmt.Sprintf("Employee account created. %s can now login at superadmin.staybooker.ai", email)
 	return u, nil
 }

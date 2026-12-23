@@ -305,6 +305,22 @@ func (s *Server) updateHotel(_ http.ResponseWriter, r *request) (any, error) {
 		}
 	}
 
+	// Payment/AI/messaging secrets are owner-only (superadmin.secrets.write).
+	wantsSecret := false
+	if v, ok := body["ai_api_key"].(string); ok && v != "" && v != secretKeep {
+		wantsSecret = true
+	}
+	if incoming, ok := body["settings"].(map[string]any); ok {
+		for k, v := range incoming {
+			if sv, _ := v.(string); settingsSecretFields[k] && sv != "" && sv != secretKeep {
+				wantsSecret = true
+			}
+		}
+	}
+	if wantsSecret && !permissionGranted(r.admin.Permissions, "superadmin.secrets.write") {
+		return nil, errf(403, "Your admin role does not permit this action (superadmin.secrets.write)")
+	}
+
 	settings := nested(hotel, "settings")
 	settingsChanged := false
 	hints := object{}

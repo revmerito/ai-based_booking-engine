@@ -12,18 +12,38 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/core/api/client';
 import { toast } from 'sonner';
 
+// Internal team roles (see superadmin-go/internal/admin/tiers.go).
+const TEAM_TIERS = [
+    { id: 'support', label: 'Support', desc: 'View hotels, users and plans' },
+    { id: 'ops', label: 'Operations', desc: 'Edit hotels, features, plans and hotel users' },
+    { id: 'finance', label: 'Finance', desc: 'View hotels, manage plans & billing' },
+    { id: 'viewer', label: 'Viewer', desc: 'Read-only' },
+    { id: 'owner', label: 'Owner (full access)', desc: 'Everything incl. delete, login-as and secrets' },
+];
+const tierLabel = (t?: string) => TEAM_TIERS.find(x => x.id === t)?.label ?? 'Owner (full access)';
+
 export function UsersTab() {
     const queryClient = useQueryClient();
     const [userSearchQuery, setUserSearchQuery] = useState('');
     const [addOpen, setAddOpen] = useState(false);
-    const [form, setForm] = useState({ name: '', email: '', password: '' });
+    const [form, setForm] = useState({ name: '', email: '', password: '', role_tier: 'support' });
+
+    const updateTierMutation = useMutation({
+        mutationFn: ({ id, role_tier }: { id: string; role_tier: string }) =>
+            apiClient.patch(`/superadmin/users/${id}/tier`, { role_tier }),
+        onSuccess: () => {
+            toast.success('Team role updated');
+            queryClient.invalidateQueries({ queryKey: ['superadmin-users'] });
+        },
+        onError: (err: any) => toast.error(err?.message || 'Failed to update team role'),
+    });
 
     const addEmployeeMutation = useMutation({
         mutationFn: () => apiClient.post('/superadmin/employees', { ...form, role: 'SUPER_ADMIN' }),
         onSuccess: (res: any) => {
             toast.success(res.message ?? 'Employee added successfully');
             setAddOpen(false);
-            setForm({ name: '', email: '', password: '' });
+            setForm({ name: '', email: '', password: '', role_tier: 'support' });
             queryClient.invalidateQueries({ queryKey: ['superadmin-users'] });
         },
         onError: (err: any) => toast.error(err?.message ?? 'Failed to add employee'),
@@ -80,7 +100,7 @@ export function UsersTab() {
                             <ShieldCheck className="w-5 h-5 text-indigo-600" /> Add Staybooker Employee
                         </DialogTitle>
                         <p className="text-xs text-muted-foreground mt-1">
-                            This person will get <strong>SUPER_ADMIN</strong> access and can login at superadmin.staybooker.ai
+                            This person joins the Staybooker team and can login at superadmin.staybooker.ai with the role you pick below
                         </p>
                     </DialogHeader>
                     <div className="space-y-4 py-2">
@@ -113,6 +133,16 @@ export function UsersTab() {
                                 onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
                             />
                             <p className="text-[10px] text-muted-foreground mt-1">Employee can change this after first login</p>
+                        </div>
+                        <div>
+                            <Label className="text-xs font-bold">Team Role</Label>
+                            <select
+                                className="mt-1 w-full h-10 rounded-xl border border-input bg-background px-3 text-sm"
+                                value={form.role_tier}
+                                onChange={e => setForm(f => ({ ...f, role_tier: e.target.value }))}
+                            >
+                                {TEAM_TIERS.map(t => <option key={t.id} value={t.id}>{t.label} — {t.desc}</option>)}
+                            </select>
                         </div>
                     </div>
                     <DialogFooter className="gap-2">
@@ -173,7 +203,7 @@ export function UsersTab() {
                                     </div>
                                     <div className="flex items-center gap-2">
                                         <Badge className={`rounded-lg px-2 py-0.5 text-[8px] uppercase tracking-wider border shadow-none bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/20 font-bold`}>
-                                            Super Admin
+                                            {tierLabel(u.admin_tier)}
                                         </Badge>
                                         <Badge className={`rounded-lg px-2 py-0.5 text-[8px] uppercase tracking-wider border shadow-none ${
                                             u.is_active 
@@ -192,6 +222,17 @@ export function UsersTab() {
                                                 <DropdownMenuLabel className="text-[10px] font-black text-muted-foreground uppercase tracking-widest px-3 py-2">User Actions</DropdownMenuLabel>
                                                 <DropdownMenuSeparator className="bg-muted/30" />
                                                 
+                                                <DropdownMenuLabel className="text-[9px] font-black text-muted-foreground uppercase tracking-wider px-3 py-1">Team Role</DropdownMenuLabel>
+                                                {TEAM_TIERS.map((t) => (
+                                                    <DropdownMenuItem
+                                                        key={t.id}
+                                                        className={`rounded-xl py-2 cursor-pointer font-semibold text-xs ${(u.admin_tier ?? 'owner') === t.id ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-foreground'}`}
+                                                        onClick={() => updateTierMutation.mutate({ id: u.id, role_tier: t.id })}
+                                                    >
+                                                        {t.label}
+                                                    </DropdownMenuItem>
+                                                ))}
+                                                <DropdownMenuSeparator className="bg-muted/30" />
                                                 <DropdownMenuLabel className="text-[9px] font-black text-muted-foreground uppercase tracking-wider px-3 py-1">Change Role</DropdownMenuLabel>
                                                 {['SUPER_ADMIN', 'OWNER', 'MANAGER', 'STAFF'].map((roleOpt) => (
                                                     <DropdownMenuItem 
