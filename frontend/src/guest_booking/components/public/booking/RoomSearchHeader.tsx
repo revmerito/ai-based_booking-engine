@@ -323,8 +323,10 @@ export function RoomSearchHeader({
     } else if (layoutStyle === 'floating') {
         containerClasses = "fixed bottom-6 left-6 right-6 z-50 bg-white/90 backdrop-blur-2xl p-4 sm:p-5 rounded-[28px] shadow-[0_30px_60px_-15px_rgba(0,0,0,0.2)] border border-white max-w-4xl mx-auto ring-1 ring-slate-900/5";
     } else if (layoutStyle === 'ota') {
-        containerClasses += "p-4 sm:p-6 lg:p-8 rounded-2xl shadow-[0_20px_40px_-15px_rgba(0,0,0,0.15)] max-w-5xl mx-auto";
-        containerStyle = { backgroundColor: themeColor, backgroundImage: `linear-gradient(135deg, ${themeColor}, ${themeColor}dd)` };
+        // Classic hotel-site search bar: a thin brand-coloured frame around
+        // plain white fields, one quiet type scale, a solid Search button.
+        containerClasses += "p-1.5 rounded-xl shadow-[0_8px_24px_-12px_rgba(15,23,42,0.35)] max-w-5xl mx-auto";
+        containerStyle = { backgroundColor: themeColor };
     } else if (layoutStyle === 'glassmorphism') {
         containerClasses += "bg-white/40 backdrop-blur-md border border-white/40 shadow-[0_8px_32px_0_rgba(31,38,135,0.07)] p-4 sm:p-6 rounded-[32px] max-w-5xl mx-auto";
     } else {
@@ -370,7 +372,7 @@ export function RoomSearchHeader({
                 </div>
             )}
 
-            <div className="flex flex-col sm:flex-row items-stretch gap-3 sm:gap-4">
+            <div className={cn("flex flex-col sm:flex-row items-stretch", isOta ? "gap-1.5" : "gap-3 sm:gap-4")}>
                 {/* Date Selector Popover (Check-In & Check-Out) */}
                 <Popover open={isCalendarOpen} onOpenChange={setIsCalendarOpen}>
                     <PopoverAnchor asChild>
@@ -379,10 +381,10 @@ export function RoomSearchHeader({
                             We split the hit areas into two buttons inside the PopoverTrigger so we can set activeDateType on click, 
                             using e.stopPropagation() so Radix doesn't accidentally auto-close it when we manually open it.
                         */}
-                        <div className="flex-[2] flex flex-row items-stretch gap-3">
+                        <div className={cn("flex-[2] flex flex-row items-stretch", isOta ? "gap-1.5" : "gap-3")}>
                             <button 
                                 className={isOta 
-                                    ? "flex-1 flex flex-col justify-center p-3 sm:p-4 bg-white rounded-xl shadow-[0_4px_15px_rgba(0,0,0,0.05)] text-left hover:bg-slate-50 transition-all relative min-h-[80px]"
+                                    ? "flex-1 flex items-center px-4 h-[64px] bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
                                     : "flex-1 flex items-center gap-3 p-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
                                 }
                                 style={isOta ? {} : { 
@@ -399,17 +401,14 @@ export function RoomSearchHeader({
                                 }}
                             >
                                 {isOta ? (
-                                    <div className="px-1 sm:px-2 w-full pr-6">
-                                        <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Check In</span>
-                                        <span className="text-2xl sm:text-3xl font-black text-slate-900 block leading-none">
-                                            {checkInDate ? format(checkInDate, 'dd') : '--'}
-                                            <span className="text-base sm:text-lg font-bold ml-1 text-slate-600">
-                                                {checkInDate ? format(checkInDate, 'MMM') : 'Select'}
+                                    <div className="flex items-center gap-3 w-full min-w-0">
+                                        <CalendarIcon className="w-5 h-5 text-slate-400 shrink-0" />
+                                        <div className="min-w-0">
+                                            <span className="block text-[11px] font-medium text-slate-500 leading-4">Check-in</span>
+                                            <span className="block text-[15px] font-semibold text-slate-900 leading-5 truncate">
+                                                {checkInDate ? format(checkInDate, 'EEE, d MMM yyyy') : 'Add date'}
                                             </span>
-                                        </span>
-                                        <span className="text-xs font-semibold text-slate-500 block mt-1">
-                                            {checkInDate ? format(checkInDate, 'EEEE') : 'Select Date'}
-                                        </span>
+                                        </div>
                                     </div>
                                 ) : (
                                     <>
@@ -432,7 +431,7 @@ export function RoomSearchHeader({
                             
                             <button
                                 className={isOta
-                                    ? "flex-1 flex flex-col justify-center p-3 sm:p-4 bg-white rounded-xl shadow-[0_4px_15px_rgba(0,0,0,0.05)] text-left hover:bg-slate-50 transition-all relative min-h-[80px]"
+                                    ? "flex-1 flex items-center px-4 h-[64px] bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
                                     : "flex-1 flex items-center gap-3 p-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
                                 }
                                 style={isOta ? {} : { 
@@ -450,17 +449,14 @@ export function RoomSearchHeader({
                                 }}
                             >
                                 {isOta ? (
-                                    <div className="px-1 sm:px-2 w-full pr-6">
-                                        <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Check Out</span>
-                                        <span className="text-2xl sm:text-3xl font-black text-slate-900 block leading-none">
-                                            {checkOutDate ? format(checkOutDate, 'dd') : '--'}
-                                            <span className="text-base sm:text-lg font-bold ml-1 text-slate-600">
-                                                {checkOutDate ? format(checkOutDate, 'MMM') : 'Select'}
+                                    <div className="flex items-center gap-3 w-full min-w-0">
+                                        <CalendarIcon className="w-5 h-5 text-slate-400 shrink-0" />
+                                        <div className="min-w-0">
+                                            <span className="block text-[11px] font-medium text-slate-500 leading-4">Check-out</span>
+                                            <span className="block text-[15px] font-semibold text-slate-900 leading-5 truncate">
+                                                {checkOutDate ? format(checkOutDate, 'EEE, d MMM yyyy') : 'Add date'}
                                             </span>
-                                        </span>
-                                        <span className="text-xs font-semibold text-slate-500 block mt-1">
-                                            {checkOutDate ? format(checkOutDate, 'EEEE') : 'Select Date'}
-                                        </span>
+                                        </div>
                                     </div>
                                 ) : (
                                     <>
@@ -531,7 +527,7 @@ export function RoomSearchHeader({
                     <PopoverTrigger asChild>
                         <button
                             className={isOta
-                                ? "flex-1 flex flex-col justify-center p-3 sm:p-4 bg-white rounded-xl shadow-[0_4px_15px_rgba(0,0,0,0.05)] text-left hover:bg-slate-50 transition-all relative min-h-[80px]"
+                                ? "flex-1 flex items-center px-4 h-[64px] bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
                                 : "flex-1 flex items-center gap-3 px-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
                             }
                             style={isOta ? {} : { 
@@ -542,16 +538,16 @@ export function RoomSearchHeader({
                             onClick={() => { setIsGuestOpen(!isGuestOpen); setIsCalendarOpen(false); }}
                         >
                             {isOta ? (
-                                <div className="px-1 sm:px-2 w-full pr-6">
-                                    <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Guests & Rooms</span>
-                                    <span className="text-2xl sm:text-3xl font-black text-slate-900 block leading-none flex items-baseline gap-1">
-                                        {adults + children}
-                                        <span className="text-base sm:text-lg font-bold">{adults + children === 1 ? 'Guest' : 'Guests'}</span>
-                                    </span>
-                                    <span className="text-xs font-semibold text-slate-500 block mt-1 truncate">
-                                        {roomsCount} Room{roomsCount !== 1 ? 's' : ''}
-                                    </span>
-                                    <ChevronDown className="w-5 h-5 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2" />
+                                <div className="flex items-center gap-3 w-full min-w-0 pr-6">
+                                    <User className="w-5 h-5 text-slate-400 shrink-0" />
+                                    <div className="min-w-0">
+                                        <span className="block text-[11px] font-medium text-slate-500 leading-4">Guests</span>
+                                        <span className="block text-[15px] font-semibold text-slate-900 leading-5 truncate">
+                                            {adults} adult{adults !== 1 ? 's' : ''}{children > 0 ? ` · ${children} child${children !== 1 ? 'ren' : ''}` : ''} · {roomsCount} room{roomsCount !== 1 ? 's' : ''}
+                                        </span>
+                                    </div>
+                                    <ChevronDown className="w-4 h-4 text-slate-400 absolute right-3 top-1/2 -translate-y-1/2"
+                                                 style={{ transform: isGuestOpen ? 'translateY(-50%) rotate(180deg)' : undefined, transition: 'transform 0.2s' }} />
                                 </div>
                             ) : (
                                 <>
@@ -643,16 +639,16 @@ export function RoomSearchHeader({
                 {/* Search Button */}
                 <button
                     className={isOta
-                        ? "h-[76px] sm:h-auto px-8 py-4 rounded-xl font-black text-xl flex items-center justify-center gap-2 shadow-[0_10px_25px_rgba(0,0,0,0.2)] transition-all duration-300 active:scale-[0.98] shrink-0 uppercase tracking-wide hover:shadow-[0_15px_35px_rgba(0,0,0,0.3)] hover:-translate-y-0.5"
+                        ? "h-[64px] px-8 rounded-lg text-white text-base font-semibold flex items-center justify-center gap-2 transition-[filter] hover:brightness-110 active:brightness-95 shrink-0"
                         : "h-[68px] px-10 rounded-[20px] text-white font-black text-[15px] flex items-center justify-center gap-2 shadow-[0_12px_30px_-5px_rgba(0,0,0,0.3)] hover:shadow-[0_18px_40px_-5px_rgba(0,0,0,0.4)] hover:-translate-y-1 active:translate-y-0 active:scale-[0.98] transition-all duration-300 shrink-0 border border-white/20 backdrop-blur-md"
                     }
                     style={isOta
-                        ? { backgroundColor: '#fff', color: themeColor }
+                        ? { backgroundColor: themeColor }
                         : { backgroundImage: `linear-gradient(135deg, ${themeColor}, ${themeColor}dd)` }
                     }
                     onClick={handleSearch}
                 >
-                    <Search className={isOta ? "w-6 h-6 stroke-[3]" : "w-5 h-5 stroke-[2.5] drop-shadow-sm"} />
+                    <Search className={isOta ? "w-5 h-5" : "w-5 h-5 stroke-[2.5] drop-shadow-sm"} />
                     Search
                 </button>
             </div>
