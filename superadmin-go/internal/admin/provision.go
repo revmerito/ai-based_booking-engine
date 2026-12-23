@@ -3,12 +3,15 @@ package admin
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/mail"
 	"regexp"
 	"strings"
 	"time"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type planDefaults struct {
@@ -80,6 +83,10 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 		// Password, when set, creates a ready-to-use login (team onboarding):
 		// no invite email is sent and the team shares the credentials.
 		Password string `json:"password"`
+		// ExistingOwner adds this property to an owner who already has a
+		// dashboard login (chains / multi-property owners): no new account,
+		// the owner switches between their hotels from the dashboard.
+		ExistingOwner bool `json:"existing_owner"`
 	}
 	if err := decode(r, &body); err != nil {
 		return nil, err
@@ -87,13 +94,13 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 	body.OwnerEmail = strings.TrimSpace(body.OwnerEmail)
 	body.HotelName = strings.TrimSpace(body.HotelName)
 	body.OwnerName = strings.TrimSpace(body.OwnerName)
-	if body.HotelName == "" || body.OwnerName == "" || !validEmail(body.OwnerEmail) {
+	if body.HotelName == "" || (body.OwnerName == "" && !body.ExistingOwner) || !validEmail(body.OwnerEmail) {
 		return nil, errf(422, "hotel_name, owner_name and a valid owner_email are required")
 	}
 	if body.PlanName == "" {
 		body.PlanName = "Basic"
 	}
-	if body.Password != "" {
+	if body.Password != "" && !body.ExistingOwner {
 		if err := validPassword(body.Password); err != nil {
 			return nil, err
 		}
@@ -109,11 +116,22 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 	}
 
 	var exists bool
-	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(email)=lower($1))`, body.OwnerEmail).Scan(&exists); err != nil {
+	var existingID, existingRole, existingName string
+	err := s.db.QueryRow(ctx, `SELECT id, role::text, COALESCE(name,'') FROM users WHERE lower(email)=lower($1)`, body.OwnerEmail).Scan(&existingID, &existingRole, &existingName)
+	found := err == nil
+	if err != nil && !errors.Is(err, pgx.ErrNoRows) {
 		return nil, err
 	}
-	if exists {
-		return nil, errf(409, "A user with this email already exists")
+	if body.ExistingOwner {
+		if !found {
+			return nil, errf(404, "No dashboard login exists for this email. Choose 'New owner' to create one.")
+		}
+		if !strings.EqualFold(existingRole, "OWNER") {
+			return nil, errf(409, "This email belongs to a %s account, not a hotel owner.", strings.ToLower(existingRole))
+		}
+		body.OwnerName, body.Password = existingName, ""
+	} else if found {
+		return nil, errf(409, "This email already has a Staybooker login. To add this property to the same owner, choose 'Existing owner'.")
 	}
 	var hotelID string
 	if err := s.db.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&hotelID); err != nil {
@@ -124,29 +142,32 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 	if body.RedirectURL != nil && *body.RedirectURL != "" {
 		redirect = *body.RedirectURL
 	}
-	// Create the owner's auth account BEFORE opening the transaction. Supabase's
-	// on_auth_user_created trigger inserts a public.users row for the same
-	// email; if our transaction already held an uncommitted owner row, that
-	// insert would block on the unique index until our request timed out.
-	meta := map[string]any{"name": body.OwnerName, "hotel_id": hotelID}
 	var authID string
-	var err error
-	if body.Password != "" {
-		authID, err = s.supa.CreateOrRecoverUser(ctx, body.OwnerEmail, body.Password, meta)
-	} else {
-		authID, err = s.supa.CreateInvitedUser(ctx, body.OwnerEmail, meta, redirect)
-	}
-	if err != nil || authID == "" {
-		s.logger.Error("supabase owner account creation failed", "error", err)
-		// 422, not 502: proxies replace 5xx bodies with their own error page.
-		return nil, errf(422, "The owner's login account could not be created, so the hotel was not created. Please try again.")
-	}
 	committed := false
-	defer func() {
-		if !committed {
-			s.deleteAuthUser(authID)
+	if body.ExistingOwner {
+		authID = existingID
+	} else {
+		// Create the owner's auth account BEFORE opening the transaction. Supabase's
+		// on_auth_user_created trigger inserts a public.users row for the same
+		// email; if our transaction already held an uncommitted owner row, that
+		// insert would block on the unique index until our request timed out.
+		meta := map[string]any{"name": body.OwnerName, "hotel_id": hotelID}
+		if body.Password != "" {
+			authID, err = s.supa.CreateOrRecoverUser(ctx, body.OwnerEmail, body.Password, meta)
+		} else {
+			authID, err = s.supa.CreateInvitedUser(ctx, body.OwnerEmail, meta, redirect)
 		}
-	}()
+		if err != nil || authID == "" {
+			s.logger.Error("supabase owner account creation failed", "error", err)
+			// 422, not 502: proxies replace 5xx bodies with their own error page.
+			return nil, errf(422, "The owner's login account could not be created, so the hotel was not created. Please try again.")
+		}
+		defer func() {
+			if !committed {
+				s.deleteAuthUser(authID)
+			}
+		}()
+	}
 
 	tx, err := s.begin(ctx)
 	if err != nil {
@@ -178,15 +199,18 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 		return nil, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO hotels(id,name,slug,primary_color,amenities,feature_ai_agent,feature_guest_bot,feature_ai_assistant,feature_new_booking,feature_color_palette,feature_custom_logo,feature_custom_widget,feature_google_ads,is_paused,address,contact,settings,photos,videos,is_active,created_at,updated_at,ai_provider,ai_model,chain_id)
-VALUES($5,$1,$2,'#d11026','[]',false,false,false,true,false,false,false,false,false,'{"city":"Unknown","country":"India"}','{}',$3,'[]','[]',true,timezone('utc',now()),timezone('utc',now()),'groq','llama-3.1-70b-versatile',$4)`, body.HotelName, slug, string(settings), chainID, hotelID); err != nil {
+VALUES($5,$1,$2,'#d11026','[]',false,false,false,true,false,false,false,false,false,'{"city":"Unknown","country":"India"}','{}',$3,'[]','[]',true,timezone('utc',now()),timezone('utc',now()),NULL,NULL,$4)`, body.HotelName, slug, string(settings), chainID, hotelID); err != nil {
 		return nil, fmt.Errorf("insert hotel: %w", err)
 	}
 	// The auth trigger may already have created this row (id = auth id); claim it.
-	if _, err = tx.Exec(ctx, `INSERT INTO users(id,email,name,role,hotel_id,hashed_password,is_active,supabase_id,created_at,updated_at)
+	// An existing owner keeps their row (and current hotel); they get a link.
+	if !body.ExistingOwner {
+		if _, err = tx.Exec(ctx, `INSERT INTO users(id,email,name,role,hotel_id,hashed_password,is_active,supabase_id,created_at,updated_at)
 VALUES($4,$1,$2,'OWNER',$3,'__supabase_managed__',true,$4,timezone('utc',now()),timezone('utc',now()))
 ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, role='OWNER', hotel_id=EXCLUDED.hotel_id, supabase_id=EXCLUDED.supabase_id, is_active=true, updated_at=EXCLUDED.updated_at`,
-		body.OwnerEmail, body.OwnerName, hotelID, authID); err != nil {
-		return nil, fmt.Errorf("insert owner: %w", err)
+			body.OwnerEmail, body.OwnerName, hotelID, authID); err != nil {
+			return nil, fmt.Errorf("insert owner: %w", err)
+		}
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO user_hotel_links(user_id,hotel_id,role,is_active,joined_at) VALUES($1,$2,'OWNER',true,timezone('utc',now())) ON CONFLICT (user_id,hotel_id) DO NOTHING`, authID, hotelID); err != nil {
 		return nil, fmt.Errorf("link owner: %w", err)
@@ -210,6 +234,9 @@ VALUES(gen_random_uuid()::text,$1,$2,'active','paid',timezone('utc',now()),$3,$4
 	if body.Password != "" {
 		login = "Login password set by staff."
 	}
+	if body.ExistingOwner {
+		login = "Added to the owner's existing login."
+	}
 	desc := fmt.Sprintf("Provisioned hotel '%s' (slug=%s, plan=%s) for owner '%s' <%s>. %s", body.HotelName, slug, plan, body.OwnerName, body.OwnerEmail, login)
 	if err = audit(ctx, tx, r.admin, hotelID, "PROVISION_HOTEL", desc, s.clientIP(r.Request)); err != nil {
 		return nil, err
@@ -219,14 +246,16 @@ VALUES(gen_random_uuid()::text,$1,$2,'active','paid',timezone('utc',now()),$3,$4
 	}
 	committed = true
 	message := fmt.Sprintf("Hotel '%s' created. Share the login details with %s.", body.HotelName, body.OwnerEmail)
-	if body.Password == "" {
+	if body.ExistingOwner {
+		message = fmt.Sprintf("Hotel '%s' added to %s's account. They can switch to it from the property menu in their dashboard.", body.HotelName, body.OwnerEmail)
+	} else if body.Password == "" {
 		go s.sendSetPasswordEmail(body.OwnerEmail, redirect)
 		message = fmt.Sprintf("Hotel '%s' created. A set-password email is on its way to %s.", body.HotelName, body.OwnerEmail)
 	}
 	return created{object{
 		"message":      message,
-		"password_set": body.Password != "",
-		"hotel_id":     hotelID, "hotel_slug": slug, "owner_email": body.OwnerEmail, "plan": plan,
+		"password_set": body.Password != "", "existing_owner": body.ExistingOwner,
+		"hotel_id": hotelID, "hotel_slug": slug, "owner_email": body.OwnerEmail, "plan": plan,
 		"subscription_end_date": end.Format("2006-01-02T15:04:05.999999"),
 	}}, nil
 }

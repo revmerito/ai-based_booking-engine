@@ -45,6 +45,7 @@ interface ProvisionPayload {
   plan_name: string;
   chain_id?: string;
   password?: string;
+  existing_owner?: boolean;
 }
 
 interface ProvisionResult {
@@ -55,6 +56,7 @@ interface ProvisionResult {
   plan: string;
   subscription_end_date: string;
   password_set?: boolean;
+  existing_owner?: boolean;
 }
 
 interface ProvisionHotelDialogProps {
@@ -81,7 +83,10 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
     plan_name: 'Basic',
   });
 
-  const { data: chains = [] } = useQuery<{ id: string; name: string }[]>({
+  // 'existing' = add this property to an owner who already has a login
+  // (chains / one owner with many hotels). No new account is created.
+  const [ownerMode, setOwnerMode] = useState<'new' | 'existing'>('new');
+  const { data: chains = [] } = useQuery<{ id: string; name: string; admins?: { email: string; name?: string }[] }[]>({
     queryKey: ['superadmin-chains'],
     queryFn: () => apiClient.get('/superadmin/chains'),
   });
@@ -103,6 +108,15 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (ownerMode === 'existing') {
+      if (!form.hotel_name.trim() || !form.owner_email.trim()) {
+        toast.error('Please fill in the hotel name and the owner\'s login email');
+        return;
+      }
+      const { owner_name: _ignored, ...rest } = form;
+      mutation.mutate({ ...rest, owner_name: '', existing_owner: true });
+      return;
+    }
     if (!form.hotel_name.trim() || !form.owner_name.trim() || !form.owner_email.trim()) {
       toast.error('Please fill in all required fields');
       return;
@@ -127,6 +141,7 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
     setResult(null);
     setForm({ hotel_name: '', owner_name: '', owner_email: '', plan_name: 'Basic' });
     setLoginMode('password');
+    setOwnerMode('new');
     setPassword(generatePassword());
     mutation.reset();
     onOpenChange(false);
@@ -143,7 +158,12 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
             </div>
             <div className="space-y-1.5">
               <h3 className="text-lg font-bold">Hotel Provisioned!</h3>
-              {result.password_set ? (
+              {result.existing_owner ? (
+                <p className="text-sm text-muted-foreground">
+                  Added to <span className="font-semibold text-foreground">{result.owner_email}</span>'s existing login.
+                  They switch to it from the property menu in their dashboard — no new password.
+                </p>
+              ) : result.password_set ? (
                 <p className="text-sm text-muted-foreground">
                   The owner can sign in now. Copy the login details and send them to the hotel.
                 </p>
@@ -177,7 +197,7 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                 </span>
               </div>
             </div>
-            {result.password_set && (
+            {result.password_set && !result.existing_owner && (
               <div className="w-full rounded-lg border border-emerald-200 bg-emerald-50/60 dark:border-emerald-900 dark:bg-emerald-950/20 p-4 text-left text-sm space-y-2">
                 <div className="flex justify-between gap-3">
                   <span className="text-muted-foreground">Login</span>
@@ -230,7 +250,30 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                 />
               </div>
 
+              {/* Owner: new login, or an owner who already has one */}
+              <div className="space-y-2">
+                <Label className="text-sm font-medium">Owner</Label>
+                <div className="grid grid-cols-2 gap-1 rounded-md border p-1 text-xs">
+                  {([['new', 'New owner'], ['existing', 'Existing owner (same login)']] as const).map(([mode, label]) => (
+                    <button
+                      key={mode}
+                      type="button"
+                      onClick={() => setOwnerMode(mode)}
+                      className={'rounded px-2 py-1.5 font-medium transition-colors ' + (ownerMode === mode ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:bg-muted')}
+                    >
+                      {label}
+                    </button>
+                  ))}
+                </div>
+                {ownerMode === 'existing' && (
+                  <p className="text-[11px] text-muted-foreground">
+                    For chains and owners with several hotels: the property is added to their current login and they switch hotels from the dashboard.
+                  </p>
+                )}
+              </div>
+
               {/* Owner Name */}
+              {ownerMode === 'new' && (
               <div className="space-y-1.5">
                 <Label htmlFor="ph-owner-name" className="flex items-center gap-1.5 text-sm font-medium">
                   <User className="h-3.5 w-3.5 text-muted-foreground" />
@@ -244,12 +287,13 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                   required
                 />
               </div>
+              )}
 
               {/* Owner Email */}
               <div className="space-y-1.5">
                 <Label htmlFor="ph-owner-email" className="flex items-center gap-1.5 text-sm font-medium">
                   <Mail className="h-3.5 w-3.5 text-muted-foreground" />
-                  Owner Email <span className="text-destructive">*</span>
+                  {ownerMode === 'existing' ? "Owner's Login Email" : 'Owner Email'} <span className="text-destructive">*</span>
                 </Label>
                 <Input
                   id="ph-owner-email"
@@ -262,6 +306,7 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
               </div>
 
               {/* Owner login */}
+              {ownerMode === 'new' && (
               <div className="space-y-2">
                 <Label className="flex items-center gap-1.5 text-sm font-medium">
                   <KeyRound className="h-3.5 w-3.5 text-muted-foreground" />
@@ -303,6 +348,7 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                   </p>
                 )}
               </div>
+              )}
 
               {/* Plan */}
               <div className="space-y-1.5">
@@ -333,7 +379,18 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                 <select
                   className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
                   value={form.chain_id || ''}
-                  onChange={e => setForm(f => ({ ...f, chain_id: e.target.value || undefined }))}
+                  onChange={e => {
+                    const chainId = e.target.value || undefined;
+                    setForm(f => {
+                      const admin = chains.find(c => c.id === chainId)?.admins?.[0];
+                      // A chain that already has an owner: add the hotel to that login.
+                      if (admin) {
+                        setOwnerMode('existing');
+                        return { ...f, chain_id: chainId, owner_email: admin.email };
+                      }
+                      return { ...f, chain_id: chainId };
+                    });
+                  }}
                 >
                   <option value="">Single property (independent hotel)</option>
                   {chains.map(c => <option key={c.id} value={c.id}>Part of chain: {c.name}</option>)}
@@ -353,7 +410,7 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                   ) : (
                     <>
                       <Send className="h-4 w-4" />
-                      {loginMode === 'password' ? 'Create Hotel' : 'Create & Send Invite'}
+                      {ownerMode === 'existing' ? 'Add to Owner' : loginMode === 'password' ? 'Create Hotel' : 'Create & Send Invite'}
                     </>
                   )}
                 </Button>

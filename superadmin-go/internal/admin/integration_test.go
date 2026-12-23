@@ -454,6 +454,20 @@ func TestUsersAndProvisioning(t *testing.T) {
 	if len(f.supa.invited) != invites || f.supa.created[len(f.supa.created)-1] != "bo@lake.com" {
 		t.Fatalf("password provisioning should create a confirmed user without an invite: %v %v", f.supa.invited, f.supa.created)
 	}
+	// Same owner, second property (chains / multi-property owners).
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Lake View Two", "owner_name": "Bo", "owner_email": "bo@lake.com", "password": "Welcome@123"}); code != 409 {
+		t.Fatalf("duplicate owner without existing_owner should be 409: %d %v", code, body)
+	}
+	created := len(f.supa.created)
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Lake View Two", "owner_email": "BO@lake.com", "existing_owner": true}); code != 201 || body["existing_owner"] != true {
+		t.Fatalf("add property to existing owner %d %v", code, body)
+	}
+	if len(f.supa.created) != created || f.scalar(`SELECT count(*) FROM user_hotel_links l JOIN users u ON u.id=l.user_id WHERE u.email='bo@lake.com' AND l.role='OWNER'`).(int64) != 2 {
+		t.Fatal("existing owner should be linked to both hotels without a new login")
+	}
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Nobody Inn", "owner_email": "nobody@inn.com", "existing_owner": true}); code != 404 {
+		t.Fatalf("existing_owner with unknown email should be 404: %d %v", code, body)
+	}
 	ownerID := f.scalar(`SELECT id FROM users WHERE email='bo@lake.com'`).(string)
 	if code, body, _ = f.do("POST", "/api/v1/superadmin/users/"+ownerID+"/password", admin, map[string]any{"password": "NewPass@456"}); code != 200 || len(f.supa.passwords) == 0 {
 		t.Fatalf("set password %d %v", code, body)
