@@ -73,7 +73,7 @@ func safeSettings(settings object) object {
 
 func (s *Server) listHotels(_ http.ResponseWriter, r *request) (any, error) {
 	ctx := r.Context()
-	hotels, err := many(ctx, s.db, `SELECT to_jsonb(h) FROM hotels h`)
+	hotels, err := many(ctx, s.db, `SELECT to_jsonb(h)||jsonb_build_object('_chain_name',c.name) FROM hotels h LEFT JOIN chains c ON c.id=h.chain_id`)
 	if err != nil {
 		return nil, err
 	}
@@ -119,6 +119,8 @@ func (s *Server) listHotels(_ http.ResponseWriter, r *request) (any, error) {
 			"feature_color_palette": h["feature_color_palette"], "feature_custom_logo": h["feature_custom_logo"], "feature_custom_widget": h["feature_custom_widget"],
 			"feature_google_ads": h["feature_google_ads"], "feature_ai_assistant": h["feature_ai_assistant"],
 			"role_permissions": rolePerms, "subscription": subscription,
+			"chain_id": h["chain_id"], "chain_name": h["_chain_name"],
+			"property_type": map[bool]string{true: "chain", false: "single"}[str(h, "chain_id") != ""],
 		})
 	}
 	return out, nil

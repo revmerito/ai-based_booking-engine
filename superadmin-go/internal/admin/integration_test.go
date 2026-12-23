@@ -269,7 +269,7 @@ func TestAuthorization(t *testing.T) {
 		t.Fatalf("viewer access %d %v", code, access)
 	}
 	code, access, _ = f.do("GET", "/api/v1/superadmin/me/access", admin, nil)
-	if code != 200 || access["is_owner"] != true || len(access["allowed_tabs"].([]any)) != 18 {
+	if code != 200 || access["is_owner"] != true || len(access["allowed_tabs"].([]any)) != 19 {
 		t.Fatalf("owner access %d %v", code, access)
 	}
 	if _, err := f.db.Exec(context.Background(), `UPDATE users SET is_active=false WHERE id='viewer'`); err != nil {
@@ -541,5 +541,60 @@ func TestSubscriptionManagement(t *testing.T) {
 	}
 	if code, _, _ = f.do("PUT", "/api/v1/superadmin/hotels/missing/subscription", admin, map[string]any{"plan_name": "Pro", "end_date": "2027-01-01"}); code != 404 {
 		t.Fatalf("missing hotel %d", code)
+	}
+}
+
+func TestChainsSingleAndChainProperties(t *testing.T) {
+	f := newFixture(t)
+	admin := f.token("sub-admin", "founder@staybooker.ai")
+	_, _, list := f.do("GET", "/api/v1/superadmin/hotels", admin, nil)
+	if list[0].(map[string]any)["property_type"] != "single" {
+		t.Fatalf("expected single property %v", list[0])
+	}
+	code, body, _ := f.do("POST", "/api/v1/superadmin/chains", admin, map[string]any{"name": "Sea Group", "primary_color": "#112233"})
+	if code != 201 || body["slug"] != "sea-group" {
+		t.Fatalf("create chain %d %v", code, body)
+	}
+	chainID := body["id"].(string)
+	if code, _, _ = f.do("POST", "/api/v1/superadmin/chains", admin, map[string]any{"name": "Sea Group"}); code != 400 {
+		t.Fatalf("duplicate slug %d", code)
+	}
+	// A user can only become chain admin once their hotel is in the chain.
+	if code, _, _ = f.do("PUT", "/api/v1/superadmin/users/owner/chain", admin, map[string]any{"chain_id": chainID}); code != 400 {
+		t.Fatalf("chain admin before hotel joined %d", code)
+	}
+	if code, _, _ = f.do("PUT", "/api/v1/superadmin/hotels/h1/chain", admin, map[string]any{"chain_id": chainID}); code != 200 {
+		t.Fatalf("attach hotel %d", code)
+	}
+	if code, _, _ = f.do("PUT", "/api/v1/superadmin/users/owner/chain", admin, map[string]any{"chain_id": chainID}); code != 200 {
+		t.Fatalf("chain admin %d", code)
+	}
+	if code, _, _ = f.do("PUT", "/api/v1/superadmin/users/admin/chain", admin, map[string]any{"chain_id": chainID}); code != 400 {
+		t.Fatalf("staff as chain admin %d", code)
+	}
+	_, _, chains := f.do("GET", "/api/v1/superadmin/chains", admin, nil)
+	c := chains[0].(map[string]any)
+	if len(c["hotels"].([]any)) != 1 || len(c["admins"].([]any)) != 1 {
+		t.Fatalf("chain listing %v", c)
+	}
+	_, _, list = f.do("GET", "/api/v1/superadmin/hotels", admin, nil)
+	if h := list[0].(map[string]any); h["property_type"] != "chain" || h["chain_name"] != "Sea Group" {
+		t.Fatalf("chain property %v", h)
+	}
+	if code, _, _ = f.do("DELETE", "/api/v1/superadmin/chains/"+chainID, admin, nil); code != 400 {
+		t.Fatalf("delete non-empty chain %d", code)
+	}
+	if code, _, _ = f.do("PUT", "/api/v1/superadmin/hotels/h1/chain", admin, map[string]any{"chain_id": nil}); code != 200 {
+		t.Fatalf("detach %d", code)
+	}
+	if code, _, _ = f.do("DELETE", "/api/v1/superadmin/chains/"+chainID, admin, nil); code != 200 {
+		t.Fatalf("delete chain %d", code)
+	}
+	if f.scalar(`SELECT chain_id IS NULL FROM users WHERE id='owner'`) != true {
+		t.Fatal("chain admin access not cleared")
+	}
+	code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Solo Inn", "owner_name": "S", "owner_email": "s@solo.com", "chain_id": "missing"})
+	if code != 404 {
+		t.Fatalf("provision into missing chain %d %v", code, body)
 	}
 }

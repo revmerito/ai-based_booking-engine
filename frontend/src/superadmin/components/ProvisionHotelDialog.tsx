@@ -2,7 +2,7 @@
 // Superadmin "Add Hotel" dialog — creates hotel + sends Supabase invite email to owner.
 
 import { useState } from 'react';
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/core/api/client';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -38,6 +38,7 @@ interface ProvisionPayload {
   owner_name: string;
   owner_email: string;
   plan_name: string;
+  chain_id?: string;
 }
 
 interface ProvisionResult {
@@ -69,6 +70,11 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
     owner_name: '',
     owner_email: '',
     plan_name: 'Basic',
+  });
+
+  const { data: chains = [] } = useQuery<{ id: string; name: string }[]>({
+    queryKey: ['superadmin-chains'],
+    queryFn: () => apiClient.get('/superadmin/chains'),
   });
 
   const mutation = useMutation({
@@ -229,6 +235,19 @@ export function ProvisionHotelDialog({ open, onOpenChange }: ProvisionHotelDialo
                     ))}
                   </SelectContent>
                 </Select>
+              </div>
+
+              {/* Property type */}
+              <div className="space-y-1.5">
+                <Label className="text-sm font-medium">Property Type</Label>
+                <select
+                  className="w-full h-10 rounded-md border border-input bg-background px-3 text-sm"
+                  value={form.chain_id || ''}
+                  onChange={e => setForm(f => ({ ...f, chain_id: e.target.value || undefined }))}
+                >
+                  <option value="">Single property (independent hotel)</option>
+                  {chains.map(c => <option key={c.id} value={c.id}>Part of chain: {c.name}</option>)}
+                </select>
               </div>
 
               <DialogFooter className="pt-2">

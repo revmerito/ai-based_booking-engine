@@ -1,6 +1,7 @@
 -- Minimal PMS schema matching the production column types the console touches.
 CREATE TYPE userrole AS ENUM ('OWNER','MANAGER','STAFF','SUPER_ADMIN');
 CREATE TYPE bookingstatus AS ENUM ('PENDING','CONFIRMED','CANCELLED','CHECKED_IN','CHECKED_OUT','CANCEL_REQUESTED');
+CREATE TABLE chains(id text PRIMARY KEY,name text NOT NULL,slug text UNIQUE NOT NULL,logo_url text,primary_color text,is_active boolean NOT NULL,widget_layout text NOT NULL,widget_bg_color text NOT NULL,widget_theme text NOT NULL,widget_show_price boolean NOT NULL,widget_show_loyalty boolean NOT NULL,widget_show_property_count boolean NOT NULL,created_at timestamp NOT NULL,updated_at timestamp NOT NULL);
 CREATE TABLE hotels(id text PRIMARY KEY,name text NOT NULL,slug text UNIQUE NOT NULL,description text,star_rating integer,logo_url text,primary_color text,amenities json,
   feature_ai_agent boolean NOT NULL,feature_guest_bot boolean NOT NULL,feature_ai_assistant boolean NOT NULL,feature_new_booking boolean NOT NULL,feature_color_palette boolean NOT NULL,
   feature_custom_logo boolean NOT NULL,feature_custom_widget boolean NOT NULL,feature_google_ads boolean NOT NULL,is_paused boolean NOT NULL,pause_reason text,paused_at timestamp,chain_id text,

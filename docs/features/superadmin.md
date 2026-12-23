@@ -59,3 +59,12 @@ railway up --ci -s superadmin-go            # repo root se; Dockerfile: superadm
 SUPERADMIN_INTEGRATION=1 go test ./...      # superadmin-go/ ke andar
 ```
 Frontend deploy hamesha Pages production env ke saath build karo (Turnstile key etc.), warna login captcha toot jata hai.
+
+## Team roles, plans, module locks, chains (2026-12-23)
+
+| Kya | Kahan | Notes |
+|---|---|---|
+| Team roles | Users → Add Employee / ⋮ menu | `support` (default), `ops`, `finance`, `viewer`, `owner`. Delete hotel, Login As, secrets = owner only. Sirf master admin role badal sakta hai (`tiers.go`) |
+| Plan & Billing | Hotel → Plan & Billing tab | `GET/PUT /superadmin/hotels/{id}/subscription`, `renew: true` purana plan expire karke naya start karta hai |
+| Dashboard modules | Hotel → Features → Dashboard Modules | `settings.locked_modules`; dashboard mein chhupta hai (`frontend/src/core/lib/moduleLocks.ts`) aur Python API 403 deti hai (`backend/app/core/auth/deps.py`) |
+| Single vs Chain | Chains tab, Hotel → Features → Property Type, Provision dialog | `hotels.chain_id` null = single property. Chain admin = hotel user with `users.chain_id` (Brand Console). Single property ko property switcher / Brand Console nahi dikhta |

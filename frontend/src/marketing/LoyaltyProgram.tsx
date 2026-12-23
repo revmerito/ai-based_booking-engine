@@ -15,6 +15,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { useToast } from '@/core/hooks/use-toast';
 import { apiClient } from '@/core/api/client';
 import { PageShell } from '@/components/layout/PageShell';
+import { useAuth } from '@/core/contexts/AuthContext';
 import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
@@ -108,6 +109,8 @@ const REWARD_TYPE_OPTIONS = [
 
 export default function LoyaltyProgramPage() {
     const { toast } = useToast();
+    const { hotel, user } = useAuth();
+    const isChainProperty = !!(hotel as any)?.chain_id;
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
     const [searchParams, setSearchParams] = useSearchParams();
@@ -328,6 +331,14 @@ export default function LoyaltyProgramPage() {
             title="Loyalty & Upsell Hub"
             subtitle="Turn one-time guests into repeat customers — and every booking into a bigger one"
         >
+            {isChainProperty && (
+                <div className="mb-5 rounded-xl border border-indigo-200 bg-indigo-50 dark:bg-indigo-950/20 dark:border-indigo-900 px-4 py-3 text-xs text-indigo-800 dark:text-indigo-300">
+                    This hotel is part of a chain. Guest points and chain-wide promos are shared across all chain properties
+                    {user?.chain_id ? ' and are managed in the Brand Console.' : ' and are managed by your chain admin in the Brand Console.'}
+                    {' '}Offers you create here apply to this hotel only.
+                </div>
+            )}
+
             {/* ── Tab Bar ── */}
             <div className="flex items-center justify-between mb-6">
                 <div className="flex flex-wrap gap-2">

@@ -145,7 +145,7 @@ func permissionGranted(perms []string, required string) bool {
 
 // tabPermissions mirrors platform_model.TAB_PERMISSIONS (order preserved).
 var tabPermissions = []struct{ tab, perm string }{
-	{"overview", ""}, {"hotels", "superadmin.hotels.read"}, {"users", "superadmin.users.read"},
+	{"overview", ""}, {"hotels", "superadmin.hotels.read"}, {"chains", "superadmin.hotels.read"}, {"users", "superadmin.users.read"},
 	{"brands", "superadmin.hotels.read"}, {"plans", "superadmin.hotels.read"},
 	{"subscriptions", "superadmin.subscriptions.read"}, {"kyc", "superadmin.kyc.read"},
 	{"commissions", "superadmin.commissions.read"}, {"payouts", "superadmin.payouts.read"},

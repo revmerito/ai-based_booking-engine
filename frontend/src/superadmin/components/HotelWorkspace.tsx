@@ -18,7 +18,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/core/api/client';
 import { toast } from 'sonner';
 import { cn } from '@/core/lib/utils';
-import { HotelPlanPanel, HotelModuleLocks } from '@/superadmin/components/HotelPlanPanel';
+import { HotelPlanPanel, HotelModuleLocks, HotelPropertyType } from '@/superadmin/components/HotelPlanPanel';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 interface HotelWorkspaceProps {
@@ -401,6 +401,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
 
                 {/* ── FEATURES ── */}
                 <TabsContent value="features" className="mt-0">
+                    <div className="mb-4"><HotelPropertyType hotel={hotel} /></div>
                     <div className="border border-border rounded-2xl p-5 bg-background space-y-4">
                         <div className="flex items-center justify-between">
                             <h3 className="text-sm font-black text-foreground">Feature Access Control</h3>

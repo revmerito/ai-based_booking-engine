@@ -32,7 +32,7 @@ func (s *Server) listUsers(_ http.ResponseWriter, r *request) (any, error) {
 		where = append(where, fmt.Sprintf("(u.email ILIKE $%d OR u.name ILIKE $%d)", len(args), len(args)))
 	}
 	sql := `SELECT jsonb_build_object('id',u.id,'name',u.name,'email',u.email,'role',u.role::text,'hotel_id',u.hotel_id,'hotel_name',COALESCE(h.name,'Platform / Super Admin'),'is_active',u.is_active,'created_at',u.created_at,
-  'admin_tier',CASE WHEN u.role::text='SUPER_ADMIN' THEN COALESCE(CASE WHEN r.is_active THEN r.role_tier END,'owner') END) FROM users u LEFT JOIN hotels h ON h.id=u.hotel_id LEFT JOIN super_admin_roles r ON r.user_id=u.id WHERE ` + strings.Join(where, " AND ") + ` ORDER BY u.created_at DESC NULLS LAST`
+  'chain_id',u.chain_id,'admin_tier',CASE WHEN u.role::text='SUPER_ADMIN' THEN COALESCE(CASE WHEN r.is_active THEN r.role_tier END,'owner') END) FROM users u LEFT JOIN hotels h ON h.id=u.hotel_id LEFT JOIN super_admin_roles r ON r.user_id=u.id WHERE ` + strings.Join(where, " AND ") + ` ORDER BY u.created_at DESC NULLS LAST`
 	if raw := q.Get("limit"); raw != "" {
 		limit, err := strconv.Atoi(raw)
 		if err != nil || limit < 1 || limit > 500 {

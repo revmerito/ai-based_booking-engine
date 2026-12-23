@@ -184,3 +184,42 @@ export const HotelModuleLocks = ({ hotel }: { hotel: any }) => {
         </div>
     );
 };
+
+/** Single property vs chain membership for one hotel. */
+export const HotelPropertyType = ({ hotel }: { hotel: any }) => {
+    const qc = useQueryClient();
+    const { data: chains = [] } = useQuery<{ id: string; name: string }[]>({
+        queryKey: ['superadmin-chains'],
+        queryFn: () => apiClient.get('/superadmin/chains'),
+    });
+    const save = useMutation({
+        mutationFn: (chainId: string | null) => apiClient.put(`/superadmin/hotels/${hotel.id}/chain`, { chain_id: chainId }),
+        onSuccess: (res: any) => {
+            toast.success(res?.message || 'Property type updated');
+            qc.invalidateQueries({ queryKey: ['superadmin-hotels'] });
+            qc.invalidateQueries({ queryKey: ['superadmin-chains'] });
+        },
+        onError: (err: any) => toast.error(err?.message || 'Failed to update property type'),
+    });
+    return (
+        <div className="border border-border rounded-2xl p-5 bg-background flex flex-col md:flex-row md:items-center justify-between gap-3">
+            <div>
+                <h3 className="text-sm font-black text-foreground">Property Type</h3>
+                <p className="text-[10px] text-muted-foreground">
+                    {hotel.chain_id
+                        ? `Part of chain "${hotel.chain_name}". Chain admins manage it from the Brand Console.`
+                        : 'Single property — no Brand Console, no property switcher, own widget only.'}
+                </p>
+            </div>
+            <select
+                className="h-9 rounded-xl border border-input bg-background px-3 text-sm min-w-[240px]"
+                value={hotel.chain_id || ''}
+                disabled={save.isPending}
+                onChange={e => save.mutate(e.target.value || null)}
+            >
+                <option value="">Single property</option>
+                {chains.map(c => <option key={c.id} value={c.id}>Chain: {c.name}</option>)}
+            </select>
+        </div>
+    );
+};

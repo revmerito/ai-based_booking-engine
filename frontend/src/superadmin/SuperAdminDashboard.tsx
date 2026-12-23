@@ -16,15 +16,17 @@ import { useAuth } from '@/core/contexts/AuthContext';
 import { HotelsTab } from '@/superadmin/components/HotelsTab';
 import { HotelWorkspace } from '@/superadmin/components/HotelWorkspace';
 import { UsersTab } from '@/superadmin/components/UsersTab';
+import { ChainsTab } from '@/superadmin/components/ChainsTab';
 import { toast } from 'sonner';
 import { cn } from '@/core/lib/utils';
 
 const SUPERADMIN_ORIGINAL_TOKENS_KEY = 'superadmin_original_tokens';
 
-type NavSection = 'hotels' | 'users';
+type NavSection = 'hotels' | 'chains' | 'users';
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: any; group?: string }[] = [
     { id: 'hotels',      label: 'Properties',      icon: Building2,     group: 'main' },
+    { id: 'chains',      label: 'Chains',          icon: Network,       group: 'main' },
     { id: 'users',       label: 'Users',           icon: Users,         group: 'main' },
 ];
 
@@ -64,7 +66,7 @@ export default function SuperAdminDashboard() {
         queryFn: () => apiClient.get('/superadmin/hotels'),
         staleTime: 1000 * 60 * 2,
         enabled: !!user && user.role === 'SUPER_ADMIN' && 
-            ['overview', 'hotels', 'brands', 'analytics', 'cache', 'commissions', 'payouts', 'tickets', 'platform'].includes(activeSection),
+            ['overview', 'hotels', 'chains', 'brands', 'analytics', 'cache', 'commissions', 'payouts', 'tickets', 'platform'].includes(activeSection),
     });
 
     const selectedHotel = hotels.find((h: any) => h.id === selectedHotelId) || null;
@@ -75,7 +77,7 @@ export default function SuperAdminDashboard() {
         queryFn: () => apiClient.get('/superadmin/users'),
         staleTime: 1000 * 60 * 2,
         enabled: !!user && user.role === 'SUPER_ADMIN' &&
-            ['overview', 'hotels', 'brands', 'analytics', 'tickets', 'platform'].includes(activeSection),
+            ['overview', 'hotels', 'chains', 'brands', 'analytics', 'tickets', 'platform'].includes(activeSection),
     });
 
     const impersonateMutation = useMutation({
@@ -315,6 +317,7 @@ export default function SuperAdminDashboard() {
                                     </div>
                                 )}
 
+                                {activeSection === 'chains' && <ChainsTab hotels={hotels} users={users} />}
                                 {activeSection === 'users' && <UsersTab />}
                             </>
                         )}

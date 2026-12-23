@@ -399,7 +399,7 @@ export function RoomSearchHeader({
                                 }}
                             >
                                 {isOta ? (
-                                    <div className="px-1 sm:px-2 w-full pr-6 border-r border-slate-100">
+                                    <div className="px-1 sm:px-2 w-full pr-6">
                                         <span className="text-[10px] sm:text-[11px] font-bold text-slate-500 uppercase tracking-wider block mb-1">Check In</span>
                                         <span className="text-2xl sm:text-3xl font-black text-slate-900 block leading-none">
                                             {checkInDate ? format(checkInDate, 'dd') : '--'}
@@ -410,7 +410,6 @@ export function RoomSearchHeader({
                                         <span className="text-xs font-semibold text-slate-500 block mt-1">
                                             {checkInDate ? format(checkInDate, 'EEEE') : 'Select Date'}
                                         </span>
-                                        <ChevronDown className="w-5 h-5 text-slate-400 absolute right-4 top-1/2 -translate-y-1/2" />
                                     </div>
                                 ) : (
                                     <>

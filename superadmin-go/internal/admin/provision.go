@@ -76,6 +76,7 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 		OwnerEmail  string  `json:"owner_email"`
 		PlanName    string  `json:"plan_name"`
 		RedirectURL *string `json:"redirect_url"`
+		ChainID     *string `json:"chain_id"`
 	}
 	if err := decode(r, &body); err != nil {
 		return nil, err
@@ -121,13 +122,23 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 		}
 		slug = fmt.Sprintf("%s-%d", base, i)
 	}
+	var chainID any
+	if body.ChainID != nil && *body.ChainID != "" {
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM chains WHERE id=$1)`, *body.ChainID).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if !exists {
+			return nil, errf(404, "Chain not found")
+		}
+		chainID = *body.ChainID
+	}
 	settings, err := json.Marshal(defaultHotelSettings)
 	if err != nil {
 		return nil, err
 	}
 	var hotelID, userID string
-	if err = tx.QueryRow(ctx, `INSERT INTO hotels(id,name,slug,primary_color,amenities,feature_ai_agent,feature_guest_bot,feature_ai_assistant,feature_new_booking,feature_color_palette,feature_custom_logo,feature_custom_widget,feature_google_ads,is_paused,address,contact,settings,photos,videos,is_active,created_at,updated_at,ai_provider,ai_model)
-VALUES(gen_random_uuid()::text,$1,$2,'#d11026','[]',false,false,false,true,false,false,false,false,false,'{"city":"Unknown","country":"India"}','{}',$3,'[]','[]',true,timezone('utc',now()),timezone('utc',now()),'groq','llama-3.1-70b-versatile') RETURNING id`, body.HotelName, slug, string(settings)).Scan(&hotelID); err != nil {
+	if err = tx.QueryRow(ctx, `INSERT INTO hotels(id,name,slug,primary_color,amenities,feature_ai_agent,feature_guest_bot,feature_ai_assistant,feature_new_booking,feature_color_palette,feature_custom_logo,feature_custom_widget,feature_google_ads,is_paused,address,contact,settings,photos,videos,is_active,created_at,updated_at,ai_provider,ai_model,chain_id)
+VALUES(gen_random_uuid()::text,$1,$2,'#d11026','[]',false,false,false,true,false,false,false,false,false,'{"city":"Unknown","country":"India"}','{}',$3,'[]','[]',true,timezone('utc',now()),timezone('utc',now()),'groq','llama-3.1-70b-versatile',$4) RETURNING id`, body.HotelName, slug, string(settings), chainID).Scan(&hotelID); err != nil {
 		return nil, fmt.Errorf("insert hotel: %w", err)
 	}
 	if err = tx.QueryRow(ctx, `INSERT INTO users(id,email,name,role,hotel_id,hashed_password,is_active,created_at,updated_at) VALUES(gen_random_uuid()::text,$1,$2,'OWNER',$3,'__supabase_managed__',true,timezone('utc',now()),timezone('utc',now())) RETURNING id`, body.OwnerEmail, body.OwnerName, hotelID).Scan(&userID); err != nil {

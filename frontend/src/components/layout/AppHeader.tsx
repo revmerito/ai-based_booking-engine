@@ -115,6 +115,12 @@ export function AppHeader() {
 
   const switchingHotelName = switchingId ? properties.find(p => p.id === switchingId)?.name : null;
 
+  // Single properties get a plain hotel name; chains (or multi-property owners)
+  // get the property switcher. Adding properties is done by Staybooker staff.
+  const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+  const isChainProperty = !!(hotel as any)?.chain_id || !!user?.chain_id;
+  const showSwitcher = isSuperAdmin || isChainProperty || properties.length > 1;
+
   return (
     <>
     {switchingId && (
@@ -136,6 +142,14 @@ export function AppHeader() {
       </SidebarTrigger>
 
       {/* Property Selector */}
+      {!showSwitcher ? (
+        <div className="h-10 px-3 flex items-center gap-3">
+          <div className="h-7 w-7 rounded-md bg-blue-600 flex items-center justify-center shadow-sm">
+            <Building2 className="h-4 w-4 text-white" />
+          </div>
+          <span className="text-xs font-bold text-foreground">{hotel?.name || 'My Hotel'}</span>
+        </div>
+      ) : (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" className="h-10 px-3 gap-3 rounded-lg hover:bg-muted/30 border border-transparent hover:border-border transition-all group">
@@ -144,7 +158,7 @@ export function AppHeader() {
             </div>
             <div className="flex flex-col items-start">
                 <span className="text-xs font-bold text-foreground leading-none mb-1">{hotel?.name || 'Select Hotel'}</span>
-                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider leading-none">Main Branch</span>
+                <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider leading-none">{isChainProperty ? 'Chain Property' : 'Your Properties'}</span>
             </div>
             <ChevronDown className="h-3 w-3 text-muted-foreground group-hover:text-blue-600 transition-colors" />
           </Button>
@@ -185,13 +199,18 @@ export function AppHeader() {
             })}
           </div>
 
-          <DropdownMenuSeparator className="bg-muted" />
-          <DropdownMenuItem className="p-2.5 rounded-lg text-blue-600 font-bold text-xs cursor-pointer hover:bg-blue-600 hover:text-white transition-all gap-2" onSelect={(e) => { e.preventDefault(); setIsAddPropertyOpen(true); }}>
-            <Plus className="h-4 w-4" />
-            Add New Property
-          </DropdownMenuItem>
+          {isSuperAdmin && (
+            <>
+              <DropdownMenuSeparator className="bg-muted" />
+              <DropdownMenuItem className="p-2.5 rounded-lg text-blue-600 font-bold text-xs cursor-pointer hover:bg-blue-600 hover:text-white transition-all gap-2" onSelect={(e) => { e.preventDefault(); setIsAddPropertyOpen(true); }}>
+                <Plus className="h-4 w-4" />
+                Add New Property
+              </DropdownMenuItem>
+            </>
+          )}
         </DropdownMenuContent>
       </DropdownMenu>
+      )}
 
       {/* Global Search */}
       <div className="hidden flex-1 md:flex md:max-w-md mx-4">
