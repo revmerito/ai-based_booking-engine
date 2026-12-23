@@ -39,6 +39,19 @@ const getBaseUrl = () => {
 
 export const API_BASE_URL = getBaseUrl();
 
+// The Super Admin console API (/superadmin/*, /admin/*) is served by the native
+// Go service. On the production Pages hosts the worker exposes it on this same
+// origin; elsewhere (local dev, previews, staging) it stays on the API host.
+const SUPERADMIN_SAME_ORIGIN = (() => {
+  const flag = import.meta.env.VITE_SUPERADMIN_GO;
+  if (flag) return flag === 'true';
+  const host = window.location.hostname;
+  return host === 'app.staybooker.ai' || host === 'superadmin.staybooker.ai' || host === 'ai-based-booking-engine.pages.dev';
+})();
+
+const baseFor = (endpoint: string): string =>
+  SUPERADMIN_SAME_ORIGIN && /^\/(superadmin|admin)\//.test(endpoint) ? '/api/v1' : API_BASE_URL;
+
 
 // Token storage keys
 const ACCESS_TOKEN_KEY = 'hotel_access_token';
@@ -210,7 +223,7 @@ export const tryRefreshToken = async (): Promise<boolean> => {
 // Main API client
 export const apiClient = {
   get: async <T>(endpoint: string, params?: Record<string, string>): Promise<T> => {
-    const url = new URL(`${API_BASE_URL}${endpoint}`, window.location.origin);
+    const url = new URL(`${baseFor(endpoint)}${endpoint}`, window.location.origin);
     if (params) {
       Object.entries(params).forEach(([key, value]) => {
         url.searchParams.append(key, value);
@@ -258,7 +271,7 @@ export const apiClient = {
       delete (headers as any)['Content-Type'];
     }
 
-    const makeRequest = () => fetch(`${API_BASE_URL}${endpoint}`, {
+    const makeRequest = () => fetch(`${baseFor(endpoint)}${endpoint}`, {
       method: 'POST',
       headers,
       body,
@@ -286,7 +299,7 @@ export const apiClient = {
     const headers = getHeaders(config?.headers);
     const { headers: _unusedHeaders, ...restConfig } = config || {};
 
-    const makeRequest = () => fetch(`${API_BASE_URL}${endpoint}`, {
+    const makeRequest = () => fetch(`${baseFor(endpoint)}${endpoint}`, {
       method: 'PUT',
       headers,
       body: data ? JSON.stringify(data) : undefined,
@@ -314,7 +327,7 @@ export const apiClient = {
     const headers = getHeaders(config?.headers);
     const { headers: _unusedHeaders, ...restConfig } = config || {};
 
-    const makeRequest = () => fetch(`${API_BASE_URL}${endpoint}`, {
+    const makeRequest = () => fetch(`${baseFor(endpoint)}${endpoint}`, {
       method: 'PATCH',
       headers,
       body: data ? JSON.stringify(data) : undefined,
@@ -340,7 +353,7 @@ export const apiClient = {
       30000
     );
 
-    const makeRequest = () => fetch(`${API_BASE_URL}${endpoint}`, {
+    const makeRequest = () => fetch(`${baseFor(endpoint)}${endpoint}`, {
       method: 'DELETE',
       headers: getHeaders(),
       credentials: 'include',
@@ -360,7 +373,7 @@ export const apiClient = {
   // Authenticated file download. A plain <a href> cannot send the Bearer
   // token, so we fetch the blob with auth and trigger a browser download.
   download: async (endpoint: string, fallbackFilename = 'download.csv'): Promise<void> => {
-    const response = await fetch(`${API_BASE_URL}${endpoint}`, {
+    const response = await fetch(`${baseFor(endpoint)}${endpoint}`, {
       method: 'GET',
       headers: getHeaders(),
       credentials: 'include',

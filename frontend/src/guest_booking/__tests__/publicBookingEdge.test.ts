@@ -66,4 +66,21 @@ describe("public booking edge routing", () => {
     expect(missing.status).toBe(404);
     expect(missing.headers.get("cache-control")).toBe("no-store");
   });
+
+  it("forwards Super Admin API calls with the bearer token but no cookies", async () => {
+    const upstream = vi.fn(async (_request: Request) => new Response("[]"));
+    vi.stubGlobal("fetch", upstream);
+    await worker.fetch(new Request("https://superadmin.staybooker.ai/api/v1/superadmin/hotels?x=1", { headers: { Authorization: "Bearer t", Cookie: "a=b" } }), { ASSETS: { fetch: vi.fn() }, SUPERADMIN_GO_ORIGIN: "https://superadmin-go.example.com" });
+    const request = upstream.mock.calls[0][0] as Request;
+    expect(request.url).toBe("https://superadmin-go.example.com/api/v1/superadmin/hotels?x=1");
+    expect(request.headers.get("authorization")).toBe("Bearer t");
+    expect(request.headers.has("cookie")).toBe(false);
+  });
+
+  it("falls back to the Python API for Super Admin calls until Go is configured", async () => {
+    const upstream = vi.fn(async (_request: Request) => new Response("{}"));
+    vi.stubGlobal("fetch", upstream);
+    await worker.fetch(new Request("https://app.staybooker.ai/api/v1/admin/stats"), { ASSETS: { fetch: vi.fn() } });
+    expect((upstream.mock.calls[0][0] as Request).url).toBe("https://api.staybooker.ai/api/v1/admin/stats");
+  });
 });

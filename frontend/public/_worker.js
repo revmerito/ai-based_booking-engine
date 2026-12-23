@@ -20,6 +20,9 @@ export default {
       }
       return asset;
     }
+    if (path.startsWith("/api/v1/superadmin/") || path.startsWith("/api/v1/admin/")) {
+      return superadmin(request, env);
+    }
     if (!native) return env.ASSETS.fetch(request);
 
     const target = new URL(request.url);
@@ -49,3 +52,25 @@ export default {
     }
   },
 };
+
+// The Super Admin console API runs in the Go superadmin service. Until
+// SUPERADMIN_GO_ORIGIN is configured it is forwarded to the Python API, so the
+// console keeps working either way. The bearer token is required here; cookies
+// are never forwarded.
+async function superadmin(request, env) {
+  const target = new URL(request.url);
+  const upstream = new URL(env.SUPERADMIN_GO_ORIGIN || env.PYTHON_API_ORIGIN || "https://api.staybooker.ai");
+  target.protocol = upstream.protocol;
+  target.host = upstream.host;
+  const forwarded = new Request(target, request);
+  forwarded.headers.delete("host");
+  forwarded.headers.delete("cookie");
+  try {
+    return await fetch(forwarded, { redirect: "manual" });
+  } catch {
+    return new Response(JSON.stringify({ detail: "Admin service is temporarily unavailable. Please retry." }), {
+      status: 503,
+      headers: { "Cache-Control": "no-store", "Content-Type": "application/json" },
+    });
+  }
+}
