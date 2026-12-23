@@ -170,6 +170,20 @@ export default function BookingCancel() {
 
     const themeColor = hotel?.primary_color || '#d11026';
 
+    // "2026-12-23" → "Wed, 23 Dec 2026" (date-only strings, no timezone shift)
+    const formatStayDate = (value: string) => {
+        const d = new Date(`${value}T00:00:00`);
+        return isNaN(d.getTime()) ? value : format(d, 'EEE, d MMM yyyy');
+    };
+
+    const statusLabel = (status?: string) => {
+        const s = (status || '').toLowerCase();
+        if (s === 'cancel_requested') return 'Cancellation requested';
+        if (s === 'pending') return 'Pending';
+        if (s === 'checked_in') return 'Checked in';
+        return 'Confirmed';
+    };
+
     if (loadingHotel) {
         return (
             <div className="min-h-screen flex flex-col items-center justify-center bg-slate-50 gap-4">
@@ -185,13 +199,13 @@ export default function BookingCancel() {
             <div className="w-full bg-white border-b border-slate-100 py-6 px-6 shadow-sm flex items-center justify-between">
                 <div className="flex items-center gap-3">
                     {hotel?.logo_url ? (
-                        <img src={hotel.logo_url} alt="Logo" className="h-10 object-contain" />
+                        <img src={hotel.logo_url} alt="" className="h-10 object-contain" />
                     ) : (
-                        <div className="w-10 h-10 rounded-xl bg-indigo-50 flex items-center justify-center text-indigo-600 font-bold">
-                            SB
+                        <div className="w-10 h-10 rounded-xl flex items-center justify-center text-white font-bold" style={{ backgroundColor: themeColor }}>
+                            {(hotel?.name || 'H').trim().charAt(0).toUpperCase()}
                         </div>
                     )}
-                    <span className="font-bold text-slate-800 text-lg">{hotel?.name || 'Staybooker'}</span>
+                    <span className="font-bold text-slate-800 text-lg">{hotel?.name || ''}</span>
                 </div>
                 <Link to={`/book/${hotelSlug}`}>
                     <Button variant="ghost" size="sm" className="rounded-full text-slate-500 gap-1">
@@ -299,7 +313,7 @@ export default function BookingCancel() {
                                 <div className="bg-slate-900 text-white p-8">
                                     <div className="flex justify-between items-center mb-4">
                                         <span className="text-xs font-bold text-slate-400 uppercase tracking-widest">Booking Reference</span>
-                                        <span className="bg-red-500/20 text-red-400 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">Active</span>
+                                        <span className="bg-emerald-500/15 text-emerald-300 px-3 py-1 rounded-full text-xs font-bold uppercase tracking-wider">{statusLabel(bookingDetails.status)}</span>
                                     </div>
                                     <h3 className="text-2xl font-black tracking-tight">{bookingDetails.booking_number}</h3>
                                     <p className="text-slate-400 text-sm mt-1">Booked for: <span className="font-semibold text-white">{bookingDetails.guest_name}</span></p>
@@ -307,11 +321,11 @@ export default function BookingCancel() {
                                     <div className="grid grid-cols-2 gap-4 mt-6 pt-6 border-t border-slate-800">
                                         <div>
                                             <span className="text-[10px] text-slate-500 uppercase font-black">Check-in</span>
-                                            <p className="font-bold text-white mt-0.5">{bookingDetails.check_in}</p>
+                                            <p className="font-bold text-white mt-0.5">{formatStayDate(bookingDetails.check_in)}</p>
                                         </div>
                                         <div>
                                             <span className="text-[10px] text-slate-500 uppercase font-black">Check-out</span>
-                                            <p className="font-bold text-white mt-0.5">{bookingDetails.check_out}</p>
+                                            <p className="font-bold text-white mt-0.5">{formatStayDate(bookingDetails.check_out)}</p>
                                         </div>
                                     </div>
                                 </div>
@@ -324,7 +338,7 @@ export default function BookingCancel() {
                                             <div key={i} className="flex justify-between items-center p-4 rounded-xl bg-slate-50 border border-slate-100">
                                                 <div>
                                                     <p className="font-bold text-slate-950">{room.room_type_name}</p>
-                                                    <p className="text-xs text-red-500 font-medium mt-0.5">Policy: {room.cancellation_policy}</p>
+                                                    <p className="text-xs text-slate-500 font-medium mt-0.5">Policy: {room.cancellation_policy}</p>
                                                 </div>
                                                 <span className="font-bold text-slate-950">{formatCurrency(room.total_price)}</span>
                                             </div>
@@ -346,19 +360,21 @@ export default function BookingCancel() {
                                                 <span className="text-slate-500 font-medium">Amount Paid</span>
                                                 <span className="font-bold text-slate-900">{formatCurrency(bookingDetails.paid_amount)}</span>
                                             </div>
-                                            <div className="flex justify-between text-sm pt-2 border-t border-slate-200 border-dashed text-red-600 font-bold">
-                                                <span className="flex items-center gap-1.5"><HelpCircle className="w-4 h-4 shrink-0" /> Cancellation Fee</span>
-                                                <span>{bookingDetails.potential_fee > 0 ? formatCurrency(bookingDetails.potential_fee) : 'Free Cancellation'}</span>
+                                            <div className={cn("flex justify-between text-sm pt-2 border-t border-slate-200 border-dashed font-bold", bookingDetails.potential_fee > 0 ? "text-red-600" : "text-green-600")}>
+                                                <span className="flex items-center gap-1.5"><HelpCircle className="w-4 h-4 shrink-0" /> {bookingDetails.potential_fee > 0 ? 'Late cancellation fee' : 'Cancellation fee'}</span>
+                                                <span>{bookingDetails.potential_fee > 0 ? formatCurrency(bookingDetails.potential_fee) : 'Free'}</span>
                                             </div>
-                                            <div className="flex justify-between text-sm pt-2 border-t border-slate-200 border-dashed text-green-600 font-bold">
-                                                <span className="flex items-center gap-1.5"><CheckCircle className="w-4 h-4 shrink-0" /> Refund to Process</span>
-                                                <span>{formatCurrency(bookingDetails.potential_refund)}</span>
+                                            <div className={cn("flex justify-between text-sm pt-2 border-t border-slate-200 border-dashed font-bold", bookingDetails.potential_refund > 0 ? "text-green-600" : "text-slate-500")}>
+                                                <span className="flex items-center gap-1.5"><CheckCircle className="w-4 h-4 shrink-0" /> Refund</span>
+                                                <span>{bookingDetails.paid_amount > 0 ? formatCurrency(bookingDetails.potential_refund) : 'Nothing paid online'}</span>
                                             </div>
                                         </div>
 
                                         {bookingDetails.potential_fee > 0 && (
-                                            <p className="text-xs text-amber-600 bg-amber-50 p-4 rounded-xl border border-amber-100 leading-relaxed font-medium">
-                                                🚨 **Notice**: This cancellation request is submitted outside the free cancellation window configured for your rate plans/room types. A late fee is applied accordingly.
+                                            <p className="text-xs text-amber-800 bg-amber-50 p-4 rounded-xl border border-amber-100 leading-relaxed font-medium">
+                                                {bookingDetails.paid_amount > 0
+                                                    ? <>It is now past the free-cancellation deadline for this booking, so the hotel's late-cancellation fee of <b>{formatCurrency(bookingDetails.potential_fee)}</b> is kept from your payment{bookingDetails.potential_refund > 0 ? <> and <b>{formatCurrency(bookingDetails.potential_refund)}</b> will be refunded</> : null}.</>
+                                                    : <>It is now past the free-cancellation deadline for this booking, so the hotel's late-cancellation fee of <b>{formatCurrency(bookingDetails.potential_fee)}</b> applies. You haven't paid anything online, so there is no refund; the hotel may contact you about this fee as per its policy.</>}
                                             </p>
                                         )}
                                     </div>
@@ -367,7 +383,7 @@ export default function BookingCancel() {
                                     <p className="text-xs text-slate-400 font-medium leading-relaxed">
                                         {bookingDetails.cancellation_mode === 'request'
                                             ? 'By clicking "Submit Cancellation Request", you submit a request to the hotel to cancel your booking. Room inventory remains occupied until hotel approval.'
-                                            : 'By clicking "Confirm Cancellation", you agree that your booking will be cancelled and room inventory released back to the hotel. Refund execution follows the hotel guarantee terms.'}
+                                            : 'By clicking "Confirm Cancellation", your booking will be cancelled and the room released. This cannot be undone.'}
                                     </p>
 
                                     {/* Action buttons */}
@@ -436,7 +452,7 @@ export default function BookingCancel() {
                             </div>
                             <div className="flex justify-between">
                                 <span className="text-slate-500 font-medium">
-                                    {cancelResult?.status === 'cancel_requested' ? 'Estimated Refund Amount:' : 'Total Refund Processed:'}
+                                    {cancelResult?.status === 'cancel_requested' ? 'Estimated Refund Amount:' : 'Refund Amount:'}
                                 </span>
                                 <span className="font-bold text-green-600">{formatCurrency(cancelResult?.refund_amount)}</span>
                             </div>
@@ -448,7 +464,8 @@ export default function BookingCancel() {
                                         ? "bg-amber-100 text-amber-800 border border-amber-200"
                                         : "bg-slate-200 text-slate-800"
                                 )}>
-                                    {cancelResult?.status === 'cancel_requested' ? 'Pending Approval' : cancelResult?.refund_status}
+                                    {cancelResult?.status === 'cancel_requested' ? 'Pending Approval'
+                                        : ({ pending: 'Refund pending', retained: 'No refund', none: 'No refund due' } as Record<string, string>)[cancelResult?.refund_status] || cancelResult?.refund_status}
                                 </span>
                             </div>
                         </div>
