@@ -1,440 +1,341 @@
-import { useState, useEffect } from 'react';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Button } from '@/components/ui/button';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AlertCircle, BedDouble, CalendarCheck, CheckCircle2, Loader2, RefreshCw, Tags, TriangleAlert, Wifi } from 'lucide-react';
+import { formatDistanceToNow } from 'date-fns';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Badge } from '@/components/ui/badge';
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
-import { Input } from "@/components/ui/input";
-import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { Separator } from "@/components/ui/separator";
-import { CheckCircle2, AlertCircle, RefreshCw, Link2, ArrowRightLeft, Activity } from 'lucide-react';
-import apiClient from '@/core/api/client';
-import { useToast } from "@/components/ui/use-toast";
+import { Button } from '@/components/ui/button';
+import { Card, CardContent } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { Switch } from '@/components/ui/switch';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageShell } from '@/components/layout/PageShell';
+import { useAuth } from '@/core/contexts/AuthContext';
+import { useToast } from '@/core/hooks/use-toast';
+import apiClient from '@/core/api/client';
+import { BookingsTab } from './channels/BookingsTab';
+import { ChannelsTab } from './channels/ChannelsTab';
+import { PropertyList } from './channels/PropertyList';
+import { StateBadge } from './channels/StateBadge';
+import { errorMessage, parseUtc, type ChannelLog, type ChannelStatus, type Mapping, type PropertyStatus } from './channels/types';
 
-// Types
-interface ChannelSettings {
-    provider: string;
-    provider_hotel_id: string | null;
-    is_connected: boolean;
-    sync_enabled: boolean;
-}
+const SUBTITLE = 'One calendar for Booking.com, Airbnb, Agoda, Expedia and your own website';
 
-interface RoomMapping {
-    id: string;
-    local_room_id: string;
-    channel_name: string;
-    ota_room_id: string;
-}
-
-interface ChannelLog {
-    id: number;
-    type: string;
-    message: string;
-    timestamp: string;
-}
-
-interface LocalRoom {
-    id: string;
-    name: string;
-    // other fields omitted
-}
+const ago = (value: string) => formatDistanceToNow(parseUtc(value), { addSuffix: true });
 
 export default function ChannelSettings() {
+    const { user, hotel, refreshHotel } = useAuth();
     const { toast } = useToast();
-    const [isLoading, setIsLoading] = useState(true);
-    const [settings, setSettings] = useState<ChannelSettings | null>(null);
-    const [localRooms, setLocalRooms] = useState<LocalRoom[]>([]);
-    const [mappings, setMappings] = useState<RoomMapping[]>([]);
-    const [logs, setLogs] = useState<ChannelLog[]>([]);
+    const queryClient = useQueryClient();
+    const [busy, setBusy] = useState(false);
+    const [switchingId, setSwitchingId] = useState<string | null>(null);
+    const [tab, setTab] = useState('channels');
+    // Keyed by hotel, so one hotel's data never shows under another's name.
+    const key = ['channel-manager', hotel?.id];
+    const role = String(user?.role ?? '');
+    const isOwner = role === 'OWNER' || role === 'SUPER_ADMIN';
 
-    // UI State
-    const [hotelIdInput, setHotelIdInput] = useState('');
-    const [apiKeyInput, setApiKeyInput] = useState('');
-    const [isSyncing, setIsSyncing] = useState(false);
+    const { data: status, error, refetch } = useQuery<ChannelStatus>({
+        queryKey: [...key, 'status'],
+        queryFn: () => apiClient.get<ChannelStatus>('/channel-manager/status'),
+        refetchInterval: (query) => (query.state.data?.syncing ? 3_000 : 30_000),
+    });
+    const enabled = !!status && status.state !== 'off';
+    const { data: properties = [] } = useQuery<PropertyStatus[]>({
+        queryKey: [...key, 'properties'],
+        queryFn: () => apiClient.get<PropertyStatus[]>('/channel-manager/properties'),
+        refetchInterval: 30_000,
+    });
+    // Refetched whenever a sync finishes.
+    const synced = status?.last_synced_at;
+    const { data: mappings = [] } = useQuery<Mapping[]>({
+        queryKey: [...key, 'mappings', synced],
+        queryFn: () => apiClient.get<Mapping[]>('/channel-manager/mappings'),
+        enabled,
+    });
+    const { data: logs = [] } = useQuery<ChannelLog[]>({
+        queryKey: [...key, 'logs', synced, status?.last_error],
+        queryFn: () => apiClient.get<ChannelLog[]>('/channel-manager/logs'),
+        enabled,
+    });
 
-    // Initial Data Fetch
-    useEffect(() => {
-        fetchData();
-    }, []);
-
-    const fetchData = async () => {
-        setIsLoading(true);
+    const run = async (request: () => Promise<ChannelStatus>, success: string) => {
+        setBusy(true);
         try {
-            const [settingsRes, roomsRes, mappingsRes, logsRes] = await Promise.all([
-                apiClient.get<ChannelSettings>('/channel-manager/settings'),
-                apiClient.get<LocalRoom[]>('/rooms'),
-                apiClient.get<RoomMapping[]>('/channel-manager/mappings'),
-                apiClient.get<ChannelLog[]>('/channel-manager/logs')
-            ]);
-
-            setSettings(settingsRes);
-            setLocalRooms(roomsRes);
-            setMappings(mappingsRes);
-            setLogs(logsRes);
-            if (settingsRes.provider_hotel_id) setHotelIdInput(settingsRes.provider_hotel_id);
-            // We don't load API key back for security, or maybe we do if it's just a token? 
-            // For now let's leave it blank to force re-entry or just show placeholder.
-        } catch (error) {
-            console.error('Failed to fetch channel data:', error);
-            toast({ variant: "destructive", title: "Error", description: "Failed to load channel settings." });
+            queryClient.setQueryData([...key, 'status'], await request());
+            queryClient.invalidateQueries({ queryKey: ['channel-manager'] });
+            toast({ title: success });
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'That did not work', description: errorMessage(e) });
         } finally {
-            setIsLoading(false);
+            setBusy(false);
         }
     };
+    const setPreference = (preference: Partial<Pick<ChannelStatus, 'sales_paused' | 'add_tax'>>, success: string) =>
+        run(() => apiClient.patch<ChannelStatus>('/channel-manager/preferences', preference), success);
 
-    const handleConnect = async () => {
-        setIsSyncing(true);
+    const openProperty = async (hotelId: string) => {
+        setSwitchingId(hotelId);
         try {
-            // 1. Save Credentials First (marked as not connected yet)
-            await apiClient.put<ChannelSettings>('/channel-manager/settings', {
-                provider_hotel_id: hotelIdInput,
-                api_key: apiKeyInput,
-                is_connected: false
-            });
-
-            // 2. Test Connection (Backend uses saved credentials)
-            await apiClient.post('/channel-manager/test-connection');
-
-            // 3. If Successful, mark as Connected
-            const updated = await apiClient.put<ChannelSettings>('/channel-manager/settings', {
-                is_connected: true
-            });
-
-            setSettings(updated);
-            toast({ title: "Connected", description: "Successfully connected to Connectivity Gateway." });
-            fetchData(); // Refresh logs
-        } catch (error: any) {
-            // Fix: apiClient throws Error object with message property
-            const msg = error.message || "Could not verify connection.";
-            toast({ variant: "destructive", title: "Connection Failed", description: msg });
+            await apiClient.post(`/properties/switch/${hotelId}`, {});
+            await refreshHotel();
+            await queryClient.invalidateQueries();
+            setTab('channels');
+        } catch (e) {
+            toast({ variant: 'destructive', title: 'Could not open the property', description: errorMessage(e) });
         } finally {
-            setIsSyncing(false);
+            setSwitchingId(null);
         }
     };
 
-    const handleDisconnect = async () => {
-        try {
-            const updated = await apiClient.put<ChannelSettings>('/channel-manager/settings', {
-                is_connected: false
-            });
-            setSettings(updated);
-            toast({ title: "Disconnected", description: "Channel manager disabled." });
-        } catch (error) {
-            toast({ variant: "destructive", title: "Error", description: "Failed to disconnect." });
-        }
-    };
+    // The current hotel's card follows its status, which refreshes more often.
+    const shownProperties = properties.map((p) => (p.hotel_id === hotel?.id && status
+        ? { ...p, state: status.state, last_synced_at: status.last_synced_at, needs_attention: status.needs_attention }
+        : p));
+    const propertyList = properties.length > 1 && (
+        <PropertyList properties={shownProperties} switchingId={switchingId} onOpen={openProperty} />
+    );
 
-    const handleSaveMapping = async (localRoomId: string, otaRoomId: string) => {
-        try {
-            await apiClient.post('/channel-manager/mappings', {
-                local_room_id: localRoomId,
-                channel_name: 'booking.com', // Default to B.com for now
-                ota_room_id: otaRoomId
-            });
-            toast({ title: "Mapping Saved", description: "Room linked successfully." });
-            // Refresh mappings
-            const newMappings = await apiClient.get<RoomMapping[]>('/channel-manager/mappings');
-            setMappings(newMappings);
-        } catch (error) {
-            toast({ variant: "destructive", title: "Save Failed", description: "Could not save mapping." });
-        }
-    };
-
-    const getMappedOtaId = (localRoomId: string) => {
-        const mapping = mappings.find(m => m.local_room_id === localRoomId);
-        return mapping ? mapping.ota_room_id : '';
-    };
-
-    if (isLoading) {
-        return <div className="p-10 text-center">Loading Channel Manager...</div>;
+    if (!status) {
+        return (
+            <PageShell title="Channel Manager" subtitle={SUBTITLE}>
+                {error ? (
+                    <Alert variant="destructive">
+                        <AlertCircle className="h-4 w-4" />
+                        <AlertTitle>Could not load the channel manager</AlertTitle>
+                        <AlertDescription>
+                            <Button variant="outline" size="sm" className="mt-2" onClick={() => refetch()}>Try again</Button>
+                        </AlertDescription>
+                    </Alert>
+                ) : (
+                    <>
+                        <Skeleton className="h-24 w-full" />
+                        <Skeleton className="h-64 w-full" />
+                    </>
+                )}
+            </PageShell>
+        );
     }
 
-    const isConnected = settings?.is_connected;
+    if (!enabled) {
+        return (
+            <PageShell title="Channel Manager" subtitle={SUBTITLE}>
+                {propertyList}
+                <Card>
+                    <CardContent className="mx-auto flex max-w-xl flex-col items-center gap-5 px-6 py-12 text-center">
+                        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-primary/10">
+                            <Wifi className="h-7 w-7 text-primary" />
+                        </span>
+                        <div className="space-y-2">
+                            <h2 className="text-xl font-bold">Sell {hotel?.name ?? 'your hotel'} on every channel</h2>
+                            <p className="text-sm text-muted-foreground">
+                                We copy your rooms, rates and calendar from Staybooker. After that, a booking anywhere
+                                updates availability everywhere.
+                            </p>
+                        </div>
+                        <ul className="space-y-2 text-left text-sm">
+                            {[
+                                'Rates and availability go to OTAs within seconds of a change',
+                                'OTA bookings, changes and cancellations come into your calendar',
+                                'You are warned at once if a night is overbooked',
+                            ].map((line) => (
+                                <li key={line} className="flex gap-2">
+                                    <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />{line}
+                                </li>
+                            ))}
+                        </ul>
+                        <Button
+                            size="lg" disabled={busy || !status.available || !isOwner}
+                            onClick={() => run(() => apiClient.post<ChannelStatus>('/channel-manager/enable'), 'Setting up your channel manager')}
+                        >
+                            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                            Enable channel manager
+                        </Button>
+                        {(!status.available || !isOwner) && (
+                            <p className="text-sm text-muted-foreground">
+                                {status.available
+                                    ? 'Only the property owner can enable this.'
+                                    : 'The channel manager is not available yet. Please contact Staybooker support.'}
+                            </p>
+                        )}
+                    </CardContent>
+                </Card>
+            </PageShell>
+        );
+    }
 
-    const pageActions = isConnected ? (
-        <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200 px-3 py-1">
-            <CheckCircle2 className="w-4 h-4 mr-2" />
-            System Online
-        </Badge>
-    ) : null;
+    const stats = [
+        { label: 'Rooms on channels', value: status.rooms, icon: BedDouble },
+        { label: 'Rate plans', value: status.rate_plans, icon: Tags },
+        { label: 'OTA bookings, 30 days', value: status.ota_bookings, icon: CalendarCheck },
+        { label: 'Bookings to check', value: status.needs_attention, icon: TriangleAlert, warn: status.needs_attention > 0 },
+    ];
 
     return (
         <PageShell
             title="Channel Manager"
-            subtitle="Connect and sync your inventory with OTAs (Booking.com, Airbnb, etc.)"
-            actions={pageActions}
+            subtitle={SUBTITLE}
+            actions={isOwner && (
+                <Button
+                    variant="outline" disabled={busy || status.syncing}
+                    onClick={() => run(() => apiClient.post<ChannelStatus>('/channel-manager/sync'), 'Sync started')}
+                >
+                    <RefreshCw className={`mr-2 h-4 w-4 ${status.syncing ? 'animate-spin' : ''}`} />
+                    {status.syncing ? 'Syncing' : 'Sync now'}
+                </Button>
+            )}
         >
+            {propertyList}
 
-            {/* Connection Status Card */}
-            <Card className="border-l-4 border-l-primary">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2">
-                        <Link2 className="w-5 h-5 text-primary" />
-                        Connectivity Gateway
-                    </CardTitle>
-                    <CardDescription>
-                        We use a secure gateway to bridge your Staybooker data with external channels.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent className="flex items-center justify-between">
-                    <div className="flex items-center gap-4">
-                        <div className={`w-3 h-3 rounded-full ${isConnected ? 'bg-green-500 animate-pulse' : 'bg-slate-300'}`} />
-                        <span className="font-medium text-foreground">
-                            {isConnected ? 'Connected to Channex.io Gateway' : 'Gateway Disconnected'}
-                        </span>
-                    </div>
-                    {!isConnected ? (
-                        <div className="flex gap-2">
-                            {/* Placeholder for future status check */}
+            <Card>
+                <CardContent className="flex flex-wrap items-center justify-between gap-x-6 gap-y-3 p-5">
+                    <div className="min-w-0 space-y-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                            <h2 className="font-semibold">{hotel?.name ?? 'This property'}</h2>
+                            <StateBadge state={status.state} />
                         </div>
-                    ) : (
-                        <Button variant="outline" className="text-red-600 hover:text-red-700 hover:bg-red-50" onClick={handleDisconnect}>
-                            Disconnect
-                        </Button>
-                    )}
+                        <p className="text-sm text-muted-foreground">
+                            {status.state === 'setting_up'
+                                ? 'Copying your rooms, rates and calendar. This takes about a minute.'
+                                : status.last_synced_at
+                                    ? `Last synced ${ago(status.last_synced_at)}. Changes are sent automatically.`
+                                    : 'Waiting for the first sync.'}
+                        </p>
+                    </div>
+                    <label className="flex items-center gap-3 text-sm font-medium">
+                        Sell on all channels
+                        <Switch
+                            checked={!status.sales_paused} disabled={busy || !isOwner}
+                            onCheckedChange={(on) => setPreference(
+                                { sales_paused: !on }, on ? 'Selling on all channels again' : 'Closing your rooms on all channels')}
+                        />
+                    </label>
                 </CardContent>
             </Card>
 
-            {/* Main Interface */}
-            <Tabs defaultValue="settings" className="space-y-4">
-                <TabsList>
-                    <TabsTrigger value="settings">Channel Config</TabsTrigger>
-                    <TabsTrigger value="mapping" disabled={!isConnected}>Room Mapping</TabsTrigger>
-                    <TabsTrigger value="logs" disabled={!isConnected}>Sync Logs</TabsTrigger>
-                    <TabsTrigger value="guide">Integration Guide</TabsTrigger>
-                </TabsList>
+            {status.last_error && (
+                <Alert variant="destructive">
+                    <AlertCircle className="h-4 w-4" />
+                    <AlertTitle>The last sync did not finish</AlertTitle>
+                    <AlertDescription>{status.last_error} We keep retrying automatically.</AlertDescription>
+                </Alert>
+            )}
 
-                {/* CHANNEL CONFIG / INSTRUCTIONS TAB */}
-                <TabsContent value="settings" className="space-y-6">
-                    <div className="grid gap-6 md:grid-cols-2">
-                        {/* Booking.com Guide */}
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="text-lg text-[#003580] flex items-center gap-2">
-                                    Booking.com Integration
-                                </CardTitle>
-                                <CardDescription>Required from Hotelier</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-4 text-sm">
-                                <ol className="list-decimal list-inside space-y-2 text-foreground">
-                                    <li>Log in to your <strong>Booking.com Extranet</strong>.</li>
-                                    <li>Go to <strong>Account</strong> {'>'} <strong>Connectivity Provider</strong>.</li>
-                                    <li>Search for <strong>"Channex"</strong> (our gateway).</li>
-                                    <li>Copy your <strong>Hotel ID</strong> (LE number).</li>
-                                </ol>
-                                <div className="p-3 bg-muted/30 rounded border mt-4">
-                                    <label className="text-xs font-bold text-muted-foreground uppercase">Enter Hotel ID</label>
-                                    <div className="flex flex-col gap-3 mt-1">
-                                        <div>
-                                            <label className="text-xs font-bold text-muted-foreground uppercase">Hotel ID (Channex/OTA)</label>
-                                            <Input
-                                                placeholder="e.g. 1234567"
-                                                value={hotelIdInput}
-                                                onChange={(e) => setHotelIdInput(e.target.value)}
-                                            />
-                                        </div>
-                                        <div>
-                                            <label className="text-xs font-bold text-muted-foreground uppercase">Channex API Key</label>
-                                            <Input
-                                                type="password"
-                                                placeholder="Paste key from Channex Profile"
-                                                value={apiKeyInput}
-                                                onChange={(e) => setApiKeyInput(e.target.value)}
-                                            />
-                                        </div>
-                                        <Button size="sm" onClick={handleConnect} disabled={isSyncing} className="mt-2 w-full">
-                                            {isSyncing ? <RefreshCw className="w-4 h-4 animate-spin mr-2" /> : <Link2 className="w-4 h-4 mr-2" />}
-                                            {isSyncing ? "Verifying..." : "Verify & Connect"}
-                                        </Button>
-                                    </div>
-                                </div>
-                            </CardContent>
-                        </Card>
+            <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+                {stats.map(({ label, value, icon: Icon, warn }) => (
+                    <Card key={label}>
+                        <CardContent className="flex items-center justify-between gap-2 p-4">
+                            <div>
+                                <p className={`text-2xl font-bold tabular-nums ${warn ? 'text-amber-600 dark:text-amber-400' : ''}`}>{value}</p>
+                                <p className="text-xs text-muted-foreground">{label}</p>
+                            </div>
+                            <Icon className={`h-5 w-5 shrink-0 ${warn ? 'text-amber-600 dark:text-amber-400' : 'text-muted-foreground'}`} />
+                        </CardContent>
+                    </Card>
+                ))}
+            </div>
 
-                        {/* Airbnb/Other Guide */}
-                        <Card>
-                            <CardHeader>
-                                <CardTitle className="text-lg text-[#FF5A5F] flex items-center gap-2">
-                                    Airbnb Integration
-                                </CardTitle>
-                                <CardDescription>Required from Hotelier</CardDescription>
-                            </CardHeader>
-                            <CardContent className="space-y-4 text-sm">
-                                <ol className="list-decimal list-inside space-y-2 text-foreground">
-                                    <li>Log in to your <strong>Staybooker</strong> (this page).</li>
-                                    <li>Click the button below to authorize.</li>
-                                    <li>You will be redirected to Airbnb to approve access.</li>
-                                    <li>Map your listings after approval.</li>
-                                </ol>
-                                <div className="p-3 bg-muted/30 rounded border mt-4">
-                                    <Button className="w-full bg-[#FF5A5F] hover:bg-[#FF5A5F]/90">
-                                        Login with Airbnb
-                                    </Button>
-                                </div>
-                            </CardContent>
-                        </Card>
-                    </div>
+            <Tabs value={tab} onValueChange={setTab} className="space-y-4">
+                <div className="overflow-x-auto">
+                    <TabsList>
+                        <TabsTrigger value="channels">Channels</TabsTrigger>
+                        <TabsTrigger value="bookings">
+                            Bookings
+                            {status.needs_attention > 0 && (
+                                <Badge className="ml-2 bg-amber-600 px-1.5 hover:bg-amber-600">{status.needs_attention}</Badge>
+                            )}
+                        </TabsTrigger>
+                        <TabsTrigger value="rooms">Rooms & rates</TabsTrigger>
+                        <TabsTrigger value="settings">Settings</TabsTrigger>
+                        <TabsTrigger value="activity">Activity</TabsTrigger>
+                    </TabsList>
+                </div>
+
+                <TabsContent value="channels">
+                    <ChannelsTab ready={!!status.last_synced_at} canManage={isOwner} />
                 </TabsContent>
 
-                {/* ROOM MAPPING TAB */}
-                <TabsContent value="mapping" className="space-y-4">
-                    <Alert className="bg-blue-50 border-blue-200">
-                        <AlertCircle className="h-4 w-4 text-blue-600" />
-                        <AlertTitle className="text-blue-800">How Mapping Works</AlertTitle>
-                        <AlertDescription className="text-blue-700">
-                            Match your local hotelier rooms with the room IDs found on the OTA channels.
-                            Once mapped, availability updates will be sent automatically.
-                        </AlertDescription>
-                    </Alert>
+                <TabsContent value="bookings">
+                    <BookingsTab canResolve={isOwner || role === 'MANAGER'} />
+                </TabsContent>
 
+                <TabsContent value="rooms">
                     <Card>
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead className="w-[300px]">Your Room (Staybooker)</TableHead>
-                                    <TableHead className="w-[50px]"><ArrowRightLeft className="w-4 h-4 text-muted-foreground" /></TableHead>
-                                    <TableHead>Channel Room ID (OTA)</TableHead>
-                                    <TableHead className="text-right">Action</TableHead>
+                                    <TableHead>Room</TableHead>
+                                    <TableHead>Rate plan</TableHead>
+                                    <TableHead>On channels</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
-                                {localRooms.length === 0 ? (
+                                {mappings.length === 0 && (
                                     <TableRow>
-                                        <TableCell colSpan={4} className="text-center text-muted-foreground">
-                                            No local rooms found. Please create rooms first.
+                                        <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
+                                            {status.state === 'setting_up'
+                                                ? 'Your rooms are being added.'
+                                                : 'No active rooms found. Rooms you add in Staybooker appear here automatically.'}
                                         </TableCell>
                                     </TableRow>
-                                ) : localRooms.map((room) => (
-                                    <TableRow key={room.id}>
-                                        <TableCell className="font-medium">
-                                            <div className="flex items-center gap-2">
-                                                <Badge variant="secondary">Room</Badge>
-                                                {room.name}
-                                            </div>
-                                        </TableCell>
-                                        <TableCell><ArrowRightLeft className="w-4 h-4 text-slate-300" /></TableCell>
+                                )}
+                                {mappings.map((mapping) => (
+                                    <TableRow key={mapping.id}>
+                                        <TableCell className="font-medium">{mapping.room_name}</TableCell>
+                                        <TableCell>{mapping.rate_plan_name}</TableCell>
                                         <TableCell>
-                                            <Input
-                                                className="max-w-[200px]"
-                                                placeholder="Enter OTA Room ID"
-                                                defaultValue={getMappedOtaId(room.id)}
-                                                onBlur={(e) => {
-                                                    if (e.target.value !== getMappedOtaId(room.id)) {
-                                                        handleSaveMapping(room.id, e.target.value)
-                                                    }
-                                                }}
-                                            />
-                                        </TableCell>
-                                        <TableCell className="text-right">
-                                            <Button size="sm" variant="ghost">Saved</Button>
+                                            <Badge variant="outline">{mapping.is_open ? 'Listed' : 'Closed'}</Badge>
                                         </TableCell>
                                     </TableRow>
                                 ))}
                             </TableBody>
                         </Table>
                     </Card>
+                    <p className="mt-3 text-sm text-muted-foreground">
+                        Prices, stay limits and blocked dates come from your Rooms, Rate Plans and Calendar pages. Packages are
+                        sold only on your own website.
+                    </p>
                 </TabsContent>
 
-                {/* SYNC LOGS TAB */}
-                <TabsContent value="logs">
+                <TabsContent value="settings">
                     <Card>
-                        <CardHeader>
-                            <CardTitle className="text-lg flex items-center gap-2">
-                                <Activity className="w-5 h-5" /> Recent Activity
-                            </CardTitle>
-                        </CardHeader>
-                        <CardContent>
-                            <div className="space-y-4">
-                                {logs.length === 0 ? (
-                                    <p className="text-center text-muted-foreground py-4">No activity logs found.</p>
-                                ) : logs.map((log) => (
-                                    <div key={log.id} className="flex items-center justify-between border-b pb-4 last:border-0 last:pb-0">
-                                        <div className="flex items-center gap-3">
-                                            <div className={`p-2 rounded-full ${log.type === 'success' ? 'bg-green-100 text-green-600' : 'bg-red-100 text-red-600'}`}>
-                                                {log.type === 'success' ? <CheckCircle2 className="w-4 h-4" /> : <AlertCircle className="w-4 h-4" />}
-                                            </div>
-                                            <div>
-                                                <p className="text-sm font-medium text-foreground">{log.message}</p>
-                                                <p className="text-xs text-muted-foreground">{new Date(log.timestamp).toLocaleString()}</p>
-                                            </div>
-                                        </div>
-                                        <Badge variant="outline">{log.type.toUpperCase()}</Badge>
-                                    </div>
-                                ))}
+                        <CardContent className="flex items-start justify-between gap-6 p-5">
+                            <div className="space-y-1">
+                                <p className="text-sm font-medium" id="add-tax-label">Add room tax to OTA prices</p>
+                                <p className="max-w-xl text-sm text-muted-foreground">
+                                    {status.tax_is_exclusive
+                                        ? 'Your Staybooker prices do not include tax. Turn this on if the OTA expects tax-inclusive prices, and leave it off if the OTA adds tax itself.'
+                                        : 'Your Staybooker prices already include tax, so there is nothing to add.'}
+                                </p>
                             </div>
+                            <Switch
+                                aria-labelledby="add-tax-label"
+                                checked={status.add_tax && status.tax_is_exclusive}
+                                disabled={busy || !isOwner || !status.tax_is_exclusive}
+                                onCheckedChange={(on) => setPreference({ add_tax: on }, 'Tax setting saved. Updating your OTA prices')}
+                            />
                         </CardContent>
                     </Card>
                 </TabsContent>
 
-
-                {/* INTEGRATION GUIDE TAB */}
-                <TabsContent value="guide" className="space-y-6">
+                <TabsContent value="activity">
                     <Card>
-                        <CardHeader>
-                            <CardTitle className="text-xl">Channel Manager Integration Guide</CardTitle>
-                            <CardDescription>
-                                Step-by-step instructions to connect your Staybooker with OTAs via Channex.
-                            </CardDescription>
-                        </CardHeader>
-                        <CardContent className="space-y-6">
-
-                            {/* OVERVIEW */}
-                            <div>
-                                <h3 className="text-lg font-semibold mb-2">Overview</h3>
-                                <p className="text-muted-foreground text-sm">
-                                    Staybooker integrates with <strong>Channex.io</strong> (Connectivity Provider) to sync your rooms, rates, and availability with major OTAs like Booking.com, Airbnb, Expedia, and Agoda.
-                                </p>
-                            </div>
-
-                            <Separator />
-
-                            {/* STEP 1 */}
-                            <div className="grid gap-4 md:grid-cols-[200px_1fr]">
-                                <div className="font-semibold text-primary">Step 1: Connect</div>
-                                <div className="space-y-2">
-                                    <h4 className="font-medium text-foreground">Connect to the Gateway</h4>
-                                    <ul className="list-disc list-outside ml-4 text-sm text-muted-foreground space-y-1">
-                                        <li>Navigate to the <strong>Channel Config</strong> tab.</li>
-                                        <li>Enter your <strong>Channex Hotel ID</strong>. (Contact support if you need one).</li>
-                                        <li>Click <strong>Verify & Connect</strong>. The system will ping the gateway to confirm access.</li>
-                                    </ul>
+                        <CardContent className="divide-y p-0">
+                            {logs.length === 0 && (
+                                <p className="p-8 text-center text-sm text-muted-foreground">No activity yet.</p>
+                            )}
+                            {logs.map((log) => (
+                                <div key={log.id} className="flex items-start gap-3 px-5 py-3">
+                                    {log.type === 'success'
+                                        ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
+                                        : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />}
+                                    <p className="min-w-0 flex-1 text-sm">{log.message}</p>
+                                    <time className="shrink-0 text-xs text-muted-foreground" title={parseUtc(log.timestamp).toLocaleString()}>
+                                        {ago(log.timestamp)}
+                                    </time>
                                 </div>
-                            </div>
-
-                            <Separator />
-
-                            {/* STEP 2 */}
-                            <div className="grid gap-4 md:grid-cols-[200px_1fr]">
-                                <div className="font-semibold text-primary">Step 2: Map Rooms</div>
-                                <div className="space-y-2">
-                                    <h4 className="font-medium text-foreground">Link Local Rooms to OTA Rooms</h4>
-                                    <p className="text-sm text-muted-foreground">Once connected, you must tell the system which local room corresponds to which room on Booking.com.</p>
-                                    <ul className="list-disc list-outside ml-4 text-sm text-muted-foreground space-y-1">
-                                        <li>Go to the <strong>Room Mapping</strong> tab.</li>
-                                        <li>Find your local room (e.g., "Deluxe King").</li>
-                                        <li>Enter the <strong>OTA Room ID</strong> found in your Booking.com Extranet (e.g., <code>4216789</code>).</li>
-                                        <li>Click away to auto-save. Repeat for all rooms.</li>
-                                    </ul>
-                                </div>
-                            </div>
-
-                            <Separator />
-
-                            {/* TROUBLESHOOTING */}
-                            <Alert>
-                                <AlertCircle className="h-4 w-4" />
-                                <AlertTitle>Troubleshooting</AlertTitle>
-                                <AlertDescription>
-                                    <ul className="list-disc list-outside ml-4 mt-2 space-y-1 text-xs">
-                                        <li><strong>401 Unauthorized:</strong> Your Hotel ID is invalid or the API key is missing.</li>
-                                        <li><strong>404 Not Found:</strong> The Hotel ID or Room ID does not exist on the remote system.</li>
-                                        <li><strong>Sync Logs:</strong> Check the "Sync Logs" tab for detailed error messages.</li>
-                                    </ul>
-                                </AlertDescription>
-                            </Alert>
-
+                            ))}
                         </CardContent>
                     </Card>
                 </TabsContent>

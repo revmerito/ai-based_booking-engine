@@ -80,6 +80,11 @@ async def lifespan(app: FastAPI):
         except Exception as e:
             logger.error(f"Scheduler failed to start: {e}")
 
+    channel_worker = None
+    if settings.ENABLE_SCHEDULER and settings.CHANNEX_API_KEY:
+        from app.channel_manager.worker import run_channel_worker
+        channel_worker = asyncio.create_task(run_channel_worker(), name="channel-manager-worker")
+
     booking_bridge = None
     if settings.REDIS_URL:
         from app.system.public_booking_bridge import run_public_booking_bridge
@@ -90,6 +95,10 @@ async def lifespan(app: FastAPI):
     try:
         yield
     finally:
+        if channel_worker is not None:
+            channel_worker.cancel()
+            with suppress(asyncio.CancelledError):
+                await channel_worker
         if booking_bridge is not None:
             booking_bridge.cancel()
             with suppress(asyncio.CancelledError):
