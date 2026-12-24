@@ -1,11 +1,11 @@
 """
 Channel Manager Tests
 Covers:
-  - GET /channel-manager/settings  — auth guard, response shape
+  - GET /channel-manager/status    — auth guard, response shape
   - GET /channel-manager/mappings  — auth guard, returns list
   - GET /channel-manager/logs      — auth guard, returns list
-  - PUT /channel-manager/settings  — only OWNER can update
-  - POST /channel-manager/test-connection — only OWNER can trigger
+  - POST enable / sync / channels-session — only OWNER can trigger
+Provisioning and sync behaviour: tests/unit/test_channel_sync.py
 """
 import pytest
 from httpx import AsyncClient
@@ -13,28 +13,23 @@ from httpx import AsyncClient
 pytestmark = pytest.mark.asyncio
 
 
-class TestChannelSettings:
+class TestChannelStatus:
     async def test_requires_auth(self, client: AsyncClient):
-        r = await client.get("/api/v1/channel-manager/settings")
+        r = await client.get("/api/v1/channel-manager/status")
         assert r.status_code == 401
 
-    async def test_returns_settings_shape(self, auth_client: AsyncClient):
-        r = await auth_client.get("/api/v1/channel-manager/settings")
+    async def test_returns_status_without_gateway_details(self, auth_client: AsyncClient):
+        r = await auth_client.get("/api/v1/channel-manager/status")
         assert r.status_code == 200
-        data = r.json()
-        assert isinstance(data, dict)
-        # Core fields the frontend reads from channel settings
-        for key in ("provider", "is_connected"):
-            assert key in data, f"Channel settings missing key: '{key}'"
+        # Exact keys: the gateway key and property ID must never reach the client.
+        assert set(r.json()) == {
+            "available", "state", "syncing", "last_synced_at", "last_error", "sales_paused", "add_tax",
+            "tax_is_exclusive", "rooms", "rate_plans", "ota_bookings", "needs_attention",
+        }
 
-    async def test_staff_cannot_update_settings(self, staff_client: AsyncClient):
-        r = await staff_client.put("/api/v1/channel-manager/settings", json={
-            "is_enabled": True,
-        })
-        assert r.status_code == 403
-
-    async def test_staff_cannot_test_connection(self, staff_client: AsyncClient):
-        r = await staff_client.post("/api/v1/channel-manager/test-connection")
+    @pytest.mark.parametrize("action", ["enable", "sync", "channels-session"])
+    async def test_staff_cannot_manage(self, staff_client: AsyncClient, action: str):
+        r = await staff_client.post(f"/api/v1/channel-manager/{action}")
         assert r.status_code == 403
 
 
@@ -47,14 +42,6 @@ class TestChannelMappings:
         r = await auth_client.get("/api/v1/channel-manager/mappings")
         assert r.status_code == 200
         assert isinstance(r.json(), list)
-
-    async def test_staff_cannot_create_mapping(self, staff_client: AsyncClient):
-        r = await staff_client.post("/api/v1/channel-manager/mappings", json={
-            "room_type_id": "fake-id",
-            "channel_room_id": "ota-room-123",
-            "channel_name": "booking.com",
-        })
-        assert r.status_code == 403
 
 
 class TestChannelLogs:

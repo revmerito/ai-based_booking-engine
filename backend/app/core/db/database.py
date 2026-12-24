@@ -18,7 +18,7 @@ _migration_logger = logging.getLogger(__name__)
 # Bump this integer whenever new inline patches are added below.
 # First boot after a bump re-runs the full patch loop; all subsequent boots
 # read this version from _staybooker_schema_version and return in < 1 s.
-_SCHEMA_PATCH_VERSION = 14
+_SCHEMA_PATCH_VERSION = 15
 
 
 def _is_idempotent_migration_error(err: Exception) -> bool:
@@ -88,6 +88,7 @@ async def init_db():
 
     # Fast-path: skip the 40+ ALTER TABLE statements on boots after the first.
     # Creates the version table if missing, then returns early when already up to date.
+    applied = 0
     if not is_sqlite:
         try:
             async with engine.begin() as conn:
@@ -387,7 +388,21 @@ async def init_db():
         "UPDATE rate_plans SET late_cancel_charge_type = 'first_night' WHERE late_cancel_charge_type IS NULL",
         "ALTER TABLE rate_plans ALTER COLUMN cancellation_hours DROP NOT NULL",
         "ALTER TABLE rate_plans ALTER COLUMN cancellation_hours DROP DEFAULT",
+        # DB-15: channel mappings are per room AND rate plan (added 2026-12-24).
+        "ALTER TABLE channel_room_mappings ADD COLUMN local_rate_plan_id VARCHAR(255)",
+        "ALTER TABLE channel_manager_settings ADD COLUMN sales_paused BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE channel_manager_settings ADD COLUMN add_tax BOOLEAN NOT NULL DEFAULT FALSE",
+        "ALTER TABLE channel_manager_settings ADD COLUMN last_synced_at TIMESTAMP",
+        "ALTER TABLE channel_manager_settings ADD COLUMN last_full_sync_at TIMESTAMP",
+        "ALTER TABLE channel_manager_settings ADD COLUMN last_error VARCHAR(1000)",
+        "ALTER TABLE channel_manager_settings ADD COLUMN failures INTEGER NOT NULL DEFAULT 0",
+        "ALTER TABLE channel_manager_settings ADD COLUMN retry_at TIMESTAMP",
+        "ALTER TABLE channel_manager_settings ADD COLUMN lease_until TIMESTAMP",
     ]:
+        if applied >= 14 and col_sql.startswith("UPDATE rate_plans SET late_cancel_charge_type"):
+            # One-time DB-14 backfill. Re-running it on a later version bump would
+            # put a first-night charge on plans the hotel left unconfigured since.
+            continue
         if is_sqlite and "ALTER COLUMN" in col_sql.upper():
             _migration_logger.debug("Skipping PostgreSQL-only migration on SQLite: %s", col_sql)
             continue
@@ -501,8 +516,21 @@ async def init_db():
         import logging
         logging.getLogger(__name__).warning(f"Database auto-heal for AI integration settings failed: {e}")
 
-    # All inline patches done — persist version so next boot skips this entire block.
+    triggers_ok = True
     if not is_sqlite:
+        try:
+            from app.channel_manager.triggers import TRIGGER_SQL
+            async with engine.begin() as conn:
+                # Give up rather than queue behind a long write on bookings.
+                await conn.execute(text("SET LOCAL lock_timeout = '10s'"))
+                for statement in TRIGGER_SQL:
+                    await conn.execute(text(statement))
+        except Exception as e:
+            triggers_ok = False
+            _migration_logger.error("Channel sync triggers not installed, retrying on next boot: %s", e)
+
+    # All inline patches done — persist version so next boot skips this entire block.
+    if not is_sqlite and triggers_ok:
         try:
             async with engine.begin() as conn:
                 await conn.execute(text(

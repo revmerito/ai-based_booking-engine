@@ -176,6 +176,15 @@ class Settings(BaseSettings):
     RAZORPAY_KEY_ID: Optional[str] = None
     RAZORPAY_KEY_SECRET: Optional[str] = None
 
+    # Channel manager (Channex). One Staybooker-owned account serves every hotel,
+    # so the key is platform-level and never leaves the backend.
+    CHANNEX_API_KEY: Optional[str] = None
+    CHANNEX_BASE_URL: str = "https://staging.channex.io"
+    # Long random string. When set, the gateway pushes OTA bookings to
+    # {API_URL}/api/v1/channel-manager/webhook instantly; without it they are
+    # still picked up by the once-a-minute feed check.
+    CHANNEX_WEBHOOK_SECRET: Optional[str] = None
+
     # Sentry Error Monitoring
     SENTRY_DSN: Optional[str] = None
 
