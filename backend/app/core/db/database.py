@@ -3,6 +3,7 @@ Database Configuration
 SQLModel + Async SQLAlchemy setup.
 Development mein SQLite, Production mein PostgreSQL use karo.
 """
+import asyncio
 import logging
 
 from sqlmodel import SQLModel
@@ -111,8 +112,17 @@ async def init_db():
                 "Schema version check failed, running all patches: %s", _ve
             )
 
-    async with engine.begin() as conn:
-        await conn.run_sync(SQLModel.metadata.create_all)
+    for attempt in range(5):
+        try:
+            async with engine.begin() as conn:
+                await conn.run_sync(SQLModel.metadata.create_all)
+            break
+        except DBAPIError:
+            # Several web workers boot together: the one that loses the race to
+            # create a new table fails, then finds it in place on the next try.
+            if attempt == 4:
+                raise
+            await asyncio.sleep(1)
 
     # Run table migrations for new columns in separate transaction blocks to avoid transaction aborts in PostgreSQL
     for col, col_type in [
