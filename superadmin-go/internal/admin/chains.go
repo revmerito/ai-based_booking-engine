@@ -238,7 +238,7 @@ AND NOT EXISTS(SELECT 1 FROM hotels h WHERE h.chain_id=u.chain_id)`, hotelID); e
 		// A chain without an admin gets this hotel's owner, as in onboarding.
 		if _, err = tx.Exec(ctx, `UPDATE users SET chain_id=$2,updated_at=timezone('utc',now())
 WHERE id=(SELECT u.id FROM users u JOIN user_hotel_links l ON l.user_id=u.id WHERE l.hotel_id=$1 AND l.role::text='OWNER' AND l.is_active AND u.role::text='OWNER' AND u.chain_id IS NULL ORDER BY u.created_at LIMIT 1)
-AND NOT EXISTS(SELECT 1 FROM users WHERE chain_id=$2)`, hotelID, chainID); err != nil {
+AND NOT EXISTS(SELECT 1 FROM users WHERE chain_id=$2 AND role::text='OWNER')`, hotelID, chainID); err != nil {
 			return nil, err
 		}
 		if err = linkChainAdminsToHotel(ctx, tx, hotelID); err != nil {

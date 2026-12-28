@@ -34,7 +34,7 @@ describe('ChainOnboardingDialog', () => {
   });
 
   it('asks only for hotels when the chain already has an owner', async () => {
-    render(<ChainOnboardingDialog chain={{ id: 'c1', name: 'Grand', admins: [{ email: 'owner@grand.test' }] }} onClose={() => {}} />);
+    render(<ChainOnboardingDialog chain={{ id: 'c1', name: 'Grand', admins: [{ email: 'employee@staybooker.test', role: 'SUPER_ADMIN' }, { email: 'owner@grand.test', role: 'OWNER' }] }} onClose={() => {}} />);
     expect(screen.queryByLabelText('Owner email')).toBeNull();
     expect(screen.queryByLabelText('Password')).toBeNull();
     type('Hotel 1 name', 'Grand Three');

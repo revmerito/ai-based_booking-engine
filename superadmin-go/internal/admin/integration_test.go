@@ -641,6 +641,10 @@ func TestChainsSingleAndChainProperties(t *testing.T) {
 	// Onboarding a chain: first hotel creates the login, the rest join it.
 	_, body, _ = f.do("POST", "/api/v1/superadmin/chains", admin, map[string]any{"name": "Hill Group"})
 	hill := body["id"].(string)
+	// An employee with chain access must not stop the real owner becoming admin.
+	if _, err := f.db.Exec(context.Background(), `UPDATE users SET chain_id=$1 WHERE id='admin'`, hill); err != nil {
+		t.Fatal(err)
+	}
 	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Hill One", "city": "Pune", "owner_name": "H", "owner_email": "h@hill.com", "password": "Welcome@123", "chain_id": hill}); code != 201 {
 		t.Fatalf("first chain hotel %d %v", code, body)
 	}

@@ -16,7 +16,7 @@ import { PLAN_OPTIONS } from './ProvisionHotelDialog';
 interface HotelRow { key: number; name: string; city: string; done: boolean }
 interface Props {
   /** Add hotels to this chain; leave out to onboard a new chain. */
-  chain?: { id: string; name: string; admins: { email: string }[] };
+  chain?: { id: string; name: string; admins: { email: string; role: string }[] };
   onClose: () => void;
 }
 
@@ -27,8 +27,9 @@ export function ChainOnboardingDialog({ chain, onClose }: Props) {
   const [chainId, setChainId] = useState(chain?.id);
   const [name, setName] = useState(chain?.name ?? '');
   const [color, setColor] = useState('#4f46e5');
-  // The login every hotel is added to. Unknown until the first hotel is created.
-  const [ownerLogin, setOwnerLogin] = useState(chain?.admins[0]?.email);
+  // The login every hotel is added to: a hotel owner, never a Staybooker
+  // employee who also has chain access. Unknown until the first hotel is created.
+  const [ownerLogin, setOwnerLogin] = useState(chain?.admins.find(a => a.role === 'OWNER')?.email);
   const [ownerMode, setOwnerMode] = useState<'new' | 'existing'>('new');
   const [ownerName, setOwnerName] = useState('');
   const [ownerEmail, setOwnerEmail] = useState('');
