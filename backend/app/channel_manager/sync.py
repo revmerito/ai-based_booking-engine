@@ -3,20 +3,19 @@ Mirrors a hotel into Channex: property → room types → rate plans → ARI
 (availability, rates, inventory restrictions). Staybooker is always the source
 of truth; every value comes from the hotel's own dashboard data.
 """
-from collections import defaultdict
 from datetime import date, datetime, timedelta
-from typing import Callable, Dict, List, Optional, Tuple
+from typing import Dict, List, Optional
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from sqlmodel import select
 
-from app.bookings.booking import Booking, BookingStatus
 from app.brand_console.hotel import Hotel
+from app.calendar.rate_calendar import RateCalendar, ranges, rooms_booked, span
 from app.channel_manager import channex
 from app.channel_manager.channel_manager_model import (
     ChannelAriState, ChannelManagerSettings, ChannelRoomMapping,
 )
-from app.rate_plans.rates_model import RatePlan, RoomRate
+from app.rate_plans.rates_model import RatePlan
 from app.rooms.room import RoomBlock, RoomType
 
 SYNC_DAYS = 500  # the gateway's inventory horizon
@@ -169,20 +168,13 @@ async def provision(session, hotel: Hotel, settings: ChannelManagerSettings) -> 
 
 def compress(values: Dict[date, dict]) -> List[dict]:
     """Collapse consecutive days with equal values into date ranges."""
-    ranges: List[Tuple[date, date, dict]] = []
-    for day in sorted(values):
-        value = values[day]
-        if ranges and ranges[-1][2] == value and ranges[-1][1] + timedelta(days=1) == day:
-            ranges[-1] = (ranges[-1][0], day, value)
-        else:
-            ranges.append((day, day, value))
-    return [{"date_from": a.isoformat(), "date_to": b.isoformat(), **v} for a, b, v in ranges]
+    return [{"date_from": a.isoformat(), "date_to": b.isoformat(), **v} for a, b, v in ranges(values)]
 
 
-def expand(ranges: List[dict]) -> Dict[date, dict]:
+def expand(items: List[dict]) -> Dict[date, dict]:
     """Inverse of compress()."""
     values = {}
-    for item in ranges or []:
+    for item in items or []:
         day, end = date.fromisoformat(item["date_from"]), date.fromisoformat(item["date_to"])
         value = {k: v for k, v in item.items() if k not in ("date_from", "date_to")}
         while day <= end:
@@ -204,24 +196,27 @@ def room_tax_percent(settings: dict, nightly_price: float) -> float:
 
 
 def rate_values(room: RoomType, plan: Optional[RatePlan], day: date, today: date,
-                daily_price: Optional[float], tax_settings: Optional[dict] = None) -> dict:
+                calendar: RateCalendar, tax_settings: Optional[dict] = None) -> dict:
     """Rate + restrictions for one plan on one night, priced like the booking page."""
-    price = float(daily_price if daily_price is not None else room.base_price)
-    closed = False
-    min_stay = 1
-    if plan:
-        price += float(plan.price_adjustment or 0)
-        min_stay = plan.min_los or 1
-        closed = bool(
-            (plan.valid_from and day < plan.valid_from)
-            or (plan.valid_to and day > plan.valid_to)
-            or (day - today).days < (plan.advance_purchase_days or 0)
-        )
+    price = calendar.price(room, plan, day)
     if price <= 0:  # the gateway rejects zero rates — close the night instead
         return {"stop_sell": True}
     if tax_settings is not None:
         price *= 1 + room_tax_percent(tax_settings, price) / 100
-    return {"rate": f"{price:.2f}", "min_stay_arrival": min_stay, "stop_sell": closed}
+    rules = calendar.rules(room, plan, day)
+    closed = rules["stop_sell"] or bool(plan and (
+        (plan.valid_from and day < plan.valid_from)
+        or (plan.valid_to and day > plan.valid_to)
+        or (day - today).days < (plan.advance_purchase_days or 0)
+    ))
+    return {
+        "rate": f"{price:.2f}",
+        "min_stay_arrival": rules["min_stay"],
+        "max_stay": rules["max_stay"] or 0,  # 0 = no limit
+        "closed_to_arrival": rules["closed_to_arrival"],
+        "closed_to_departure": rules["closed_to_departure"],
+        "stop_sell": closed,
+    }
 
 
 def hotel_today(hotel: Hotel) -> date:
@@ -234,35 +229,16 @@ def hotel_today(hotel: Hotel) -> date:
 
 async def rooms_taken(session, hotel_id: str, first: date, last: date) -> Dict[tuple, int]:
     """(room_type_id, night) → rooms booked or blocked, counted like the calendar."""
-    bookings = (await session.execute(
-        select(Booking).where(
-            Booking.hotel_id == hotel_id, Booking.status != BookingStatus.CANCELLED,
-            Booking.check_in <= last, Booking.check_out > first,
-        )
-    )).scalars().all()
+    taken = await rooms_booked(session, hotel_id, first, last)
     blocks = (await session.execute(
         select(RoomBlock).where(
             RoomBlock.hotel_id == hotel_id, RoomBlock.start_date <= last, RoomBlock.end_date >= first,
         )
     )).scalars().all()
-    taken: Dict[tuple, int] = defaultdict(int)
-    for booking in bookings:
-        for item in booking.rooms or []:
-            if isinstance(item, dict) and item.get("room_type_id"):
-                for day in _span(booking.check_in, booking.check_out - timedelta(days=1), first, last):
-                    taken[(item["room_type_id"], day)] += 1
     for block in blocks:
-        for day in _span(block.start_date, block.end_date, first, last):
+        for day in span(block.start_date, block.end_date, first, last):
             taken[(block.room_type_id, day)] += block.blocked_count
     return taken
-
-
-def _span(start: date, end: date, first: date, last: date):
-    """Days in [start, end], clipped to [first, last]."""
-    day, end = max(start, first), min(end, last)
-    while day <= end:
-        yield day
-        day += timedelta(days=1)
 
 
 async def desired_ari(session, hotel: Hotel, settings: ChannelManagerSettings):
@@ -276,16 +252,7 @@ async def desired_ari(session, hotel: Hotel, settings: ChannelManagerSettings):
     tax_settings = (hotel.settings or {}) if settings.add_tax else None
 
     taken = await rooms_taken(session, hotel.id, today, last)
-    daily_rates = (await session.execute(
-        select(RoomRate).where(
-            RoomRate.hotel_id == hotel.id, RoomRate.rate_plan_id == None,  # noqa: E711
-            RoomRate.date_from <= last, RoomRate.date_to >= today,
-        )
-    )).scalars().all()
-    prices = {
-        (r.room_type_id, day): r.price
-        for r in daily_rates for day in _span(r.date_from, r.date_to, today, last)
-    }
+    calendar = await RateCalendar.load(session, hotel.id, today, last)
 
     availability, restrictions = {}, {}
     for m in mappings:
@@ -299,7 +266,7 @@ async def desired_ari(session, hotel: Hotel, settings: ChannelManagerSettings):
         if m.local_rate_plan_id in sellable:
             plan = sellable[m.local_rate_plan_id]
             restrictions[m.ota_rate_plan_id] = {
-                day: rate_values(room, plan, day, today, prices.get((room.id, day)), tax_settings) for day in days
+                day: rate_values(room, plan, day, today, calendar, tax_settings) for day in days
             }
         else:  # plan deleted, switched off or now a package
             restrictions[m.ota_rate_plan_id] = {day: {"stop_sell": True} for day in days}
@@ -317,10 +284,10 @@ async def desired_ari(session, hotel: Hotel, settings: ChannelManagerSettings):
 
 
 async def push_changes(session, hotel: Hotel, settings: ChannelManagerSettings, property_id: str,
-                       resend: Optional[List[dict]] = None) -> int:
+                       resend: Optional[List[dict]] = None, references: Optional[List[dict]] = None) -> int:
     """Send only what differs from the values the gateway last accepted (plus
     anything listed in `resend`), in at most two calls. Returns the number of
-    date ranges sent."""
+    date ranges sent; the gateway's task IDs are added to `references`."""
     resend = resend or []
     resend_all = any(r.get("all") for r in resend)
     resend_days = {
@@ -333,7 +300,7 @@ async def push_changes(session, hotel: Hotel, settings: ChannelManagerSettings, 
         select(ChannelAriState).where(ChannelAriState.hotel_id == hotel_id)
     )).scalars().all()}
 
-    async def push(path: str, key: str, desired: Dict[str, Dict[date, dict]]) -> int:
+    async def push(path: str, key: str, label: str, desired: Dict[str, Dict[date, dict]]) -> int:
         values, changed_ids = [], []
         for remote_id, wanted in desired.items():
             state = states.get(remote_id)
@@ -345,7 +312,9 @@ async def push_changes(session, hotel: Hotel, settings: ChannelManagerSettings, 
             if changed:
                 changed_ids.append(remote_id)
                 values += [{"property_id": property_id, key: remote_id, **r} for r in compress(changed)]
-        warnings = await channex.push_values(path, values)
+        warnings, tasks = await channex.push_values(path, values)
+        if references is not None:
+            references.extend({"label": label, "id": task} for task in tasks)
         if warnings:
             raise channex.ChannexError(
                 f"{len(warnings)} update(s) were rejected: {warnings[0].get('warning') or warnings[0]}"[:500]
@@ -358,5 +327,5 @@ async def push_changes(session, hotel: Hotel, settings: ChannelManagerSettings, 
         return len(values)
 
     # Rates first: a room must never open for sale before its price is right.
-    sent = await push("/restrictions", "rate_plan_id", restrictions)
-    return sent + await push("/availability", "room_type_id", availability)
+    sent = await push("/restrictions", "rate_plan_id", "Rates and restrictions", restrictions)
+    return sent + await push("/availability", "room_type_id", "Availability", availability)

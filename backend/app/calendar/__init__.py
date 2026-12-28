@@ -1,11 +1,11 @@
 """
 Availability package.
 Splits the original monolithic availability.py into focused sub-modules:
-  helpers.py  — _assert_room_type_owned, clear_availability_cache,
-                set_single_day_rate, set_single_day_block
-  read.py     — GET /availability, GET /blocks
+  helpers.py  — _assert_room_type_owned, clear_availability_cache
+  rate_calendar.py — nightly prices and stay rules, per room or rate plan
+  read.py     — GET /availability, GET /rate-calendar, GET /blocks
   write.py    — POST /blocks, DELETE /blocks/{id}, POST /rates,
-                POST /weekend-update, POST /copy
+                POST /weekend-update, POST /copy, POST /bulk
 """
 from fastapi import APIRouter
 

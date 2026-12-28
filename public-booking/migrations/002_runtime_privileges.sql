@@ -3,7 +3,7 @@
 -- This role is never an API/JWT role and has no schema-creation privileges.
 BEGIN;
 GRANT USAGE ON SCHEMA public TO staybooker_public_go;
-GRANT SELECT ON hotels,chains,bookings,guests,payments,room_types,room_rates,addons,
+GRANT SELECT ON hotels,chains,bookings,guests,payments,room_types,room_rates,rate_restrictions,addons,
     room_blocks,rate_plans,pricing_rules,promo_codes,loyalty_offers,
     loyalty_programs,guest_loyalty,integration_settings,hotel_social_proof_settings
     TO staybooker_public_go;
@@ -22,7 +22,7 @@ DO $$
 DECLARE relation text;
 BEGIN
     FOREACH relation IN ARRAY ARRAY['hotels','chains','bookings','guests','payments',
-        'room_types','room_rates','room_blocks','rate_plans','pricing_rules','addons',
+        'room_types','room_rates','rate_restrictions','room_blocks','rate_plans','pricing_rules','addons',
         'promo_codes','loyalty_offers','loyalty_programs','guest_loyalty',
         'integration_settings','hotel_social_proof_settings','public_booking_sessions',
         'public_booking_attempts','public_payment_orders','public_webhook_events',

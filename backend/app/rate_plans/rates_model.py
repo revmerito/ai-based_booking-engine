@@ -97,6 +97,29 @@ class RoomRate(SQLModel, table=True):
     rate_plan: Optional[RatePlan] = Relationship(back_populates="rates")
     room_type: "RoomType" = Relationship(back_populates="rates")
 
+RESTRICTION_FIELDS = ("min_stay", "max_stay", "closed_to_arrival", "closed_to_departure", "stop_sell")
+
+
+class RateRestriction(SQLModel, table=True):
+    """
+    Stay rules for some nights of a room: one rate plan's, or the whole room's
+    when rate_plan_id is empty. NULL = not set here (see calendar/rate_calendar.py).
+    """
+    __tablename__ = "rate_restrictions"
+
+    id: str = Field(default_factory=lambda: str(uuid.uuid4()), primary_key=True)
+    hotel_id: str = Field(foreign_key="hotels.id", index=True, ondelete="CASCADE")
+    room_type_id: str = Field(foreign_key="room_types.id", index=True, ondelete="CASCADE")
+    rate_plan_id: Optional[str] = Field(default=None, foreign_key="rate_plans.id", index=True, ondelete="CASCADE")
+    date_from: date
+    date_to: date
+    min_stay: Optional[int] = Field(default=None)  # for guests arriving that day
+    max_stay: Optional[int] = Field(default=None)  # for guests arriving that day
+    closed_to_arrival: Optional[bool] = Field(default=None)
+    closed_to_departure: Optional[bool] = Field(default=None)
+    stop_sell: Optional[bool] = Field(default=None)
+
+
 class RoomRateCreate(SQLModel):
     room_type_id: str
     rate_plan_id: Optional[str] = None

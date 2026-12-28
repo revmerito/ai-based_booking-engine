@@ -10,8 +10,8 @@ from app.calendar import clear_availability_cache
 from app.core.cache.redis_client import redis_client
 from app.ai_engine.guest_agent import invalidate_guest_agent_cache
 from app.revenue.rate_signals import bump_rate_version
-from app.rate_plans.rates_model import RatePlan, RatePlanCreate, RatePlanRead
-from sqlmodel import select
+from app.rate_plans.rates_model import RatePlan, RatePlanCreate, RatePlanRead, RateRestriction, RoomRate
+from sqlmodel import delete, select
 
 router = APIRouter(prefix="/rates", tags=["Rates"])
 
@@ -92,6 +92,10 @@ async def delete_rate_plan(plan_id: str, current_user: CurrentUser, session: DbS
     if not rate_plan:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Rate plan not found")
 
+    # Its nightly prices go with it: left behind without a plan, they would become
+    # the whole room's prices.
+    for model in (RoomRate, RateRestriction):
+        await session.execute(delete(model).where(model.rate_plan_id == plan_id))
     await session.delete(rate_plan)
     await session.commit()
     _clear_rate_caches(current_user.hotel_id)

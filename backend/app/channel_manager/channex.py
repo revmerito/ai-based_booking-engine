@@ -7,7 +7,7 @@ separate Channex property under that account.
 Docs: https://docs.channex.io/api-v.1-documentation/api-reference
 """
 import time
-from typing import Any, List, Optional
+from typing import Any, List, Optional, Tuple
 from urllib.parse import urlencode, urlsplit
 
 import httpx
@@ -84,12 +84,14 @@ async def list_options(resource: str, property_id: str) -> List[dict]:
     return [i for i in items if i.get("property_id") == property_id]
 
 
-async def push_values(path: str, values: List[dict]) -> List[dict]:
-    """Send ARI values in one call; returns the warnings (rejected values)."""
+async def push_values(path: str, values: List[dict]) -> Tuple[List[dict], List[str]]:
+    """Send ARI values in one call; returns the warnings (rejected values) and
+    the task IDs Channex support uses to trace the call."""
     if not values:
-        return []
+        return [], []
     body = await request("POST", path, json={"values": values})
-    return (body.get("meta") or {}).get("warnings") or []
+    tasks = [t["id"] for t in body.get("data") or [] if isinstance(t, dict) and t.get("id")]
+    return (body.get("meta") or {}).get("warnings") or [], tasks
 
 
 async def list_channels(property_id: str) -> List[dict]:

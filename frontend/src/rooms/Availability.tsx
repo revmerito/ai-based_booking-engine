@@ -3,9 +3,9 @@ import {
   ChevronLeft, ChevronRight, Edit2, Lock,
   BedDouble, BarChart3, RefreshCw, Sliders,
   CheckCircle2, AlertTriangle, Sparkles,
-  CalendarDays, Copy
+  CalendarDays, Copy, Tags
 } from 'lucide-react';
-import { useState, useCallback, useMemo } from 'react';
+import { Fragment, useState, useCallback, useMemo } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
@@ -25,13 +25,18 @@ import {
 import { PageShell } from '@/components/layout/PageShell';
 import { Skeleton } from '@/components/ui/skeleton';
 import { apiClient } from '@/core/api/client';
-import { useToast } from '@/core/hooks/use-toast';
 import { format, addDays, isToday, isBefore, startOfDay } from 'date-fns';
 import { cn } from '@/core/lib/utils';
 import { BulkUpdateDialog } from '@/rooms/components/availability/BulkUpdateDialog';
 import { ManageOccupancyDialog } from '@/rooms/components/availability/ManageOccupancyDialog';
 import { WeekendUpdateDialog } from '@/rooms/components/availability/WeekendUpdateDialog';
 import { CopyCalendarDialog } from '@/rooms/components/availability/CopyCalendarDialog';
+import { PlanRow } from '@/rooms/components/availability/PlanRow';
+import { RateEditorDialog } from '@/rooms/components/availability/RateEditorDialog';
+import { ALL_PLANS, type ChangeDraft, type RoomRateCalendar } from '@/rooms/components/availability/rateCalendar';
+import { Label } from '@/components/ui/label';
+import { Switch } from '@/components/ui/switch';
+import { useAuth } from '@/core/contexts/AuthContext';
 
 
 interface AvailabilityDay {
@@ -71,7 +76,17 @@ export function AvailabilityPage() {
   const [isManageDialogOpen, setIsManageDialogOpen] = useState(false);
   const [hoveredCell, setHoveredCell] = useState<string | null>(null);
 
-  const { toast } = useToast();
+  const [showPlans, setShowPlans] = useState(true);
+  const [rateEditor, setRateEditor] = useState<{ open: boolean; initial?: Partial<ChangeDraft> }>({ open: false });
+
+  const { hotel } = useAuth();
+  const currency = hotel?.settings?.currency || 'INR';
+  const formatPrice = useMemo(() => {
+    const formatter = new Intl.NumberFormat(currency === 'INR' ? 'en-IN' : undefined, {
+      style: 'currency', currency, currencyDisplay: 'narrowSymbol', minimumFractionDigits: 0, maximumFractionDigits: 2,
+    });
+    return (price: number) => formatter.format(price);
+  }, [currency]);
   const queryClient = useQueryClient();
 
   const dates = useMemo(
@@ -96,14 +111,27 @@ export function AvailabilityPage() {
     gcTime: 1000 * 60 * 10,
   });
 
+  const { data: rateCalendar = [], refetch: refetchRates } = useQuery<RoomRateCalendar[]>({
+    queryKey: ['availability', 'rate-calendar', startDateStr, endDateStr],
+    queryFn: () => apiClient.get<RoomRateCalendar[]>('/availability/rate-calendar', {
+      start_date: startDateStr,
+      end_date: endDateStr,
+    }),
+    staleTime: 1000 * 60 * 2,
+  });
+  const plansOf = (roomId: string) => rateCalendar.find(r => r.id === roomId)?.rate_plans ?? [];
+  const editPlan = (roomId: string, planId: string | null, date: string) =>
+    setRateEditor({ open: true, initial: { roomId, planId: planId ?? ALL_PLANS, from: date, to: date } });
+
   // Used by dialogs after mutations to refresh data
   const fetchAvailability = useCallback((silent = false) => {
     if (!silent) {
       queryClient.invalidateQueries({ queryKey: ['availability'] });
     } else {
       refetch();
+      refetchRates();
     }
-  }, [queryClient, refetch]);
+  }, [queryClient, refetch, refetchRates]);
 
   const navigateDate = (dir: 'prev' | 'next') =>
     setCurrentDate(d => addDays(d, dir === 'next' ? DAYS_TO_SHOW : -DAYS_TO_SHOW));
@@ -150,7 +178,7 @@ export function AvailabilityPage() {
         title="Calendar"
         subtitle="Real-time room inventory & pricing calendar — click any cell to manage inventory & pricing"
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Button
               variant="outline"
               size="sm"
@@ -180,12 +208,24 @@ export function AvailabilityPage() {
               Copy Dates
             </Button>
             <Button
+              variant="outline"
               size="sm"
-              className="gap-2 h-9 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+              className="gap-2 h-9 text-xs border-indigo-200 text-indigo-700 hover:bg-indigo-50/50"
               onClick={() => setIsBulkDialogOpen(true)}
             >
               <Sliders className="h-3.5 w-3.5" />
               Bulk Block
+            </Button>
+            <Button
+              size="sm"
+              className="gap-2 h-9 text-xs bg-indigo-600 hover:bg-indigo-700 text-white font-semibold"
+              onClick={() => setRateEditor({
+                open: true,
+                initial: selectedRoomType === 'all' ? undefined : { roomId: selectedRoomType },
+              })}
+            >
+              <Tags className="h-3.5 w-3.5" />
+              Rates & restrictions
             </Button>
           </div>
         }
@@ -240,7 +280,7 @@ export function AvailabilityPage() {
         <div className="bg-blue-50/50 dark:bg-blue-900/10 border border-blue-100 dark:border-blue-900/30 rounded-xl p-3.5 flex items-start gap-2.5 text-xs text-blue-800 dark:text-blue-300 shadow-sm">
           <Sparkles className="h-4 w-4 text-blue-600 dark:text-blue-400 shrink-0 mt-0.5 animate-pulse" />
           <div>
-            <span className="font-semibold text-blue-900 dark:text-blue-200">Quick Tip:</span> Click any individual cell in the grid below to override its daily rate or mark rooms as sold out/blocked. Use the <strong className="font-bold">Bulk Block</strong> button at the top to block multiple rooms over a date range.
+            <span className="font-semibold text-blue-900 dark:text-blue-200">Quick Tip:</span> Click any individual cell in the grid below to override its daily rate or mark rooms as sold out/blocked. Use <strong className="font-bold">Rates & restrictions</strong> to change prices, minimum nights or stop sell for one rate plan or many at once. Prices in bold are set for that rate plan alone.
           </div>
         </div>
 
@@ -276,6 +316,11 @@ export function AvailabilityPage() {
                 ))}
               </SelectContent>
             </Select>
+
+            <div className="flex items-center gap-2">
+              <Switch id="show-plans" checked={showPlans} onCheckedChange={setShowPlans} />
+              <Label htmlFor="show-plans" className="text-xs font-medium">Rate plans</Label>
+            </div>
           </div>
 
           {/* Legend */}
@@ -361,10 +406,10 @@ export function AvailabilityPage() {
                   <p className="text-sm mt-1">Try changing the room type filter</p>
                 </div>
               ) : filteredData.map((room, rowIdx) => (
+                <Fragment key={room.id}>
                 <div
-                  key={room.id}
                   className={cn(
-                    'grid border-b border-border/80 last:border-0',
+                    'grid border-b border-border/80',
                     rowIdx % 2 === 1 && 'bg-muted/5'
                   )}
                   style={{ gridTemplateColumns: `220px repeat(${DAYS_TO_SHOW}, 1fr)` }}
@@ -417,7 +462,7 @@ export function AvailabilityPage() {
                             {/* Price */}
                             {price ? (
                               <div className="text-[11px] font-semibold text-muted-foreground/90 mt-1">
-                                ₹{price.toLocaleString('en-IN')}
+                                {formatPrice(price)}
                               </div>
                             ) : (
                               <div className="text-[10px] text-muted-foreground/40 mt-1 italic">no rate</div>
@@ -445,7 +490,7 @@ export function AvailabilityPage() {
                             <div className="flex justify-between gap-4"><span>Booked</span><span className="font-medium text-foreground">{booked}</span></div>
                             <div className="flex justify-between gap-4"><span>Blocked</span><span className="font-medium text-foreground">{blocked}</span></div>
                             <div className="flex justify-between gap-4"><span>Available</span><span className="font-medium text-emerald-500">{available}</span></div>
-                            {price && <div className="flex justify-between gap-4"><span>Rate</span><span className="font-medium text-foreground">₹{price.toLocaleString('en-IN')}</span></div>}
+                            {price && <div className="flex justify-between gap-4"><span>Rate</span><span className="font-medium text-foreground">{formatPrice(price)}</span></div>}
                           </div>
                           {!isPast && <p className="text-[10px] text-primary mt-2 font-medium">Click to manage</p>}
                         </TooltipContent>
@@ -453,6 +498,13 @@ export function AvailabilityPage() {
                     );
                   })}
                 </div>
+                {showPlans && plansOf(room.id).map(plan => (
+                  <PlanRow
+                    key={plan.id ?? 'standard'} plan={plan} roomName={room.name} dates={dates}
+                    formatPrice={formatPrice} onEdit={date => editPlan(room.id, plan.id, date)}
+                  />
+                ))}
+                </Fragment>
               ))}
             </div>
           </div>
@@ -469,6 +521,7 @@ export function AvailabilityPage() {
 
       <WeekendUpdateDialog
         open={isWeekendDialogOpen}
+        currency={currency}
         onOpenChange={setIsWeekendDialogOpen}
         roomTypes={availabilityData.map(r => ({ id: r.id, name: r.name, totalInventory: r.totalInventory }))}
         onSuccess={() => fetchAvailability(true)}
@@ -483,12 +536,22 @@ export function AvailabilityPage() {
 
 
 
+      <RateEditorDialog
+        open={rateEditor.open}
+        onOpenChange={open => setRateEditor(state => ({ ...state, open }))}
+        rooms={availabilityData.map(r => ({ id: r.id, name: r.name, plans: plansOf(r.id) }))}
+        currency={currency}
+        initial={rateEditor.initial}
+        onSuccess={() => fetchAvailability(true)}
+      />
+
       <ManageOccupancyDialog
         open={isManageDialogOpen}
         onOpenChange={setIsManageDialogOpen}
         roomType={selectedCell?.room || null}
         date={selectedCell?.date || null}
         currentPrice={selectedCell?.price}
+        currency={currency}
         onSuccess={() => fetchAvailability(true)}
       />
     </TooltipProvider>

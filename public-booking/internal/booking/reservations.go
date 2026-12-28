@@ -102,6 +102,9 @@ func calculate(ctx context.Context, db database, snap snapshot, req Request, loc
 				return q, fault(422, "Rate plan not found for this property")
 			}
 		}
+		if !snap.allows(room, plan) {
+			return q, fault(409, "Rate plan is unavailable for this stay")
+		}
 		rate, err := snap.price(room, plan, rr.Adults, rr.Children)
 		if err != nil {
 			return q, err

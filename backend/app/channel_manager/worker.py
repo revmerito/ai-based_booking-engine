@@ -8,6 +8,7 @@ A per-hotel lease in the database keeps several processes from syncing the same
 hotel at once, so any number of workers/replicas can run.
 """
 import asyncio
+import json
 import logging
 import time
 from datetime import datetime, timedelta
@@ -74,11 +75,12 @@ async def sync_hotel(hotel_id: str) -> bool:
             select(ChannelManagerSettings).where(ChannelManagerSettings.hotel_id == hotel_id)
         )).scalar_one()
         first_time = settings.last_synced_at is None
+        references: list = []  # what the gateway calls the updates we sent
         try:
             hotel = await session.get(Hotel, hotel_id)
             property_id = await sync.provision(session, hotel, settings)
             sent = await sync.push_changes(
-                session, hotel, settings, property_id, [e.resend for e in events if e.resend])
+                session, hotel, settings, property_id, [e.resend for e in events if e.resend], references)
         except Exception as e:
             await session.rollback()
             known = isinstance(e, channex.ChannexError)
@@ -90,7 +92,8 @@ async def sync_hotel(hotel_id: str) -> bool:
             settings.retry_at = datetime.utcnow() + min(
                 timedelta(seconds=15 * 2 ** min(settings.failures, 10)), MAX_BACKOFF)
             if settings.last_error != message:  # log a lasting problem once
-                session.add(ChannelLog(hotel_id=hotel_id, type="error", action="sync", message=message[:1000]))
+                session.add(ChannelLog(hotel_id=hotel_id, type="error", action="sync", message=message[:1000],
+                                       details=json.dumps(references) if references else None))
             settings.last_error = message[:1000]
             settings.lease_until = None
             await session.commit()
@@ -104,6 +107,7 @@ async def sync_hotel(hotel_id: str) -> bool:
                 hotel_id=hotel_id, type="success", action="sync",
                 message="Channel manager is live" if first_time else
                         f"{sent} update{'s' if sent > 1 else ''} sent to your channels" if sent else "Sync is working again",
+                details=json.dumps(references) if references else None,
             ))
         settings.last_synced_at = datetime.utcnow()
         settings.last_error, settings.failures = None, 0

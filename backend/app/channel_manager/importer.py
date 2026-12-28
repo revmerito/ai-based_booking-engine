@@ -6,6 +6,7 @@ commit, so a crash means a retry, never a lost booking. Channex erases guest
 contact details once acknowledged — everything needed is stored here first.
 """
 import asyncio
+import json
 import logging
 import re
 import uuid
@@ -252,6 +253,7 @@ async def save_revision(session, hotel: Hotel, revision: dict) -> Optional[dict]
     session.add(ChannelLog(
         hotel_id=hotel_id, type="error" if problems else "success", action="booking_import",
         message=message + (f". Needs attention: {link.attention}" if problems else ""),
+        details=json.dumps([{"label": "Booking", "id": link.id}, {"label": "Booking revision", "id": link.revision_id}]),
     ))
     await _notify(
         session, hotel_id, f"{ota_name} booking {verb}",
