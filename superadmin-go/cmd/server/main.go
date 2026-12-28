@@ -43,10 +43,6 @@ func run(logger *slog.Logger) error {
 	if supabaseURL == "" || serviceKey == "" {
 		return errors.New("SUPABASE_URL and SUPABASE_SERVICE_ROLE_KEY are required")
 	}
-	jwtSecret := os.Getenv("SUPABASE_JWT_SECRET")
-	if jwtSecret == "" {
-		jwtSecret = os.Getenv("SECRET_KEY") // same fallback as the backend's impersonation
-	}
 
 	config, err := pgxpool.ParseConfig(dsn)
 	if err != nil {
@@ -116,7 +112,7 @@ func run(logger *slog.Logger) error {
 	}
 
 	handler := admin.New(pool, cache, auth.NewVerifier(supabaseURL, os.Getenv("SUPABASE_JWT_SECRET")), admin.NewSupabase(supabaseURL, serviceKey), admin.Config{
-		MasterAdminEmails: masters, JWTSecret: jwtSecret, FrontendURL: frontend, TrustedProxies: proxies, Production: production,
+		MasterAdminEmails: masters, SecretKey: os.Getenv("SECRET_KEY"), FrontendURL: frontend, TrustedProxies: proxies, Production: production,
 	}, logger)
 
 	port := os.Getenv("PORT")

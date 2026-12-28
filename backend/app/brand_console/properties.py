@@ -3,6 +3,7 @@ from fastapi import APIRouter, HTTPException, status, Depends, Request
 from sqlmodel import select
 
 from app.core.auth.deps import CurrentUser, DbSession
+from app.core.auth.login_as import SESSION_FLAG
 from app.brand_console.hotel import Hotel, HotelRead
 from app.bookings.links import UserHotelLink
 from app.guests.user import User
@@ -72,6 +73,10 @@ async def switch_property(hotel_id: str, current_user: CurrentUser, session: DbS
     """
     Switch the current active context to another hotel.
     """
+    # Staff opened one hotel with Login As; switching would move the owner instead.
+    if session.info.get(SESSION_FLAG):
+        raise HTTPException(status_code=403, detail="Open the other hotel with Login As from the Super Admin console.")
+
     # 1. Verify link exists
     link_query = select(UserHotelLink).where(
         UserHotelLink.user_id == current_user.id,

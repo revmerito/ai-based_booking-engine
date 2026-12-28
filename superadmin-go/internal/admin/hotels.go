@@ -2,6 +2,8 @@ package admin
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -630,6 +632,14 @@ func (s *Server) cleanupDeletedHotel(authIDs, media []string) {
 	}
 }
 
+// loginAsKey is derived for this purpose only, so the token works nowhere else.
+// The backend derives the same key: app/core/auth/login_as.py.
+func loginAsKey(secret string) []byte {
+	mac := hmac.New(sha256.New, []byte(secret))
+	mac.Write([]byte("staybooker-login-as"))
+	return mac.Sum(nil)
+}
+
 func (s *Server) impersonate(_ http.ResponseWriter, r *request) (any, error) {
 	ctx := r.Context()
 	hotelID := r.PathValue("hotel")
@@ -640,14 +650,19 @@ func (s *Server) impersonate(_ http.ResponseWriter, r *request) (any, error) {
 	if hotel == nil {
 		return nil, errf(404, "Hotel not found")
 	}
-	target, err := one(ctx, s.db, `SELECT jsonb_build_object('id',id,'supabase_id',supabase_id,'email',email,'name',name,'role',role::text) FROM users WHERE hotel_id=$1 AND is_active=true ORDER BY (role::text='OWNER') DESC, created_at LIMIT 1`, hotelID)
+	// Chain owners reach a hotel through a link while working in another one.
+	// Another super admin is never a target: that would lend their powers.
+	target, err := one(ctx, s.db, `SELECT jsonb_build_object('id',u.id,'supabase_id',u.supabase_id,'email',u.email,'name',u.name,'role',u.role::text) FROM users u
+WHERE u.is_active AND (u.role::text<>'SUPER_ADMIN' OR u.id=$2)
+AND (u.hotel_id=$1 OR EXISTS(SELECT 1 FROM user_hotel_links l WHERE l.user_id=u.id AND l.hotel_id=$1 AND l.is_active))
+ORDER BY (u.role::text='OWNER') DESC,(u.role::text<>'SUPER_ADMIN') DESC,(u.hotel_id=$1) DESC NULLS LAST,u.created_at LIMIT 1`, hotelID, r.admin.ID)
 	if err != nil {
 		return nil, err
 	}
 	if target == nil {
-		return nil, errf(400, "No active users found for this hotel")
+		return nil, errf(400, "This hotel has no login yet. Add a user to it first.")
 	}
-	if s.cfg.JWTSecret == "" {
+	if s.cfg.SecretKey == "" {
 		return nil, errf(503, "Impersonation is not configured")
 	}
 	sub := str(target, "supabase_id")
@@ -655,9 +670,9 @@ func (s *Server) impersonate(_ http.ResponseWriter, r *request) (any, error) {
 		sub = str(target, "id")
 	}
 	now := s.now().UTC()
-	token, err := auth.SignHS256([]byte(s.cfg.JWTSecret), map[string]any{
+	token, err := auth.SignHS256(loginAsKey(s.cfg.SecretKey), map[string]any{
 		"sub": sub, "email": target["email"], "role": target["role"], "type": "access",
-		"impersonation": true, "impersonated_by": r.admin.Email,
+		"hotel_id": hotelID, "impersonation": true, "impersonated_by": r.admin.Email,
 		"iat": now.Unix(), "exp": now.Add(30 * time.Minute).Unix(),
 		"user_metadata": map[string]any{"name": target["name"], "hotel_name": hotel["name"], "impersonated_by": r.admin.Email},
 	})

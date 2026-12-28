@@ -204,7 +204,7 @@ INSERT INTO bookings(id,hotel_id,status,created_at) VALUES('b1','h1','CONFIRMED'
 	t.Cleanup(supa.srv.Close)
 	secret := "jwt-secret"
 	h := New(db, nil, auth.NewVerifier("", secret), NewSupabase(supa.srv.URL, "service-key"), Config{
-		MasterAdminEmails: map[string]bool{"founder@staybooker.ai": true}, JWTSecret: secret, FrontendURL: "https://app.staybooker.ai",
+		MasterAdminEmails: map[string]bool{"founder@staybooker.ai": true}, SecretKey: secret, FrontendURL: "https://app.staybooker.ai",
 	}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	return &fixture{t: t, db: db, handler: h, supa: supa, secret: secret}
 }
@@ -241,6 +241,13 @@ func (f *fixture) do(method, path, token string, body any) (int, map[string]any,
 		_ = json.Unmarshal(rec.Body.Bytes(), &obj)
 	}
 	return rec.Code, obj, list
+}
+
+func (f *fixture) exec(sql string) {
+	f.t.Helper()
+	if _, err := f.db.Exec(context.Background(), sql); err != nil {
+		f.t.Fatal(err)
+	}
 }
 
 func (f *fixture) scalar(sql string, args ...any) any {
@@ -368,9 +375,27 @@ func TestBulkPermissionsImpersonateAndSocialProof(t *testing.T) {
 	if code != 200 || body["target_email"] != "owner@sea.com" {
 		t.Fatalf("impersonate %d %v", code, body)
 	}
-	claims, err := auth.NewVerifier("", f.secret).Verify(context.Background(), body["access_token"].(string))
+	token := body["access_token"].(string)
+	claims, err := auth.NewVerifier("", string(loginAsKey(f.secret))).Verify(context.Background(), token)
 	if err != nil || claims.Subject != "sub-owner" {
 		t.Fatalf("impersonation token %v %+v", err, claims)
+	}
+	if code, _, _ = f.do("GET", "/api/v1/superadmin/hotels", token, nil); code != 401 {
+		t.Fatalf("login-as token opened the console: %d", code)
+	}
+	// Nobody works in h1 now: another super admin's link is not usable, one's own is, an owner's wins.
+	f.exec(`UPDATE users SET hotel_id=NULL WHERE hotel_id='h1'`)
+	f.exec(`INSERT INTO user_hotel_links(user_id,hotel_id,role,is_active,joined_at) VALUES('viewer','h1','OWNER',true,now())`)
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/impersonate/h1", admin, map[string]any{}); code != 400 {
+		t.Fatalf("borrowed another super admin %d %v", code, body)
+	}
+	f.exec(`INSERT INTO user_hotel_links(user_id,hotel_id,role,is_active,joined_at) VALUES('admin','h1','OWNER',true,now())`)
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/impersonate/h1", admin, map[string]any{}); code != 200 || body["target_email"] != "founder@staybooker.ai" {
+		t.Fatalf("own link %d %v", code, body)
+	}
+	f.exec(`INSERT INTO user_hotel_links(user_id,hotel_id,role,is_active,joined_at) VALUES('owner','h1','OWNER',true,now())`)
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/impersonate/h1", admin, map[string]any{}); code != 200 || body["target_email"] != "owner@sea.com" {
+		t.Fatalf("linked owner %d %v", code, body)
 	}
 	if code, body, _ = f.do("POST", "/api/v1/superadmin/social-proof/refresh?hotel_id=h1", admin, nil); code != 200 {
 		t.Fatalf("social proof %d %v", code, body)

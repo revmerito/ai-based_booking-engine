@@ -57,6 +57,5 @@ Docker builds from the repository root:
   and the Python backend (23 December 2026); only master admins can add
   employees or promote users to SUPER_ADMIN.
 - Production has no `SUPABASE_JWT_SECRET`: tokens are verified through the
-  JWKS and impersonation tokens are signed with `SECRET_KEY`, which the
-  backends cannot verify (same as before the migration). Set the Supabase JWT
-  secret on both services to make "Login As" work.
+  JWKS. "Login As" tokens use a key derived from `SECRET_KEY`, which must be
+  the same on this service and the Python backend.
