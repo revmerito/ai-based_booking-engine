@@ -319,7 +319,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                 <FormItem>
                                                     <FormLabel className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Room Category Name *</FormLabel>
                                                     <FormControl>
-                                                        <Input placeholder="e.g. Deluxe Balcony Room" className="h-11 rounded-xl border-border focus-visible:ring-blue-600/10 focus-visible:border-blue-600" {...field} />
+                                                        <Input placeholder="e.g. Deluxe Balcony Room" className="h-11 rounded-xl border-border focus-visible:ring-indigo-600/10 focus-visible:border-indigo-600" {...field} />
                                                     </FormControl>
                                                     <FormMessage />
                                                 </FormItem>
@@ -337,7 +337,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                     <FormControl>
                                                         <Textarea
                                                             placeholder="Describe the room highlights (e.g. view, special features)..."
-                                                            className="min-h-[100px] rounded-xl border-border focus-visible:ring-blue-600/10 focus-visible:border-blue-600 resize-none p-4"
+                                                            className="min-h-[100px] rounded-xl border-border focus-visible:ring-indigo-600/10 focus-visible:border-indigo-600 resize-none p-4"
                                                             {...field}
                                                         />
                                                     </FormControl>
@@ -483,8 +483,8 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                             {/* ── TAB 3: PRICING & OCCUPANCY ── */}
                             <TabsContent value="pricing" className="flex-1 overflow-y-auto px-8 pb-8 mt-6">
                                 <div className="space-y-8">
-                                    <div className="p-6 rounded-2xl bg-blue-50/30 border border-blue-100">
-                                        <h3 className="text-xs font-bold text-blue-600 uppercase tracking-wider mb-5">Standard Pricing & Inventory</h3>
+                                    <div className="p-6 rounded-2xl bg-indigo-50/30 border border-indigo-100">
+                                        <h3 className="text-xs font-bold text-indigo-600 uppercase tracking-wider mb-5">Standard Pricing & Inventory</h3>
                                         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                                             <FormField
                                                 control={form.control}
@@ -643,7 +643,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                             <Switch
                                                                 checked={!!field.value}
                                                                 onCheckedChange={field.onChange}
-                                                                className="data-[state=checked]:bg-blue-600"
+                                                                className="data-[state=checked]:bg-indigo-600"
                                                             />
                                                         </FormControl>
                                                     </FormItem>
@@ -662,7 +662,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                             <Switch
                                                                 checked={!!field.value}
                                                                 onCheckedChange={field.onChange}
-                                                                className="data-[state=checked]:bg-blue-600"
+                                                                className="data-[state=checked]:bg-indigo-600"
                                                             />
                                                         </FormControl>
                                                     </FormItem>
@@ -681,7 +681,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                             <Switch
                                                                 checked={!!field.value}
                                                                 onCheckedChange={field.onChange}
-                                                                className="data-[state=checked]:bg-blue-600"
+                                                                className="data-[state=checked]:bg-indigo-600"
                                                             />
                                                         </FormControl>
                                                     </FormItem>
@@ -698,7 +698,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                         <FormControl>
                                                             <Textarea
                                                                 placeholder="e.g. Free cancellation up to 24 hours before check-in. No refund thereafter."
-                                                                className="min-h-[80px] rounded-xl border-border focus-visible:ring-blue-600/10 focus-visible:border-blue-600 resize-none p-4"
+                                                                className="min-h-[80px] rounded-xl border-border focus-visible:ring-indigo-600/10 focus-visible:border-indigo-600 resize-none p-4"
                                                                 {...field}
                                                             />
                                                         </FormControl>
@@ -727,9 +727,9 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                         name="amenity_ids"
                                                         render={({ field }) => (
                                                             <FormItem className={cn(
-                                                                "flex flex-row items-center space-x-3 space-y-0 border rounded-xl p-3.5 cursor-pointer transition-all hover:border-blue-200 dark:hover:border-blue-800",
+                                                                "flex flex-row items-center space-x-3 space-y-0 border rounded-xl p-3.5 cursor-pointer transition-all hover:border-indigo-200 dark:hover:border-indigo-800",
                                                                 field.value?.includes(amenity.id) 
-                                                                    ? "bg-blue-50 dark:bg-blue-950/30 border-blue-200 dark:border-blue-900/60" 
+                                                                    ? "bg-indigo-50 dark:bg-indigo-950/30 border-indigo-200 dark:border-indigo-900/60" 
                                                                     : "bg-muted/30 dark:bg-muted/10 border-border"
                                                             )}>
                                                                 <FormControl>
@@ -755,7 +755,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                             {availableAmenities.filter(a => a.scope === 'room').length === 0 && (
                                                 <div className="text-center py-12 bg-muted/30 rounded-2xl border border-dashed border-border">
                                                     <p className="text-sm text-muted-foreground font-medium">No amenities available.</p>
-                                                    <Button variant="link" className="text-blue-600 font-bold" onClick={() => navigate('/addons')}>Add Amenities</Button>
+                                                    <Button variant="link" className="text-indigo-600 font-bold" onClick={() => navigate('/addons')}>Add Amenities</Button>
                                                 </div>
                                             )}
                                             <FormMessage />
@@ -777,7 +777,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                     {ratePlans.length === 0 ? (
                                         <div className="text-center py-12 bg-muted/30 rounded-2xl border border-dashed border-border">
                                             <p className="text-sm text-muted-foreground font-medium">No rate plans found.</p>
-                                            <Button type="button" variant="link" className="text-blue-600 font-bold" onClick={() => navigate('/finance/rates')}>
+                                            <Button type="button" variant="link" className="text-indigo-600 font-bold" onClick={() => navigate('/finance/rates')}>
                                                 Manage Rate Plans
                                             </Button>
                                         </div>
@@ -947,7 +947,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                             <Switch
                                                 checked={!!field.value}
                                                 onCheckedChange={field.onChange}
-                                                className="data-[state=checked]:bg-blue-600"
+                                                className="data-[state=checked]:bg-indigo-600"
                                             />
                                         </FormControl>
                                         <div className="flex flex-col">
@@ -970,7 +970,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                 <Button
                                     type="submit"
                                     disabled={form.formState.isSubmitting}
-                                    className="px-8 bg-blue-600 hover:bg-blue-700 h-11 rounded-xl font-bold shadow-lg shadow-blue-100 flex gap-2"
+                                    className="px-8 bg-indigo-600 hover:bg-indigo-700 h-11 rounded-xl font-bold shadow-lg shadow-indigo-100 flex gap-2"
                                 >
                                     {form.formState.isSubmitting ? (
                                         <Loader2 className="h-4 w-4 animate-spin" />

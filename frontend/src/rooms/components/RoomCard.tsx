@@ -120,7 +120,7 @@ export function RoomCard({ room, onEdit, onDelete, formatCurrency }: RoomCardPro
                     <div className="flex flex-col">
                         <span className="text-[10px] uppercase font-bold text-muted-foreground tracking-wider">Price / Night</span>
                         <div className="flex items-baseline gap-1.5">
-                            <span className="text-xl font-bold text-blue-600">
+                            <span className="text-xl font-bold text-indigo-600">
                                 {formatCurrency(room.base_price)}
                             </span>
                             {room.market_price && room.market_price > room.base_price && (
@@ -133,7 +133,7 @@ export function RoomCard({ room, onEdit, onDelete, formatCurrency }: RoomCardPro
                     <Button 
                         size="sm"
                         onClick={() => onEdit(room)}
-                        className="bg-blue-600 hover:bg-blue-700 text-white font-bold h-8 px-4"
+                        className="bg-indigo-600 hover:bg-indigo-700 text-white font-bold h-8 px-4"
                     >
                         Edit
                     </Button>

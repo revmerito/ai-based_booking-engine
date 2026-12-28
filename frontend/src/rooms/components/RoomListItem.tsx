@@ -75,7 +75,7 @@ export function RoomListItem({ room, onEdit, onDelete, formatCurrency }: RoomLis
                 </div>
                 <div className="flex flex-col items-end gap-0.5 w-24">
                     <span className="text-[9px] font-bold text-muted-foreground uppercase tracking-wider">Base Rate</span>
-                    <span className="text-lg font-bold text-blue-600">
+                    <span className="text-lg font-bold text-indigo-600">
                         {formatCurrency(room.base_price)}
                     </span>
                 </div>
@@ -86,7 +86,7 @@ export function RoomListItem({ room, onEdit, onDelete, formatCurrency }: RoomLis
                 <Button 
                     variant="ghost" 
                     size="icon" 
-                    className="h-8 w-8 rounded-lg text-muted-foreground hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-blue-900/20"
+                    className="h-8 w-8 rounded-lg text-muted-foreground hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-900/20"
                     onClick={() => onEdit(room)}
                 >
                     <Edit className="h-4 w-4" />

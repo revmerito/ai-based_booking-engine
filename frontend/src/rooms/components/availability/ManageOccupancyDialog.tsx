@@ -160,11 +160,11 @@ export function ManageOccupancyDialog({ open, onOpenChange, roomType, date, onSu
 
 
                         {/* Price Controls */}
-                        <div className="p-4 bg-blue-50/50 rounded-lg border border-blue-100 space-y-3">
+                        <div className="p-4 bg-indigo-50/50 rounded-lg border border-indigo-100 space-y-3">
                             <div className="flex justify-between items-center">
-                                <Label className="text-blue-900 font-semibold">Daily Price ({props.currency})</Label>
+                                <Label className="text-indigo-900 font-semibold">Daily Price ({props.currency})</Label>
                                 {props.currentPrice && (
-                                    <span className="text-xs text-blue-600 font-medium bg-blue-100 px-2 py-1 rounded">
+                                    <span className="text-xs text-indigo-600 font-medium bg-indigo-100 px-2 py-1 rounded">
                                         Current: {props.currency} {props.currentPrice}
                                     </span>
                                 )}
@@ -180,7 +180,7 @@ export function ManageOccupancyDialog({ open, onOpenChange, roomType, date, onSu
                                     />
                                 </div>
                                 <Button
-                                    className="bg-blue-600 hover:bg-blue-700 text-white"
+                                    className="bg-indigo-600 hover:bg-indigo-700 text-white"
                                     onClick={handleUpdatePrice}
                                     disabled={isSubmitting || newPrice === ''}
                                 >

@@ -37,7 +37,7 @@ export function PackageCard({ pkg, onEdit, onDelete }: PackageCardProps) {
       <CardHeader className="p-0 relative">
         <div className="h-24 bg-muted/30 flex items-center justify-center relative overflow-hidden border-b border-border">
           <div className="w-12 h-12 rounded-lg bg-background flex items-center justify-center shadow-sm border border-border group-hover:scale-105 transition-transform">
-            <Package className="h-6 w-6 text-blue-600" />
+            <Package className="h-6 w-6 text-indigo-600" />
           </div>
         </div>
 
@@ -58,7 +58,7 @@ export function PackageCard({ pkg, onEdit, onDelete }: PackageCardProps) {
 
       <CardContent className="p-5">
         <div className="flex justify-between items-start mb-2">
-          <h3 className="text-lg font-bold text-foreground group-hover:text-blue-600 transition-colors">{pkg.name}</h3>
+          <h3 className="text-lg font-bold text-foreground group-hover:text-indigo-600 transition-colors">{pkg.name}</h3>
         </div>
         
         <p className="text-xs font-medium text-muted-foreground line-clamp-2 mb-5 min-h-[32px]">
@@ -76,7 +76,7 @@ export function PackageCard({ pkg, onEdit, onDelete }: PackageCardProps) {
               </div>
             ))}
             {(pkg.package_items || []).length > 3 && (
-              <div className="px-2 py-1 rounded-md bg-blue-50 text-[10px] font-bold text-blue-600">
+              <div className="px-2 py-1 rounded-md bg-indigo-50 text-[10px] font-bold text-indigo-600">
                 +{(pkg.package_items || []).length - 3} More
               </div>
             )}
@@ -95,7 +95,7 @@ export function PackageCard({ pkg, onEdit, onDelete }: PackageCardProps) {
         <div className="flex flex-col pt-3">
             <span className="text-[9px] uppercase font-bold text-muted-foreground tracking-wider mb-0.5">Package Add-on</span>
             <div className="flex items-baseline gap-1">
-                <span className="text-lg font-bold text-blue-600">
+                <span className="text-lg font-bold text-indigo-600">
                     +{formatCurrency(pkg.price_adjustment ?? 0)}
                 </span>
                 <span className="text-[10px] font-medium text-muted-foreground">/night</span>
@@ -106,7 +106,7 @@ export function PackageCard({ pkg, onEdit, onDelete }: PackageCardProps) {
             <Button 
                 variant="outline" 
                 size="icon" 
-                className="h-8 w-8 rounded-lg text-muted-foreground hover:text-blue-600 hover:bg-blue-50 border-border" 
+                className="h-8 w-8 rounded-lg text-muted-foreground hover:text-indigo-600 hover:bg-indigo-50 border-border" 
                 onClick={() => onEdit(pkg)}
             >
                 <Edit className="h-4 w-4" />

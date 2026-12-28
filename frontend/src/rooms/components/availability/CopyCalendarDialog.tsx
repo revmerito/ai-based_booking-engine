@@ -129,7 +129,7 @@ export function CopyCalendarDialog({ open, onOpenChange, roomTypes, onSuccess }:
 
                         <div className="grid grid-cols-2 gap-4 p-4 rounded-xl bg-muted/30 border border-border">
                             <div className="col-span-2 text-xs font-bold text-muted-foreground uppercase tracking-wider mb-1 flex items-center gap-1.5">
-                                <span className="w-1.5 h-1.5 bg-blue-600 rounded-full"></span> Source Date Range
+                                <span className="w-1.5 h-1.5 bg-indigo-600 rounded-full"></span> Source Date Range
                             </div>
                             <FormField
                                 control={form.control}
