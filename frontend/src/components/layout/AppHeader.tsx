@@ -36,6 +36,18 @@ interface Property {
   is_current: boolean;
 }
 
+/** The hotel's own logo; a building when there is none or it can't load. */
+function HotelMark({ logo }: { logo?: string }) {
+  const [broken, setBroken] = useState(false);
+  return (
+    <div className="h-7 w-7 shrink-0 rounded-md bg-indigo-600 flex items-center justify-center overflow-hidden shadow-sm">
+      {logo && !broken
+        ? <img src={logo} alt="" className="h-full w-full object-cover" onError={() => setBroken(true)} />
+        : <Building2 className="h-4 w-4 text-white" />}
+    </div>
+  );
+}
+
 export function AppHeader() {
   const { user, hotel, logout, refreshHotel } = useAuth();
   const { theme, toggleTheme } = useTheme();
@@ -98,7 +110,7 @@ export function AppHeader() {
     {switchingId && (
       <div className="fixed inset-0 z-[200] bg-background/85 backdrop-blur-sm flex items-center justify-center">
         <div className="flex flex-col items-center gap-3 px-8 py-6 bg-card rounded-2xl border border-border shadow-xl">
-          <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+          <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
           <p className="text-sm font-semibold text-foreground">
             Switching to {switchingHotelName || 'property'}...
           </p>
@@ -116,23 +128,19 @@ export function AppHeader() {
       {/* Property Selector */}
       {!showSwitcher ? (
         <div className="h-10 px-3 flex items-center gap-3">
-          <div className="h-7 w-7 rounded-md bg-blue-600 flex items-center justify-center shadow-sm">
-            <Building2 className="h-4 w-4 text-white" />
-          </div>
+          <HotelMark key={hotel?.logo_url} logo={hotel?.logo_url} />
           <span className="text-xs font-bold text-foreground">{hotel?.name || 'My Hotel'}</span>
         </div>
       ) : (
       <DropdownMenu>
         <DropdownMenuTrigger asChild>
           <Button variant="ghost" className="h-10 px-3 gap-3 rounded-lg hover:bg-muted/30 border border-transparent hover:border-border transition-all group">
-            <div className="h-7 w-7 rounded-md bg-blue-600 flex items-center justify-center shadow-sm">
-                <Building2 className="h-4 w-4 text-white" />
-            </div>
+            <HotelMark key={hotel?.logo_url} logo={hotel?.logo_url} />
             <div className="flex flex-col items-start">
                 <span className="text-xs font-bold text-foreground leading-none mb-1">{hotel?.name || 'Select Hotel'}</span>
                 <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider leading-none">{isChainProperty ? 'Chain Property' : 'Your Properties'}</span>
             </div>
-            <ChevronDown className="h-3 w-3 text-muted-foreground group-hover:text-blue-600 transition-colors" />
+            <ChevronDown className="h-3 w-3 text-muted-foreground group-hover:text-indigo-600 transition-colors" />
           </Button>
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start" className="w-64 p-1.5 rounded-xl border-border shadow-xl bg-popover">
@@ -150,22 +158,22 @@ export function AppHeader() {
                   disabled={!!switchingId}
                   className={cn(
                     "flex items-center gap-3 p-2.5 rounded-lg cursor-pointer transition-all",
-                    p.is_current ? "bg-blue-50 text-blue-700" : "hover:bg-muted/30 text-muted-foreground",
+                    p.is_current ? "bg-indigo-50 text-indigo-700" : "hover:bg-muted/30 text-muted-foreground",
                     switchingId && !isThisSwitching && "opacity-50",
                   )}
                   onSelect={(e) => { e.preventDefault(); handleSwitchProperty(p.id, p.name); }}
                 >
                   <div className={cn(
                       "h-7 w-7 rounded-md flex items-center justify-center font-bold text-xs",
-                      p.is_current ? "bg-blue-600 text-white" : "bg-muted text-muted-foreground"
+                      p.is_current ? "bg-indigo-600 text-white" : "bg-muted text-muted-foreground"
                   )}>
                       {p.name[0]}
                   </div>
                   <div className="flex flex-col flex-1">
                       <span className="font-semibold text-sm">{p.name}</span>
-                      {p.is_current && <span className="text-[9px] font-bold uppercase text-blue-500">Current</span>}
+                      {p.is_current && <span className="text-[9px] font-bold uppercase text-indigo-500">Current</span>}
                   </div>
-                  {isThisSwitching && <Loader2 className="h-4 w-4 animate-spin text-blue-600" />}
+                  {isThisSwitching && <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />}
                 </DropdownMenuItem>
               );
             })}
@@ -178,11 +186,11 @@ export function AppHeader() {
       {/* Global Search */}
       <div className="hidden flex-1 md:flex md:max-w-md mx-4">
         <div className="relative w-full group">
-          <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground group-focus-within:text-blue-600 transition-colors" />
+          <Search className="absolute left-4 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground group-focus-within:text-indigo-600 transition-colors" />
           <Input
             type="search"
             placeholder="Search bookings, rooms, guests..."
-            className="w-full h-10 pl-11 bg-muted/30/50 border border-border rounded-lg focus-visible:ring-2 focus-visible:ring-blue-600/10 focus-visible:bg-background transition-all text-sm font-medium text-foreground placeholder:text-muted-foreground"
+            className="w-full h-10 pl-11 bg-muted/30/50 border border-border rounded-lg focus-visible:ring-2 focus-visible:ring-indigo-600/10 focus-visible:bg-background transition-all text-sm font-medium text-foreground placeholder:text-muted-foreground"
           />
         </div>
       </div>
@@ -203,7 +211,7 @@ export function AppHeader() {
           }
         </Button>
 
-        <Button variant="ghost" size="icon" className="h-9 w-9 rounded-lg text-muted-foreground hover:text-blue-600 hover:bg-muted/30 dark:hover:bg-slate-800 transition-all" onClick={() => setIsHelpOpen(true)}>
+        <Button variant="ghost" size="icon" className="h-9 w-9 rounded-lg text-muted-foreground hover:text-indigo-600 hover:bg-muted/30 dark:hover:bg-slate-800 transition-all" onClick={() => setIsHelpOpen(true)}>
             <HelpCircle className="h-5 w-5" />
         </Button>
         <NotificationPopover />
@@ -259,7 +267,7 @@ export function AppHeader() {
                     { icon: Mail, label: 'Email Support', val: 'support@staybooker.ai' },
                 ].map((item, i) => (
                     <div key={i} className="flex items-center gap-4 p-4 rounded-xl bg-muted/30 border border-border">
-                        <div className="h-10 w-10 rounded-lg bg-background shadow-sm flex items-center justify-center text-blue-600 border border-border">
+                        <div className="h-10 w-10 rounded-lg bg-background shadow-sm flex items-center justify-center text-indigo-600 border border-border">
                             <item.icon className="h-4 w-4" />
                         </div>
                         <div>
@@ -270,20 +278,20 @@ export function AppHeader() {
                 ))}
 
                 <button 
-                    className="w-full flex items-center gap-4 p-4 rounded-xl bg-blue-600 text-white shadow-lg shadow-blue-100 hover:bg-blue-700 transition-all mt-2 group text-left"
+                    className="w-full flex items-center gap-4 p-4 rounded-xl bg-indigo-600 text-white shadow-lg shadow-indigo-100 hover:bg-indigo-700 transition-all mt-2 group text-left"
                     onClick={() => { setIsHelpOpen(false); setIsChatOpen(true); }}
                 >
                     <div className="h-10 w-10 rounded-lg bg-background/10 flex items-center justify-center">
                         <MessageSquare className="h-4 w-4 text-white" />
                     </div>
                     <div>
-                        <p className="text-[10px] font-bold uppercase tracking-wider text-blue-200 mb-0.5">Live Chat</p>
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-indigo-200 mb-0.5">Live Chat</p>
                         <p className="font-bold text-white text-sm">Start a Conversation</p>
                     </div>
                 </button>
             </div>
             <div className="p-4 text-center border-t border-border">
-                <Button variant="ghost" className="text-xs font-bold text-muted-foreground hover:text-blue-600" onClick={() => setIsHelpOpen(false)}>Close</Button>
+                <Button variant="ghost" className="text-xs font-bold text-muted-foreground hover:text-indigo-600" onClick={() => setIsHelpOpen(false)}>Close</Button>
             </div>
         </DialogContent>
       </Dialog>

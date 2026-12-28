@@ -190,7 +190,7 @@ export function RoomsPage() {
               <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
               <Input
                 placeholder={`Search ${activeTab === 'room' ? 'rooms' : 'packages'}...`}
-                className="pl-9 h-9 text-sm border-border shadow-none focus-visible:ring-blue-600"
+                className="pl-9 h-9 text-sm border-border shadow-none focus-visible:ring-indigo-600"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
               />
@@ -259,7 +259,7 @@ export function RoomsPage() {
           <Bed className="h-12 w-12 text-slate-300 mx-auto mb-4" />
           <h3 className="text-lg font-bold text-foreground">No {activeTab === 'room' ? 'rooms' : 'packages'} found</h3>
           <p className="text-sm text-muted-foreground mb-6">Start by adding your first {activeTab === 'room' ? 'room category' : 'package'}.</p>
-          <Button onClick={handleCreateOpen} variant="outline" className="border-blue-200 text-blue-600 hover:bg-blue-50">
+          <Button onClick={handleCreateOpen} variant="outline" className="border-indigo-200 text-indigo-600 hover:bg-indigo-50">
             Create {activeTab === 'room' ? 'Room' : 'Package'}
           </Button>
         </div>

@@ -291,7 +291,7 @@ export default function AddonsPage() {
   const pageActions = (
     <div className="flex items-center gap-2">
       {activeTab === 'services' && (
-        <Button className="gap-2 bg-blue-600 hover:bg-blue-700 text-white rounded-xl font-bold shadow-lg shadow-blue-100 dark:shadow-none h-11 px-5 transition-all active:scale-95" onClick={handleCreateAddonOpen}>
+        <Button className="gap-2 bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl font-bold shadow-lg shadow-indigo-100 dark:shadow-none h-11 px-5 transition-all active:scale-95" onClick={handleCreateAddonOpen}>
           <Plus className="h-4 w-4" />
           Add Experience
         </Button>
@@ -319,7 +319,7 @@ export default function AddonsPage() {
     >
       <Tabs value={activeTab} onValueChange={setActiveTab} className="space-y-6">
         <TabsList className="grid grid-cols-3 max-w-xl h-11 bg-slate-100 dark:bg-slate-900 p-1 rounded-xl border border-slate-200/10">
-          <TabsTrigger value="services" className="rounded-lg text-xs font-black tracking-wide data-[state=active]:bg-white dark:data-[state=active]:bg-slate-800 data-[state=active]:text-blue-600 data-[state=active]:shadow-sm">
+          <TabsTrigger value="services" className="rounded-lg text-xs font-black tracking-wide data-[state=active]:bg-white dark:data-[state=active]:bg-slate-800 data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm">
             <Sparkles className="w-3.5 h-3.5 mr-2" /> Experiences &amp; Activities
           </TabsTrigger>
           <TabsTrigger value="room_amenities" className="rounded-lg text-xs font-black tracking-wide data-[state=active]:bg-white dark:data-[state=active]:bg-slate-800 data-[state=active]:text-indigo-600 data-[state=active]:shadow-sm">
@@ -340,16 +340,16 @@ export default function AddonsPage() {
           />
 
           {/* Quick Upsell Templates */}
-          <div className="rounded-2xl border border-blue-100 dark:border-blue-900/40 bg-blue-50/50 dark:bg-blue-950/10 p-4">
+          <div className="rounded-2xl border border-indigo-100 dark:border-indigo-900/40 bg-indigo-50/50 dark:bg-indigo-950/10 p-4">
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <Zap className="w-4 h-4 text-blue-600" />
-                <span className="text-sm font-bold text-blue-800 dark:text-blue-300">Quick Upsell Templates</span>
-                <span className="text-xs text-blue-500 dark:text-blue-400">— click to add instantly, then edit price</span>
+                <Zap className="w-4 h-4 text-indigo-600" />
+                <span className="text-sm font-bold text-indigo-800 dark:text-indigo-300">Quick Upsell Templates</span>
+                <span className="text-xs text-indigo-500 dark:text-indigo-400">— click to add instantly, then edit price</span>
               </div>
               <button
                 onClick={() => setShowTemplates(v => !v)}
-                className="text-xs text-blue-500 hover:text-blue-700 font-semibold"
+                className="text-xs text-indigo-500 hover:text-indigo-700 font-semibold"
               >
                 {showTemplates ? 'Hide' : 'Show'}
               </button>
@@ -360,12 +360,12 @@ export default function AddonsPage() {
                   <button
                     key={t.name}
                     onClick={() => createFromTemplate(t)}
-                    className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-blue-100 dark:border-blue-800/50 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:border-blue-400 hover:bg-blue-50 dark:hover:bg-blue-950/40 transition-all shadow-sm hover:shadow-md"
+                    className="flex items-center gap-2 px-3 py-2 rounded-xl bg-white dark:bg-slate-900 border border-indigo-100 dark:border-indigo-800/50 text-sm font-semibold text-slate-700 dark:text-slate-200 hover:border-indigo-400 hover:bg-indigo-50 dark:hover:bg-indigo-950/40 transition-all shadow-sm hover:shadow-md"
                   >
-                    <t.icon className="w-3.5 h-3.5 text-blue-500" />
+                    <t.icon className="w-3.5 h-3.5 text-indigo-500" />
                     {t.name}
                     <span className="text-xs text-muted-foreground font-normal">{money(t.price)}</span>
-                    <Plus className="w-3 h-3 text-blue-400" />
+                    <Plus className="w-3 h-3 text-indigo-400" />
                   </button>
                 ))}
               </div>
@@ -377,7 +377,7 @@ export default function AddonsPage() {
               <Search className="absolute left-3.5 top-1/2 h-4.5 w-4.5 -translate-y-1/2 text-slate-400" />
               <Input
                 placeholder="Search experiences..."
-                className="pl-11 h-11 rounded-xl border-slate-200 focus-visible:ring-blue-500 font-medium"
+                className="pl-11 h-11 rounded-xl border-slate-200 focus-visible:ring-indigo-500 font-medium"
                 value={addonsSearchQuery}
                 onChange={(e) => setAddonsSearchQuery(e.target.value)}
               />
@@ -386,7 +386,7 @@ export default function AddonsPage() {
 
           {isAddonsLoading ? (
             <div className="flex flex-col items-center justify-center h-64 gap-2">
-              <Loader2 className="h-8 w-8 animate-spin text-blue-600" />
+              <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
               <span className="text-xs text-muted-foreground font-semibold uppercase tracking-wider">Loading Services...</span>
             </div>
           ) : filteredAddons.length === 0 ? (
@@ -397,7 +397,7 @@ export default function AddonsPage() {
                 <p className="text-muted-foreground text-center mt-1.5 max-w-xs text-sm leading-relaxed">
                   Enhance guest experience by adding extra services like airport pick ups, candlelight dinners, or spa sessions.
                 </p>
-                <Button className="mt-5 bg-blue-600 hover:bg-blue-700 text-white font-bold rounded-xl shadow-md" onClick={handleCreateAddonOpen}>
+                <Button className="mt-5 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-xl shadow-md" onClick={handleCreateAddonOpen}>
                   Add First Experience
                 </Button>
               </CardContent>
@@ -457,7 +457,7 @@ export default function AddonsPage() {
                       </TableCell>
                       <TableCell className="text-right pr-6 py-4">
                         <div className="flex justify-end gap-1">
-                          <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-blue-600 hover:bg-blue-50 dark:hover:bg-slate-800 rounded-lg" onClick={() => handleEditAddonOpen(addon)}>
+                          <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-slate-800 rounded-lg" onClick={() => handleEditAddonOpen(addon)}>
                             <Pencil className="h-4 w-4" />
                           </Button>
                           <Button variant="ghost" size="icon" className="h-8 w-8 text-rose-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:bg-rose-950/20 rounded-lg" onClick={() => handleDeleteAddon(addon.id)}>

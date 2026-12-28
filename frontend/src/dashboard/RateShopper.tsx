@@ -205,7 +205,7 @@ export default function RateShopper() {
         <Card className="shadow-sm border-border">
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-1">
             <CardTitle className="text-xs font-semibold text-muted-foreground uppercase">Dates Monitored</CardTitle>
-            <Calendar className="h-4 w-4 text-blue-600" />
+            <Calendar className="h-4 w-4 text-indigo-600" />
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-black">{availableDatesCount} Days</div>

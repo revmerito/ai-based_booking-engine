@@ -223,7 +223,7 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                 {/* Header */}
                 <div className="bg-muted/50 p-6 sm:p-8 border-b border-border">
                     <div className="space-y-1">
-                        <div className="flex items-center gap-2 text-blue-600 mb-2">
+                        <div className="flex items-center gap-2 text-indigo-600 mb-2">
                             <TrendingUp className="w-4 h-4" />
                             <span className="text-[10px] font-bold uppercase tracking-wider">Rate Management</span>
                         </div>
@@ -257,7 +257,7 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                                             <FormItem>
                                                 <FormLabel className="text-xs font-semibold text-muted-foreground">Plan Name</FormLabel>
                                                 <FormControl>
-                                                    <Input placeholder="e.g. Early Bird Offer, Winter Special" className="h-10 border-border focus-visible:ring-blue-600" {...field} />
+                                                    <Input placeholder="e.g. Early Bird Offer, Winter Special" className="h-10 border-border focus-visible:ring-indigo-600" {...field} />
                                                 </FormControl>
                                                 <FormMessage />
                                             </FormItem>
@@ -271,7 +271,7 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                                             <FormItem>
                                                 <FormLabel className="text-xs font-semibold text-muted-foreground">Short Description</FormLabel>
                                                 <FormControl>
-                                                    <Input placeholder="What makes this plan special?" className="h-10 border-border focus-visible:ring-blue-600" {...field} />
+                                                    <Input placeholder="What makes this plan special?" className="h-10 border-border focus-visible:ring-indigo-600" {...field} />
                                                 </FormControl>
                                                 <FormMessage />
                                             </FormItem>
@@ -562,7 +562,7 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                                 <div className={cn(
                                     "p-6 rounded-xl border transition-all",
                                     form.watch('is_package') 
-                                        ? "bg-blue-50/30 border-blue-100" 
+                                        ? "bg-indigo-50/30 border-indigo-100" 
                                         : "bg-muted/30 border-border"
                                 )}>
                                     <FormField
@@ -662,7 +662,7 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                         <Button 
                             disabled={form.formState.isSubmitting}
                             onClick={form.handleSubmit(onSubmit)}
-                            className="rounded-lg bg-blue-600 hover:bg-blue-700 h-10 px-8 font-bold text-sm shadow-sm flex gap-2"
+                            className="rounded-lg bg-indigo-600 hover:bg-indigo-700 h-10 px-8 font-bold text-sm shadow-sm flex gap-2"
                         >
                             {form.formState.isSubmitting ? (
                                 <Loader2 className="h-4 w-4 animate-spin" />

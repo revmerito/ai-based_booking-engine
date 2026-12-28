@@ -117,7 +117,7 @@ function SocialProofEditor({ hotelId }: { hotelId: string }) {
                     <p className="text-xs text-muted-foreground mb-3">Real data only. Badges appear automatically when data is available.</p>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                         <ToggleRow
-                            icon={<Eye className="w-4 h-4 text-blue-500" />}
+                            icon={<Eye className="w-4 h-4 text-indigo-500" />}
                             label="Live viewer count"
                             description='"12 people are viewing right now" — only when sessions are detected'
                             checked={settings.show_viewers_count}
