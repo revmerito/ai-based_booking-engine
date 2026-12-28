@@ -227,7 +227,20 @@ func (s *Server) setHotelChain(_ http.ResponseWriter, r *request) (any, error) {
 	if _, err = tx.Exec(ctx, `UPDATE hotels SET chain_id=$2,updated_at=timezone('utc',now()) WHERE id=$1`, hotelID, chainID); err != nil {
 		return nil, err
 	}
+	// The Brand Console is for chains only: an owner with no hotel left in their
+	// chain goes back to a plain single-hotel dashboard.
+	if _, err = tx.Exec(ctx, `UPDATE users u SET chain_id=NULL,updated_at=timezone('utc',now())
+WHERE u.chain_id IS NOT NULL AND EXISTS(SELECT 1 FROM user_hotel_links l WHERE l.user_id=u.id AND l.hotel_id=$1)
+AND NOT EXISTS(SELECT 1 FROM hotels h WHERE h.chain_id=u.chain_id)`, hotelID); err != nil {
+		return nil, err
+	}
 	if chainID != nil {
+		// A chain without an admin gets this hotel's owner, as in onboarding.
+		if _, err = tx.Exec(ctx, `UPDATE users SET chain_id=$2,updated_at=timezone('utc',now())
+WHERE id=(SELECT u.id FROM users u JOIN user_hotel_links l ON l.user_id=u.id WHERE l.hotel_id=$1 AND l.role::text='OWNER' AND l.is_active AND u.role::text='OWNER' AND u.chain_id IS NULL ORDER BY u.created_at LIMIT 1)
+AND NOT EXISTS(SELECT 1 FROM users WHERE chain_id=$2)`, hotelID, chainID); err != nil {
+			return nil, err
+		}
 		if err = linkChainAdminsToHotel(ctx, tx, hotelID); err != nil {
 			return nil, err
 		}

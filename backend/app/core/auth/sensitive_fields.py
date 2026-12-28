@@ -79,6 +79,12 @@ HOTELIER_READ_ONLY: Set[str] = {
 }
 
 
+# Decided by Staybooker in the Super Admin console: chain membership, plan
+# features and AI limits. Hoteliers can read these; writes are dropped.
+PLATFORM_MANAGED_COLUMNS: Set[str] = {"chain_id", "ai_provider", "ai_model", "ai_max_tokens"}
+PLATFORM_MANAGED_SETTINGS: Set[str] = {"locked_modules", "role_permissions"}
+
+
 def _mask_settings_for_hotelier(settings: Optional[Dict[str, Any]]) -> Dict[str, Any]:
     """Replace sensitive values with boolean `has_*` flags so the hotelier
     can tell whether the platform has configured a given integration
@@ -216,14 +222,14 @@ def strip_sensitive_from_update(
     cleaned: Dict[str, Any] = {}
     stripped: Set[str] = set()
     for k, v in update.items():
-        if k in HOTEL_SENSITIVE_COLUMNS:
+        if k in HOTEL_SENSITIVE_COLUMNS or k in PLATFORM_MANAGED_COLUMNS or k.startswith("feature_"):
             stripped.add(k)
             continue
         if k == "settings" and isinstance(v, dict):
             cleaned_v = {
                 sk: sv
                 for sk, sv in v.items()
-                if not _is_sensitive_settings_key(sk)
+                if not _is_sensitive_settings_key(sk) and sk not in PLATFORM_MANAGED_SETTINGS
             }
             stripped_settings = set(v.keys()) - set(cleaned_v.keys())
             stripped.update(stripped_settings)

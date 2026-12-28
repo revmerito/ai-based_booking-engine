@@ -1,9 +1,8 @@
-from typing import List, Optional
+from typing import List
 from fastapi import APIRouter, HTTPException, status, Depends, Request
-from sqlmodel import select, and_, SQLModel
-import uuid
+from sqlmodel import select
 
-from app.core.auth.deps import CurrentUser, DbSession, require_hotel_role
+from app.core.auth.deps import CurrentUser, DbSession
 from app.brand_console.hotel import Hotel, HotelRead
 from app.bookings.links import UserHotelLink
 from app.guests.user import User
@@ -14,12 +13,6 @@ router = APIRouter(prefix="/properties", tags=["Properties"])
 class PropertyRead(HotelRead):
     role: str
     is_current: bool
-
-class PropertyCreate(SQLModel):
-    name: str
-    slug: str
-    phone: Optional[str] = None
-    email: Optional[str] = None
 
 @router.get("", response_model=List[PropertyRead])
 async def list_properties(request: Request, current_user: CurrentUser, session: DbSession):
@@ -33,6 +26,7 @@ async def list_properties(request: Request, current_user: CurrentUser, session: 
     links = result.scalars().all()
     
     # 2. Auto-Migration: If no links but user has a hotel_id, create the link
+    # (existing links only: a revoked one must not come back)
     if not links and current_user.hotel_id:
         # Verify hotel exists
         hotel = await session.get(Hotel, current_user.hotel_id)
@@ -51,6 +45,7 @@ async def list_properties(request: Request, current_user: CurrentUser, session: 
     if not links:
         return []
 
+    links = [lnk for lnk in links if lnk.is_active]
     hotel_ids = [lnk.hotel_id for lnk in links]
     hotels = (await session.execute(
         select(Hotel).where(Hotel.id.in_(hotel_ids))
@@ -69,55 +64,8 @@ async def list_properties(request: Request, current_user: CurrentUser, session: 
     return properties
 
 
-@router.post("", response_model=PropertyRead, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
-async def add_property(prop_data: PropertyCreate, current_user: CurrentUser, session: DbSession):
-    """
-    Create a new property for the existing user.
-    """
-    # 1. Check slug uniqueness
-    existing_query = select(Hotel).where(Hotel.slug == prop_data.slug)
-    existing = await session.execute(existing_query)
-    if existing.scalar_one_or_none():
-         raise HTTPException(status_code=400, detail="Hotel slug already exists")
-
-    # 2. Create Hotel
-    new_hotel = Hotel(
-        name=prop_data.name,
-        slug=prop_data.slug,
-        chain_id=current_user.chain_id,
-    )
-    # Correctly initialize contact info as dict if needed
-    new_hotel.contact = {
-        "email": prop_data.email or current_user.email,
-        "phone": prop_data.phone or ""
-    }
-
-    session.add(new_hotel)
-    await session.flush()
-    await session.refresh(new_hotel)
-    
-    # 3. Create Link
-    link = UserHotelLink(
-        user_id=current_user.id,
-        hotel_id=new_hotel.id,
-        role="OWNER" 
-    )
-    session.add(link)
-    
-    # 4. Auto-Switch to new property?
-    # Let's do it for convenience
-    user = await session.get(User, current_user.id)
-    user.hotel_id = new_hotel.id
-    session.add(user)
-    
-    await session.commit()
-    
-    # Return result
-    response = new_hotel.model_dump()
-    response["role"] = "OWNER"
-    response["is_current"] = True
-    return response
-
+# Hotels are created only by Staybooker staff in the Super Admin console
+# (superadmin-go: POST /superadmin/hotels/provision), never from here.
 
 @router.post("/switch/{hotel_id}", response_model=dict)
 async def switch_property(hotel_id: str, current_user: CurrentUser, session: DbSession):
@@ -127,7 +75,8 @@ async def switch_property(hotel_id: str, current_user: CurrentUser, session: DbS
     # 1. Verify link exists
     link_query = select(UserHotelLink).where(
         UserHotelLink.user_id == current_user.id,
-        UserHotelLink.hotel_id == hotel_id
+        UserHotelLink.hotel_id == hotel_id,
+        UserHotelLink.is_active == True,  # noqa: E712
     )
     result = await session.execute(link_query)
     link = result.scalar_one_or_none()

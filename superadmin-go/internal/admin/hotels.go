@@ -78,7 +78,10 @@ func (s *Server) listHotels(_ http.ResponseWriter, r *request) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	owners, err := many(ctx, s.db, `SELECT jsonb_build_object('hotel_id',hotel_id,'email',email,'name',name) FROM users WHERE role::text='OWNER' AND hotel_id IS NOT NULL ORDER BY created_at`)
+	// Owners of several hotels sit on one of them at a time; links cover the rest.
+	owners, err := many(ctx, s.db, `SELECT jsonb_build_object('hotel_id',hotel_id,'email',email,'name',name) FROM (
+SELECT l.hotel_id,u.email,u.name,u.created_at,0 AS k FROM user_hotel_links l JOIN users u ON u.id=l.user_id WHERE l.role::text='OWNER' AND l.is_active AND u.role::text='OWNER'
+UNION ALL SELECT hotel_id,email,name,created_at,1 FROM users WHERE role::text='OWNER' AND hotel_id IS NOT NULL) o ORDER BY k,created_at`)
 	if err != nil {
 		return nil, err
 	}

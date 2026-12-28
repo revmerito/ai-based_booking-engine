@@ -18,6 +18,7 @@ interface Hotel {
     owner_email: string;
     is_active: boolean;
     is_paused?: boolean;
+    chain_name?: string | null;
     feature_ai_agent?: boolean;
     feature_guest_bot?: boolean;
     subscription: any;
@@ -29,6 +30,8 @@ interface HotelsTabProps {
     onSelectHotel: (hotel: Hotel) => void;
     onImpersonate: (id: string) => void;
     isImpersonating: boolean;
+    /** Show "Add Single Hotel" (the Onboarding > Single Hotels page). */
+    canAdd?: boolean;
 }
 
 type SortKey = 'name' | 'plan' | 'status' | 'users';
@@ -40,7 +43,7 @@ const PLAN_COLORS: Record<string, string> = {
     free:       'bg-muted text-muted-foreground border-border',
 };
 
-export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImpersonating }: HotelsTabProps) => {
+export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImpersonating, canAdd = false }: HotelsTabProps) => {
     const [sortKey, setSortKey] = useState<SortKey>('name');
     const [sortAsc, setSortAsc] = useState(true);
     const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -100,10 +103,12 @@ export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImper
         <div className="flex flex-col items-center justify-center py-20 text-muted-foreground">
             <Building2 className="w-10 h-10 mb-3 opacity-30" />
             <p className="font-semibold mb-4">No properties found</p>
-            <Button size="sm" className="gap-2" onClick={() => setShowProvision(true)}>
-                <Plus className="w-4 h-4" />
-                Add First Hotel
-            </Button>
+            {canAdd && (
+                <Button size="sm" className="gap-2" onClick={() => setShowProvision(true)}>
+                    <Plus className="w-4 h-4" />
+                    Add Single Hotel
+                </Button>
+            )}
             <ProvisionHotelDialog open={showProvision} onOpenChange={setShowProvision} />
         </div>
     );
@@ -111,17 +116,16 @@ export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImper
     return (
         <motion.div initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} className="space-y-3">
 
-        {/* Toolbar: Add Hotel button + Bulk actions */}
-        <div className="flex items-center justify-between gap-3">
+        {canAdd && <div className="flex items-center justify-between gap-3">
             <Button
                 size="sm"
                 className="gap-2 h-8 rounded-lg text-xs font-bold"
                 onClick={() => setShowProvision(true)}
             >
                 <Plus className="w-3.5 h-3.5" />
-                Add Hotel
+                Add Single Hotel
             </Button>
-        </div>
+        </div>}
 
         <ProvisionHotelDialog open={showProvision} onOpenChange={setShowProvision} />
 
@@ -235,6 +239,11 @@ export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImper
                                                 <p className="text-[10px] text-muted-foreground font-mono truncate max-w-[180px]">
                                                     {hotel.owner_email}
                                                 </p>
+                                                {!canAdd && (
+                                                    <span className="text-[10px] font-semibold text-muted-foreground">
+                                                        {hotel.chain_name ? `Chain: ${hotel.chain_name}` : 'Single'}
+                                                    </span>
+                                                )}
                                             </div>
                                         </div>
                                     </td>
