@@ -26,7 +26,7 @@ import (
 // Config holds deployment settings shared by every handler.
 type Config struct {
 	MasterAdminEmails map[string]bool
-	JWTSecret         string // SUPABASE_JWT_SECRET; signs impersonation tokens
+	SecretKey         string // SECRET_KEY, shared with the backend; signs Login As tokens
 	FrontendURL       string
 	TrustedProxies    []netip.Prefix
 	Production        bool

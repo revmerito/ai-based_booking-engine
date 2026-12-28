@@ -35,6 +35,15 @@ async def get_current_user(
         headers={"WWW-Authenticate": "Bearer"},
     )
     
+    # Staff "Login As" token: names both the user and the hotel to open.
+    from app.core.auth.login_as import login_as_user, verify_login_as_token
+    claims = verify_login_as_token(token)
+    if claims:
+        user = await login_as_user(session, claims)
+        if user is None:
+            raise credentials_exception
+        return user
+
     # Check if the token payload is cached in Redis to skip the expensive decoding
     cache_key = f"auth_payload:{token}"
     payload = None

@@ -55,7 +55,13 @@ async def _authenticate_ws(token: str, session) -> Optional[object]:
     """
     try:
         from app.core.db.supabase import verify_supabase_token
+        from app.core.auth.login_as import login_as_user, verify_login_as_token
         from app.guests.user import User
+
+        claims = verify_login_as_token(token)
+        if claims:
+            user = await login_as_user(session, claims)
+            return user if user and user.is_active else None
 
         payload = await verify_supabase_token(token)
         if not payload:

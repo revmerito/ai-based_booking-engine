@@ -22,6 +22,7 @@ from app.superadmin.subscriptions.subscription import Subscription
 from app.guests.user import User, UserRole
 from app.core.db.supabase import get_supabase
 import jwt
+from sqlalchemy import or_
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
@@ -706,15 +707,19 @@ async def impersonate_hotel(
     if not hotel:
         raise HTTPException(status_code=404, detail="Hotel not found")
 
+    # Chain owners reach a hotel through a link while working in another one.
+    # Another super admin is never a target: that would lend their powers.
+    from app.bookings.links import UserHotelLink
+    linked = select(UserHotelLink.user_id).where(UserHotelLink.hotel_id == hotel_id, UserHotelLink.is_active == True)  # noqa: E712
     users = (await session.execute(
-        select(User).where(User.hotel_id == hotel_id, User.is_active == True)
+        select(User).where(or_(User.hotel_id == hotel_id, User.id.in_(linked)), User.is_active == True,  # noqa: E712
+                           or_(User.role != UserRole.SUPER_ADMIN, User.id == super_admin.id))
     )).scalars().all()
     if not users:
-        raise HTTPException(status_code=400, detail="No active users found for this hotel")
+        raise HTTPException(status_code=400, detail="This hotel has no login yet. Add a user to it first.")
 
     target_user = next((u for u in users if u.role == UserRole.OWNER), users[0])
-    settings = get_settings()
-    secret = settings.SUPABASE_JWT_SECRET or settings.SECRET_KEY
+    from app.core.auth.login_as import login_as_key
     # SECURITY: impersonation tokens MUST be short-lived. Without an `exp` a
     # leaked impersonation token would be a permanent owner-level credential.
     from datetime import datetime, timedelta, timezone
@@ -724,13 +729,14 @@ async def impersonate_hotel(
         "email": target_user.email,
         "role": target_user.role.value if hasattr(target_user.role, "value") else str(target_user.role),
         "type": "access",
+        "hotel_id": hotel_id,
         "impersonation": True,
         "impersonated_by": super_admin.email,
         "iat": now,
         "exp": now + timedelta(minutes=30),
         "user_metadata": {"name": target_user.name, "hotel_name": hotel.name, "impersonated_by": super_admin.email},
     }
-    token = jwt.encode(payload, secret, algorithm="HS256")
+    token = jwt.encode(payload, login_as_key(), algorithm="HS256")
 
     session.add(AuditLog(
         user_id=super_admin.id, user_email=super_admin.email, hotel_id=hotel_id,
