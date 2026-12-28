@@ -1,5 +1,6 @@
 """Super Admin switches must hold on the API, not only in the sidebar."""
 import re
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -46,7 +47,8 @@ def test_saved_ticks_win_over_defaults():
 
 
 def test_defaults_match_the_dashboard():
-    source = open("../frontend/src/core/lib/rolePermissions.ts", encoding="utf-8").read()
+    root = Path(__file__).resolve().parents[4]
+    source = (root / "frontend/src/core/lib/rolePermissions.ts").read_text(encoding="utf-8")
     for role, sections in DEFAULT_ROLE_SECTIONS.items():
         block = re.search(role + r": \[(.*?)\]", source, re.S).group(1)
         assert tuple(re.findall(r"'([^']+)'", block)) == sections
