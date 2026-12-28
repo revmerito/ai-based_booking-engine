@@ -16,6 +16,7 @@ from app.brand_console.hotel import Hotel, HotelRead
 from app.rooms.room import RoomType, RoomTypeRead, RoomBlock
 from app.bookings.booking import Booking, BookingStatus, Guest
 from app.rate_plans.rates_model import RatePlan, RoomRate
+from app.ai_engine.answers import AgentRunFailed, answer_text
 from app.rate_plans.promo import PromoCode
 from app.core.cache.redis_client import redis_client
 import json
@@ -272,7 +273,7 @@ async def chat_with_guest_ai(
             _guest_id = payload.guest_email or get_real_ip(request)
             _record_ai_usage(hotel.id, result, agent_type="guest", user_identifier=_guest_id)
             await _persist_ai_usage_db(hotel.id, result, agent_type="guest", user_identifier=_guest_id)
-            ai_response = result.content or ""
+            ai_response = answer_text(result)
             return GuestChatResponse(response=ai_response)
         except Exception as invoke_err:
             # Always retry without tools on any agent error (tool failures, model errors, etc.)
@@ -326,11 +327,11 @@ async def chat_with_guest_ai(
                 fallback_agent = Agent(model=fallback_llm, instructions=system_prompt_str)
                 # Pass full conversation so context isn't lost
                 fallback_result = await fallback_agent.arun(messages)
-                ai_response = fallback_result.content or ""
+                ai_response = answer_text(fallback_result)
                 return GuestChatResponse(response=ai_response)
             except Exception as fallback_err:
                 logger.error(f"Fallback also failed: {fallback_err}")
-                return GuestChatResponse(response="I'm having a moment of confusion. Could you rephrase your question? I'm happy to help!")
+                return GuestChatResponse(response="I can't answer right now. Please try again in a while, or contact the hotel directly.")
 
     except HTTPException:
         raise
@@ -451,7 +452,10 @@ async def stream_guest_ai(
     async def _event_gen():
         try:
             from agno.agent import RunContentEvent
+            from agno.run.agent import RunErrorEvent
             async for event in await agent.arun(messages, stream=True, stream_events=True):
+                if isinstance(event, RunErrorEvent):
+                    raise AgentRunFailed(event.content or "AI run failed")
                 if isinstance(event, RunContentEvent) and event.content:
                     yield f"data: {_json.dumps({'token': event.content})}\n\n"
         except Exception as exc:

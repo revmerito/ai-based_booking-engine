@@ -12,22 +12,8 @@ import { Input } from '@/components/ui/input';
 import { Card, CardContent, CardHeader } from '@/components/ui/card';
 import { ScrollArea } from '@/components/ui/scroll-area';
 import ReactMarkdown from 'react-markdown';
+import { PARENT_ORIGIN, embedAllowed } from '@/guest_booking/embed';
 
-// Restrict postMessage to the embedding parent's exact origin. We prefer the
-// browser-provided ancestorOrigins (most reliable, can't be spoofed by the
-// page), then fall back to the referrer origin. Only control messages
-// (CHAT_OPEN/CLOSE/READY) and the public hotel slug ever travel over
-// postMessage — booking PII is passed via same-origin sessionStorage, never
-// broadcast — so the '*' last resort carries no sensitive data.
-const PARENT_ORIGIN: string = (() => {
-    try {
-        const ao = (window.location as any).ancestorOrigins;
-        if (ao && ao.length > 0 && ao[0]) return ao[0];
-        return document.referrer ? new URL(document.referrer).origin : '*';
-    } catch {
-        return '*';
-    }
-})();
 
 interface Message {
     role: 'user' | 'assistant';
@@ -120,7 +106,8 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
     const [messages, setMessages] = useState<Message[]>([]);
     const [input, setInput] = useState('');
     const [isLoading, setIsLoading] = useState(false);
-    const [isVisible, setIsVisible] = useState(true);
+    // 'loading' shows nothing, so guests never see a wrong colour first.
+    const [status, setStatus] = useState<'loading' | 'ready' | 'off'>('loading');
     // Phones get a full-screen chat. Inside the embed the closed launcher
     // iframe is tiny, so its own width says nothing about the device — the
     // loader passes ?layout=phone instead.
@@ -143,6 +130,10 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                 const res = await fetch(`${getApiUrl()}/public/hotels/slug/${hotelSlug}/widget-config`);
                 if (res.ok) {
                     const data = await res.json();
+                    if (!isStaticPreview && (data.guest_bot_enabled === false || !embedAllowed(data.allowed_domains))) {
+                        setStatus('off');
+                        return;
+                    }
                     setHotelInfo({ name: data.hotel_name, primary_color: data.primary_color, logo_url: data.logo_url, currency: data.currency });
                     setMessages([{ role: 'assistant', content: `Hi! I'm the ${data.hotel_name} concierge. Ask me about rooms, prices and the hotel, or tell me your dates and I'll help you book.` }]);
                 } else {
@@ -151,9 +142,10 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
             } catch (e) {
                 setMessages([{ role: 'assistant', content: "Hi! I'm the hotel concierge. Ask me about rooms, prices and the hotel, or tell me your dates and I'll help you book." }]);
             }
+            setStatus('ready');
         };
         fetchConfig();
-    }, [hotelSlug]);
+    }, [hotelSlug, isStaticPreview]);
 
     // Auto-scroll to bottom
     useEffect(() => {
@@ -164,15 +156,16 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
 
     // Notify parent window about state changes for resizing
     useEffect(() => {
+        if (status !== 'ready') return;
         const message = isOpen ? 'CHAT_OPEN' : 'CHAT_CLOSE';
         window.parent.postMessage({ type: message, hotelSlug }, PARENT_ORIGIN);
-    }, [isOpen, hotelSlug]);
+    }, [isOpen, hotelSlug, status]);
 
-    // Loader is signal pe apna placeholder hata ke real iframe dikhata hai
+    // The loader swaps its placeholder for this chat, or removes both.
     useEffect(() => {
-        if (window.parent === window) return;
-        window.parent.postMessage({ type: 'CHAT_READY', hotelSlug }, PARENT_ORIGIN);
-    }, [hotelSlug]);
+        if (window.parent === window || status === 'loading') return;
+        window.parent.postMessage({ type: status === 'off' ? 'CHAT_DISABLED' : 'CHAT_READY', hotelSlug }, PARENT_ORIGIN);
+    }, [hotelSlug, status]);
 
     // AI booking → checkout: state sessionStorage se travel karti hai kyunki
     // window.open() same-origin tab mein sessionStorage copy karta hai. Pehle
@@ -259,6 +252,8 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
             setIsLoading(false);
         }
     };
+
+    if (status !== 'ready') return null;
 
     return (
         <div className={cn(
@@ -569,7 +564,7 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
             </AnimatePresence>
 
             <AnimatePresence>
-                {isVisible && !(isPhone && isOpen) && (
+                {!(isPhone && isOpen) && (
                     <motion.button
                         key="chat-button"
                         type="button"

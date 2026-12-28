@@ -25,7 +25,7 @@ class APIKey(SQLModel, table=True):
     key_hash: str  # Hashed full key for security
     
     # Permissions
-    scopes: str = Field(default="read:rooms,read:availability,create:booking")  # Comma-separated
+    scopes: str = Field(default="read:rooms,read:availability")  # Comma-separated
     
     # Status
     is_active: bool = Field(default=True)
@@ -135,7 +135,7 @@ class IntegrationSettings(SQLModel, table=True):
 
 class APIKeyCreate(BaseModel):
     name: str
-    scopes: Optional[str] = "read:rooms,read:availability,create:booking"
+    scopes: Optional[str] = "read:rooms,read:availability"
     expires_in_days: Optional[int] = None
 
 

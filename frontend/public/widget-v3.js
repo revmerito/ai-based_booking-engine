@@ -58,11 +58,31 @@
             console.warn('Hotelier Widget: #hotelier-booking-widget container not found — booking bar skipped, chat widget only');
         }
 
-        renderChatWidget(hotelSlug, frontendUrl, widgetOrigin, primaryColor, !!container);
+        renderChatWidget(hotelSlug, frontendUrl, widgetOrigin, primaryColor);
+    }
+
+    // Chat without the search bar (chat-loader.js).
+    function initChat(config) {
+        config = config || {};
+        if (!config.hotelSlug) return;
+        var frontendUrl = config.frontendUrl || SCRIPT_ORIGIN || window.location.origin;
+        var origin;
+        try { origin = new URL(frontendUrl).origin; } catch (e) { origin = window.location.origin; }
+        injectLoaderStyles();
+        renderChatWidget(config.hotelSlug, frontendUrl, origin, sanitizeColor(config.primaryColor));
+    }
+
+    // Space a floating search bar takes at the bottom; the chat sits above it.
+    var floatingSpace = 0;
+    var onFloatingChange = null;
+    function setFloatingSpace(px) {
+        if (px === floatingSpace) return;
+        floatingSpace = px;
+        if (onFloatingChange) onFloatingChange();
     }
 
     function sanitizeColor(col) {
-        return (col && /^#[0-9a-fA-F]{3,8}$/.test(col)) ? col : '#7c3aed';
+        return (col && /^#[0-9a-fA-F]{3,8}$/.test(col)) ? col : '#334155';
     }
 
     function preconnect(href, crossOrigin) {
@@ -181,6 +201,39 @@
             setTimeout(reveal, 4000);
         });
 
+        // "Floating" layout: the bar is pinned to the bottom of the guest's screen.
+        // Phones keep it inline, where the stacked fields would cover the page.
+        var wantsFloating = false;
+        var floating = false;
+        var disabled = false;
+        function applyFloating() {
+            var next = wantsFloating && window.innerWidth > 768;
+            if (next !== floating) {
+                floating = next;
+                iframe.style.position = floating ? 'fixed' : 'absolute';
+                iframe.style.top = floating ? 'auto' : '0';
+                iframe.style.bottom = floating ? '0' : 'auto';
+                iframe.style.zIndex = '9999';
+                if (!floating) {
+                    iframe.style.left = '0';
+                    iframe.style.width = '100%';
+                    setFloatingSpace(0);
+                    applyHeights();
+                }
+            }
+            if (!floating) return;
+            // Open pickers need the whole screen; closed, stay small so the
+            // host page keeps its clicks.
+            var width = Math.min(window.innerWidth, 944);
+            spacer.style.height = '0px';
+            iframe.style.zIndex = overlayOpen ? '2147483647' : '9999';
+            iframe.style.width = overlayOpen ? '100%' : width + 'px';
+            iframe.style.left = overlayOpen ? '0' : (document.documentElement.clientWidth - width) / 2 + 'px';
+            iframe.style.height = (overlayOpen ? window.innerHeight : barHeight) + 'px';
+            setFloatingSpace(barHeight);
+        }
+        window.addEventListener('resize', applyFloating);
+
         function viewportCap(topPx) {
             return Math.max(window.innerHeight - topPx - 12, 200);
         }
@@ -270,20 +323,36 @@
             // (ads/analytics) widget ko control nahi kar sakte
             if (event.origin !== widgetOrigin || event.source !== iframe.contentWindow) return;
             var data = event.data;
-            if (!data || typeof data !== 'object') return;
+            if (!data || typeof data !== 'object' || disabled) return;
 
-            if (data.type === 'WIDGET_READY') {
+            if (data.type === 'WIDGET_DISABLED') {
+                // The hotel turned the widget off: leave no gap on the page.
+                disabled = true;
+                wantsFloating = false;
+                applyFloating();
+                container.innerHTML = '';
+            } else if (data.type === 'WIDGET_READY') {
                 reveal();
+                if (data.layout) {
+                    wantsFloating = data.layout === 'floating';
+                    applyFloating();
+                }
             } else if (data.type === 'WIDGET_HEIGHT') {
+                if (floating && overlayOpen) return; // already full screen
                 var h = Number(data.height);
                 var bh = Number(data.baseHeight) || h; // Fallback for older widget builds
                 if (isFinite(h) && h > 40 && h < 4000) {
                     contentHeight = Math.ceil(h);
                     barHeight = Math.ceil(bh);
-                    applyHeights();
+                    if (floating) applyFloating(); else applyHeights();
                 }
             } else if (data.type === 'RESIZE_OVERLAY') {
                 reveal();
+                if (floating) {
+                    overlayOpen = !!data.open;
+                    applyFloating();
+                    return;
+                }
                 var wantSheet = !!data.open && !!data.sheet;
                 if (!wantSheet && sheetOpen) {
                     setSheet(false);
@@ -299,15 +368,16 @@
         });
     }
 
-    function renderChatWidget(hotelSlug, frontendUrl, widgetOrigin, primaryColor, hasBookingWidget) {
+    function renderChatWidget(hotelSlug, frontendUrl, widgetOrigin, primaryColor) {
         if (!document.body) {
             // Script <head> mein async load hua aur body abhi parse nahi hui
             document.addEventListener('DOMContentLoaded', function () {
-                renderChatWidget(hotelSlug, frontendUrl, widgetOrigin, primaryColor, hasBookingWidget);
+                renderChatWidget(hotelSlug, frontendUrl, widgetOrigin, primaryColor);
             });
             return;
         }
-        if (document.getElementById('hotelier-chat-widget') || document.getElementById('hotelier-chat-skeleton')) return;
+        // Only our own iframe counts: older snippets put a <div> with this id on the page.
+        if (document.querySelector('iframe#hotelier-chat-widget') || document.getElementById('hotelier-chat-skeleton')) return;
 
         var BTN_W = '280px';
         var BTN_H = '76px';
@@ -317,9 +387,8 @@
         // that small too, or it swallows taps on the host page under it.
         function closedWidth() { return isMobileView() ? '112px' : BTN_W; }
         var chatOpen = false;
-        // The booking widget is inline (never a sticky bar), so the launcher can sit
-        // near the corner like any chat button.
-        function bottomFor() { return isMobileView() ? 16 : 32; }
+        // Near the corner like any chat button, above a floating search bar.
+        function bottomFor() { return isMobileView() ? 16 : 32 + floatingSpace; }
         function rightFor() { return isMobileView() ? 10 : 20; }
 
         // Placeholder pill — host page ke saath hi turant dikh jata hai, real
@@ -427,10 +496,10 @@
             positionChat();
             document.body.appendChild(chatIframe);
 
-            // CHAT_READY reveals instantly; this is just a short fallback for
-            // old builds (was 1500ms, which made the chat button visibly lag).
+            // CHAT_READY reveals as soon as the hotel's colours are known; this is
+            // only a safety net if that message never comes.
             chatIframe.addEventListener('load', function () {
-                setTimeout(chatReveal, 400);
+                setTimeout(chatReveal, 5000);
             });
 
             window.addEventListener('message', function (event) {
@@ -438,7 +507,12 @@
                 var data = event.data;
                 if (!data || typeof data !== 'object') return;
 
-                if (data.type === 'CHAT_READY') {
+                if (data.type === 'CHAT_DISABLED') {
+                    // No guest chat for this hotel: remove the placeholder too.
+                    chatRevealed = true;
+                    if (skel.parentNode) skel.parentNode.removeChild(skel);
+                    if (chatIframe.parentNode) chatIframe.parentNode.removeChild(chatIframe);
+                } else if (data.type === 'CHAT_READY') {
                     chatReveal();
                 } else if (data.type === 'CHAT_OPEN') {
                     chatReveal();
@@ -497,10 +571,12 @@
             window.addEventListener(ev, mountChatOnce, { once: true, passive: true });
         });
 
-        window.addEventListener('resize', function () {
+        function reposition() {
             positionFloating();
             positionChat();
-        });
+        }
+        onFloatingChange = reposition;
+        window.addEventListener('resize', reposition);
     }
 
     // Single-tag embed: agar container pe data-hotel-slug hai to explicit
@@ -517,7 +593,8 @@
     }
 
     window.HotelierWidget = {
-        init: init
+        init: init,
+        initChat: initChat
     };
 
 })(window, document);

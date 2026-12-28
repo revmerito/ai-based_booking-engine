@@ -166,6 +166,9 @@ func (s *Service) expireNext(ctx context.Context) (bool, error) {
 	if _, err = closing.Exec(ctx, `UPDATE bookings SET status='CANCELLED',cancellation_fee=0,refund_amount=0,refund_status='none',updated_at=now() WHERE id=$1`, id); err != nil {
 		return true, err
 	}
+	if err = releasePromo(ctx, closing, locked); err != nil {
+		return true, err
+	}
 	if err = emit(ctx, closing, id, "booking_expired"); err != nil {
 		return true, err
 	}

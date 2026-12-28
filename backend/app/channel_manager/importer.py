@@ -17,6 +17,7 @@ from pydantic import EmailStr, TypeAdapter, ValidationError
 from sqlalchemy.exc import IntegrityError
 from sqlmodel import select
 
+from app.bookings.guest_lookup import find_guest
 from app.bookings.booking import Booking, BookingSource, BookingStatus, Guest
 from app.bookings.links import UserHotelLink
 from app.bookings.timeline import BookingTimeline
@@ -56,20 +57,21 @@ async def _find_or_create_guest(session, hotel_id: str, customer: dict, revision
         email = str(_EMAIL.validate_python(_text(customer.get("mail"), 254)))
     except ValidationError:
         email = None
+    first_name = _text(customer.get("name"), 100) or "Guest"
+    last_name = _text(customer.get("surname"), 100)
+    phone = _text(customer.get("phone"), 20) or None
     if email:
-        guest = (await session.execute(
-            select(Guest).where(Guest.hotel_id == hotel_id, Guest.email == email).limit(1)
-        )).scalar_one_or_none()
+        guest = await find_guest(session, hotel_id, email, first_name, last_name, phone)
         if guest:
             return guest
     guest = Guest(
         hotel_id=hotel_id,
-        first_name=_text(customer.get("name"), 100) or "Guest",
-        last_name=_text(customer.get("surname"), 100),
+        first_name=first_name,
+        last_name=last_name,
         # Many OTAs hide the email. example.com is reserved, so mail sent there
         # can never reach a stranger.
         email=email or f"ota-{revision['booking_id']}@example.com",
-        phone=_text(customer.get("phone"), 20) or None,
+        phone=phone,
         nationality=_text(customer.get("country"), 50) or None,
     )
     session.add(guest)

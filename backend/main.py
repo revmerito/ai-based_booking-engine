@@ -41,6 +41,7 @@ from app.payments import payments
 from app.calendar import router as availability_router
 from app.guest_booking import router as public_router
 from app.integration import router as integration_router
+from app.integration.partner import router as partner_router
 from app.system import upload, admin
 from app.experiences import addons
 from app.channel_manager import channel_manager
@@ -220,6 +221,7 @@ app.include_router(availability_router, prefix=API_V1_PREFIX)
 app.include_router(public_router, prefix=API_V1_PREFIX)
 app.include_router(superadmin_router, prefix=API_V1_PREFIX)
 app.include_router(integration_router, prefix=API_V1_PREFIX)
+app.include_router(partner_router, prefix=API_V1_PREFIX)
 app.include_router(upload.router, prefix=API_V1_PREFIX)
 app.include_router(addons.router, prefix=API_V1_PREFIX)
 app.include_router(channel_manager.router, prefix=API_V1_PREFIX)

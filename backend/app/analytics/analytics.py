@@ -339,8 +339,16 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
     )).scalar() or 0
 
     occupied_map = _build_occupied_per_date(bookings, start_date, end_date)
-    total_room_nights = sum(occupied_map.values())
-    avg_daily_rate = round(revenue_total / total_room_nights, 2) if total_room_nights else 0.0
+    # Average rate over every night these bookings sold. Using only the nights
+    # inside the window gave 0 when all the stays were still to come.
+    nights_sold = 0
+    stayed_revenue = 0.0  # the part of the revenue that belongs to nights in the window
+    for b in bookings:
+        nights = max((b.check_out - b.check_in).days, 1)
+        nights_sold += nights * (len(b.rooms) if b.rooms else 1)
+        in_window = (min(b.check_out, end_date + timedelta(days=1)) - max(b.check_in, start_date)).days
+        stayed_revenue += float(b.total_amount) * min(max(in_window, 0), nights) / nights
+    avg_daily_rate = round(revenue_total / nights_sold, 2) if nights_sold else 0.0
 
     # --- Report headline counts + RevPAR + channel mix ---
     total_bookings = len(bookings)
@@ -351,7 +359,7 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
     # how well the whole property is monetised. This is GROSS RevPAR; NRevPAR
     # (net of OTA commission) arrives with OTA integration — see _OTA_* above.
     available_room_nights = inventory * (days + 1)
-    rev_par = round(revenue_total / available_room_nights, 2) if available_room_nights else 0.0
+    rev_par = round(stayed_revenue / available_room_nights, 2) if available_room_nights else 0.0
 
     # Cancellation rate: cancelled / (active + cancelled) for the period.
     total_for_rate = total_bookings + cancellations_count

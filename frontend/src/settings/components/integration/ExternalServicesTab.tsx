@@ -9,7 +9,6 @@ interface IntegrationSettings {
     widget_primary_color: string;
     widget_background_color: string;
     allowed_domains: string;
-    webhook_url?: string;
 }
 
 interface ExternalServicesTabProps {
@@ -33,7 +32,7 @@ export const ExternalServicesTab = ({
         <Card>
             <CardHeader>
                 <CardTitle>System Settings</CardTitle>
-                <CardDescription>Manage domain restrictions and webhooks</CardDescription>
+                <CardDescription>Choose which websites may show your widgets</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className="space-y-4">
@@ -45,19 +44,7 @@ export const ExternalServicesTab = ({
                             onChange={(e) => onUpdateSettings({ allowed_domains: e.target.value })}
                         />
                         <p className="text-xs text-muted-foreground mt-1">
-                            Leave empty to allow all domains (not recommended for production)
-                        </p>
-                    </div>
-
-                    <div>
-                        <Label>Webhook URL (Optional)</Label>
-                        <Input
-                            placeholder="https://your-site.com/webhook"
-                            value={settings.webhook_url || ''}
-                            onChange={(e) => onUpdateSettings({ webhook_url: e.target.value })}
-                        />
-                        <p className="text-xs text-muted-foreground mt-1">
-                            Receive real-time notifications for bookings
+                            Only these websites can show your search and chat widgets. Leave empty to allow any website.
                         </p>
                     </div>
                 </div>

@@ -68,6 +68,11 @@ func (s *Service) Cancel(ctx context.Context, token string, r CancelRequest, con
 	if _, err = tx.Exec(ctx, `UPDATE bookings SET status=$2,cancellation_fee=$3,refund_amount=$4,refund_status=$5,updated_at=now() WHERE id=$1`, str(b, "id", ""), newStatus, fee.amount(), refund.amount(), refundStatus); err != nil {
 		return nil, err
 	}
+	if newStatus == "CANCELLED" {
+		if err = releasePromo(ctx, tx, b); err != nil {
+			return nil, err
+		}
+	}
 	if err = emit(ctx, tx, str(b, "id", ""), event); err != nil {
 		return nil, err
 	}
@@ -77,6 +82,17 @@ func (s *Service) Cancel(ctx context.Context, token string, r CancelRequest, con
 	result["status"] = strings.ToLower(newStatus)
 	result["message"] = "Cancellation recorded. Any refund is subject to processing."
 	return result, nil
+}
+
+// releasePromo gives back the use a cancelled booking took from its promo code.
+// Call it once, in the transaction that sets the booking to CANCELLED.
+func releasePromo(ctx context.Context, tx pgx.Tx, b object) error {
+	code := str(b, "promo_code", "")
+	if code == "" || num(b, "discount_amount", 0) <= 0 {
+		return nil
+	}
+	_, err := tx.Exec(ctx, `UPDATE promo_codes SET current_usage=current_usage-1 WHERE current_usage>0 AND id=(SELECT p.id FROM promo_codes p JOIN hotels h ON h.id=$1 WHERE p.code=$2 AND (p.hotel_id=h.id OR p.chain_id=h.chain_id) AND p.current_usage>0 ORDER BY p.id LIMIT 1)`, str(b, "hotel_id", ""), code)
+	return err
 }
 
 // Offers returns the best eligible stay offer with its configured presentation.

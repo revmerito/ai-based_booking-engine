@@ -29,14 +29,14 @@ export function FARWidget(props: any) {
                     <TrendingDown className="w-5 h-5" />
                 </div>
                 <div className="min-w-0">
-                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Best Rate</p>
+                    <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest leading-none">Rooms from</p>
                     {formattedPrice ? (
                         <p className="text-lg font-black text-slate-900 leading-tight">
                             {formattedPrice}
                             <span className="text-xs font-semibold text-slate-400 ml-1">/night</span>
                         </p>
                     ) : (
-                        <p className="text-sm font-bold text-slate-400">Loading rates…</p>
+                        <p className="text-sm font-bold text-slate-400">See rates for your dates</p>
                     )}
                 </div>
             </div>
@@ -46,8 +46,8 @@ export function FARWidget(props: any) {
 
             {/* Tagline */}
             <div className="hidden sm:block min-w-0 flex-1">
-                <p className="text-xs font-bold text-slate-600 truncate">Book direct, pay less</p>
-                <p className="text-[10px] text-slate-400 truncate">Best rate guaranteed · No booking fees</p>
+                <p className="text-xs font-bold text-slate-600 truncate">Book direct with the hotel</p>
+                <p className="text-[10px] text-slate-400 truncate">Choose your dates and confirm online</p>
             </div>
 
             {/* CTA */}

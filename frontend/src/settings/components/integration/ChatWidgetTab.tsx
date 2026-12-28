@@ -1,9 +1,8 @@
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Label } from '@/components/ui/label';
-import { Lock, Copy } from 'lucide-react';
-import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ChatWidget } from '@/guest_booking/components/public/ChatWidget';
+import { PremiumLockNotice } from '@/settings/components/integration/PremiumLockNotice';
 
 interface ChatWidgetTabProps {
     hotel: any;
@@ -12,19 +11,16 @@ interface ChatWidgetTabProps {
 }
 
 export const ChatWidgetTab = ({ hotel, activeHotelSlug, copyToClipboard }: ChatWidgetTabProps) => {
-    const slug = activeHotelSlug || hotel?.slug || 'your-hotel-slug';
+    const slug = activeHotelSlug || hotel?.slug || '';
 
-    const htmlSnippet = `<div id="hotelier-chat-widget" data-hotel-slug="${slug}"></div>`;
-    const jsSnippet = `<script>
+    const snippet = `<!-- Staybooker Chat Widget -->
+<script>
   (function() {
     var script = document.createElement('script');
     script.src = '${window.location.origin}/chat-loader.js';
     script.async = true;
     script.onload = function() {
-      HotelierChat.init({
-        hotelSlug: '${slug}',
-        frontendUrl: '${window.location.origin}'
-      });
+      HotelierChat.init({ hotelSlug: '${slug}' });
     };
     document.head.appendChild(script);
   })();
@@ -35,45 +31,34 @@ export const ChatWidgetTab = ({ hotel, activeHotelSlug, copyToClipboard }: ChatW
             <Card>
                 <CardHeader>
                     <CardTitle>Embed Chat Widget</CardTitle>
-                    <CardDescription>Add a floating AI guest assistant bot to your website</CardDescription>
+                    <CardDescription>Add an AI assistant to your website that answers guests and helps them book</CardDescription>
                 </CardHeader>
-                <CardContent className="space-y-4">
-                    <div className="relative">
-                        {!hotel?.feature_guest_bot && (
-                            <div className="absolute inset-0 z-10 backdrop-blur-sm bg-white/40 dark:bg-slate-950/40 rounded-xl flex flex-col items-center justify-center border border-dashed border-indigo-200 p-6 text-center">
-                                <Lock className="w-6 h-6 text-indigo-600 mb-2" />
-                                <span className="text-sm font-black">Guest Bot Locked</span>
-                                <span className="text-xs text-slate-500 mt-1">Upgrade your plan to unlock the chat widget.</span>
-                            </div>
-                        )}
-                        <div className="space-y-4">
-                            <div>
-                                <Label className="mb-2 block">HTML Code</Label>
-                                <pre className="p-4 bg-muted rounded-lg overflow-x-auto text-xs font-mono">{htmlSnippet}</pre>
-                                <Button size="sm" variant="outline" className="mt-2" onClick={() => copyToClipboard(htmlSnippet)}>Copy HTML</Button>
-                            </div>
-
-                            <div>
-                                <Label className="mb-2 block">JavaScript Code</Label>
-                                <pre className="p-4 bg-muted rounded-lg overflow-x-auto text-xs font-mono">{jsSnippet}</pre>
-                                <Button size="sm" variant="outline" className="mt-2" onClick={() => copyToClipboard(jsSnippet)}>Copy JS</Button>
-                            </div>
-
-                            <Alert>
-                                <AlertDescription className="text-xs">
-                                    Add the JavaScript script tag before the closing &lt;/body&gt; tag on your website. Ensure AI configuration is set up in External Services.
-                                </AlertDescription>
-                            </Alert>
+                <CardContent>
+                    {!hotel?.feature_guest_bot ? (
+                        <PremiumLockNotice
+                            title="The guest chat is not in your plan"
+                            description="Upgrade to answer guest questions on your website and booking page day and night."
+                            bullets={['Answers about rooms, prices and policies', 'Takes guests straight to checkout', 'Uses your logo and brand colour']}
+                        />
+                    ) : (
+                        <div className="space-y-3">
+                            <Label className="block">Embed Code</Label>
+                            <pre className="p-4 bg-muted rounded-lg overflow-x-auto text-xs font-mono">{snippet}</pre>
+                            <Button size="sm" variant="outline" onClick={() => copyToClipboard(snippet)}>Copy Code</Button>
+                            <p className="text-xs text-muted-foreground">
+                                Paste it once, just before the closing &lt;/body&gt; tag. If your site already has the Search Widget,
+                                you don&apos;t need this: that widget brings the chat with it.
+                            </p>
                         </div>
-                    </div>
+                    )}
                 </CardContent>
             </Card>
 
-            {hotel?.feature_guest_bot && (
-                <div className="mt-8 border border-slate-200 rounded-2xl overflow-hidden bg-slate-50 h-[500px] relative shadow-sm">
-                    <div className="absolute inset-0 flex items-center justify-center p-8 text-center flex-col z-10 pointer-events-none">
-                        <h1 className="text-3xl font-bold text-slate-800 mb-2">Live Preview</h1>
-                        <p className="text-slate-500 max-w-xs">This is a preview of the AI Concierge widget.</p>
+            {hotel?.feature_guest_bot && slug && (
+                <div className="border rounded-2xl overflow-hidden bg-muted/40 h-[660px] relative shadow-sm">
+                    <div className="absolute inset-0 flex items-center justify-center p-8 text-center flex-col pointer-events-none">
+                        <h2 className="text-2xl font-bold text-foreground mb-2">Live Preview</h2>
+                        <p className="text-muted-foreground max-w-xs">Click the chat button to try it. The answers are real.</p>
                     </div>
                     <ChatWidget hotelSlug={slug} isStaticPreview={true} />
                 </div>

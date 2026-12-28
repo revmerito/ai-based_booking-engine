@@ -11,6 +11,7 @@ import httpx
 from fastapi import Depends, APIRouter, HTTPException, status
 from sqlmodel import select
 
+from app.ai_engine.answers import answer_text
 from app.core.auth.deps import CurrentUser, DbSession, require_hotel_role
 from app.core.cache.cache import invalidate_cache
 from app.core.utils.config import get_settings
@@ -302,7 +303,7 @@ async def test_ai_connection(current_user: CurrentUser, session: DbSession):
 
         from agno.agent import Message
         result = await agent.arun([Message(role="user", content="Respond with 'Ready' only.")])
-        return {"status": "success", "message": f"Connection Successful! AI says: {result.content or ''}"}
+        return {"status": "success", "message": f"Connection Successful! AI says: {answer_text(result)}"}
     except Exception:
         logger.exception("AI connection test failed for hotel %s", current_user.hotel_id)
         return {"status": "error", "message": "AI connection test failed. Check your API key and Model ID."}

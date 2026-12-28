@@ -1,6 +1,7 @@
 from sqlmodel import select
 from app.rooms.room import RoomType
 from app.rate_plans.promo import PromoCode
+from app.rate_plans.promo_usage import release_promo
 from app.core.db.database import engine
 from sqlalchemy.orm import sessionmaker
 import logging
@@ -82,6 +83,7 @@ async def logic_cancel_booking(session, user, booking_number: str) -> str:
 
         old_status = booking.status
         booking.status = BookingStatus.CANCELLED
+        await release_promo(session, booking)
         session.add(booking)
         session.add(BookingTimeline(
             booking_id=booking.id,
