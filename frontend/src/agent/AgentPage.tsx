@@ -15,6 +15,7 @@ import {
     LineChart, Line, BarChart, Bar, PieChart, Pie, Cell,
     XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
+import { useMoney } from '@/core/hooks/useMoney';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -107,10 +108,8 @@ function parseMessage(raw: string): ParsedMessage {
 
 // ─── ChartRenderer ────────────────────────────────────────────────────────────
 
-const rupeeFormatter = (v: number) =>
-    v >= 100000 ? `₹${(v / 100000).toFixed(1)}L` : v >= 1000 ? `₹${(v / 1000).toFixed(0)}k` : `₹${v}`;
-
 const ChartRenderer = ({ chart }: { chart: ChartSpec }) => {
+    const { money, shortMoney } = useMoney();
     const firstKey = chart.yKeys?.[0];
 
     if (chart.type === 'line') {
@@ -121,8 +120,8 @@ const ChartRenderer = ({ chart }: { chart: ChartSpec }) => {
                     <LineChart data={chart.data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                         <XAxis dataKey={chart.xKey} tick={{ fontSize: 10 }} />
-                        <YAxis tick={{ fontSize: 10 }} tickFormatter={rupeeFormatter} width={48} />
-                        <Tooltip formatter={(val: number) => [`₹${Number(val).toLocaleString('en-IN')}`, '']} />
+                        <YAxis tick={{ fontSize: 10 }} tickFormatter={shortMoney} width={48} />
+                        <Tooltip formatter={(val: number) => [money(Number(val)), '']} />
                         <Legend wrapperStyle={{ fontSize: 11 }} />
                         {chart.yKeys.map(yk => (
                             <Line
@@ -149,8 +148,8 @@ const ChartRenderer = ({ chart }: { chart: ChartSpec }) => {
                     <BarChart data={chart.data} margin={{ top: 4, right: 8, left: 0, bottom: 0 }}>
                         <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                         <XAxis dataKey={chart.xKey} tick={{ fontSize: 10 }} />
-                        <YAxis tick={{ fontSize: 10 }} tickFormatter={rupeeFormatter} width={48} />
-                        <Tooltip formatter={(val: number) => [`₹${Number(val).toLocaleString('en-IN')}`, '']} />
+                        <YAxis tick={{ fontSize: 10 }} tickFormatter={shortMoney} width={48} />
+                        <Tooltip formatter={(val: number) => [money(Number(val)), '']} />
                         <Legend wrapperStyle={{ fontSize: 11 }} />
                         {chart.yKeys.map(yk => (
                             <Bar key={yk.key} dataKey={yk.key} fill={yk.color} name={yk.label} radius={[4, 4, 0, 0]} />

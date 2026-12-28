@@ -18,6 +18,7 @@ import { useAuth } from '@/core/contexts/AuthContext';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import { useMoney } from '@/core/hooks/useMoney';
 
 // Lazy load dialog components
 const RoomDialog = lazy(() => import('@/rooms/components/RoomDialog').then(m => ({ default: m.RoomDialog })));
@@ -25,6 +26,7 @@ const RatePlanDialog = lazy(() => import('@/finance/components/rates/RatePlanDia
 const PackageCard = lazy(() => import('@/rooms/components/PackageCard').then(m => ({ default: m.PackageCard })));
 
 export function RoomsPage() {
+  const { money } = useMoney();
   const [viewMode, setViewMode] = useState<'grid' | 'list'>('grid');
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = (searchParams.get('tab') as 'room' | 'package') || 'room';
@@ -131,13 +133,7 @@ export function RoomsPage() {
     }
   };
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(amount);
-  };
+  const formatCurrency = money;
 
   const filteredRooms = rooms.filter(room =>
     room.name.toLowerCase().includes(searchQuery.toLowerCase()) ||

@@ -1,47 +1,44 @@
 import { useEffect, useRef } from "react";
-import { useInView, useMotionValue, useSpring } from "framer-motion";
+import { animate, useInView } from "framer-motion";
 
 interface AnimatedCounterProps {
     value: number;
-    direction?: "up" | "down";
     formatter?: (value: number) => string;
     className?: string;
 }
 
+/** Counts up to `value` in under a second and always ends on the exact number. */
 export function AnimatedCounter({
     value,
-    direction = "up",
     formatter = (v) => v.toString(),
     className,
 }: AnimatedCounterProps) {
     const ref = useRef<HTMLSpanElement>(null);
-    const motionValue = useMotionValue(direction === "down" ? value : 0);
-    const springValue = useSpring(motionValue, {
-        damping: 100,
-        stiffness: 100,
-    });
-    const isInView = useInView(ref, { once: true, margin: "-100px" });
+    const shown = useRef(0);
+    const format = useRef(formatter);
+    format.current = formatter;
+    const isInView = useInView(ref, { once: true });
 
     useEffect(() => {
-        if (isInView) {
-            motionValue.set(direction === "down" ? 0 : value);
-        }
-    }, [motionValue, isInView, value, direction]);
-
-    useEffect(() => {
-        const unsubscribe = springValue.on("change", (latest) => {
-            if (ref.current) {
-                ref.current.textContent = formatter(Math.round(latest));
-            }
+        if (!isInView || shown.current === value) return;
+        const write = (v: number) => {
+            shown.current = v;
+            if (ref.current) ref.current.textContent = format.current(v);
+        };
+        const controls = animate(shown.current, value, {
+            duration: 0.8,
+            ease: "easeOut",
+            onUpdate: (latest) => write(Math.round(latest)),
+            // Rounding is only for the frames in between: 0.3% must not end as 0%.
+            onComplete: () => write(value),
         });
+        return () => controls.stop();
+    }, [isInView, value]);
 
-        // Set initial value immediately in case no animation occurs (e.g. 0 -> 0)
-        if (ref.current) {
-            ref.current.textContent = formatter(Math.round(springValue.get()));
-        }
-
-        return unsubscribe;
-    }, [springValue, formatter]);
+    // The currency can arrive after the number does.
+    useEffect(() => {
+        if (ref.current) ref.current.textContent = formatter(shown.current);
+    });
 
     return <span ref={ref} className={className} />;
 }

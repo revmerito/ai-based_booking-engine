@@ -35,6 +35,7 @@ import {
     TableHeader,
     TableRow,
 } from "@/components/ui/table";
+import { useMoney } from '@/core/hooks/useMoney';
 
 const ICONS: Record<string, any> = {
     wifi: Wifi,
@@ -76,6 +77,7 @@ const AMENITY_CATEGORIES = [
 ];
 
 export default function AddonsPage() {
+    const { money } = useMoney();
     const { toast } = useToast();
     const [searchParams, setSearchParams] = useSearchParams();
     const activeTab = searchParams.get('tab') || 'services';
@@ -362,7 +364,7 @@ export default function AddonsPage() {
                   >
                     <t.icon className="w-3.5 h-3.5 text-blue-500" />
                     {t.name}
-                    <span className="text-xs text-muted-foreground font-normal">₹{t.price}</span>
+                    <span className="text-xs text-muted-foreground font-normal">{money(t.price)}</span>
                     <Plus className="w-3 h-3 text-blue-400" />
                   </button>
                 ))}
@@ -442,7 +444,7 @@ export default function AddonsPage() {
                       <TableCell className="py-4">
                         {getAddonCategoryBadge(addon.category)}
                       </TableCell>
-                      <TableCell className="font-black text-slate-800 dark:text-slate-100 text-sm">₹{addon.price.toLocaleString()}</TableCell>
+                      <TableCell className="font-black text-slate-800 dark:text-slate-100 text-sm">{money(addon.price)}</TableCell>
                       <TableCell className="py-4">
                         <Badge className={cn(
                           "rounded-lg px-2.5 py-0.5 text-[9px] font-black uppercase tracking-wider border-none shadow-none",

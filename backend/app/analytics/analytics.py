@@ -275,14 +275,16 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
         )).scalars().all()
     else:
         events = []
-    event_counts: dict[str, int] = defaultdict(int)
+    # Count visitors per stage, not events: someone who opens three rooms is one
+    # visitor at "Room Views".
+    stage_visitors: dict[str, set] = defaultdict(set)
     for e in events:
-        event_counts[e.event_type] += 1
+        stage_visitors[e.event_type].add(e.session_id)
     funnel_data = [
         {"stage": "Visitors", "count": total_visitors},
-        {"stage": "Room Views", "count": event_counts.get("room_view", 0)},
-        {"stage": "Checkout", "count": event_counts.get("checkout_started", 0)},
-        {"stage": "Booked", "count": event_counts.get("booking_complete", converted_sessions)},
+        {"stage": "Room Views", "count": len(stage_visitors["room_view"])},
+        {"stage": "Checkout", "count": len(stage_visitors["checkout_started"])},
+        {"stage": "Booked", "count": converted_sessions},
     ]
 
     funnel_dropoffs = []
@@ -483,7 +485,9 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
         "trend": "up" if today_bookings >= yesterday_bookings else "down"
     }
 
+    hotel = await session.get(Hotel, hotel_id)
     return {
+        "currency": ((hotel.settings if hotel else None) or {}).get("currency") or "INR",
         "total_visitors": total_visitors,
         "conversion_rate": conversion_rate,
         "revenue_total": revenue_total,

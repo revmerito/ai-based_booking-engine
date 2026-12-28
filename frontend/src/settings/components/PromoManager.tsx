@@ -27,6 +27,7 @@ import { useToast } from '@/components/ui/use-toast';
 import { apiClient } from '@/core/api/client';
 import { useAuth } from '@/core/contexts/AuthContext';
 import { format } from 'date-fns';
+import { useMoney } from '@/core/hooks/useMoney';
 
 interface PromoCode {
     id: string;
@@ -43,6 +44,7 @@ interface PromoCode {
 }
 
 export function PromoManager() {
+    const { money, symbol } = useMoney();
     const { hotel } = useAuth();
     const { toast } = useToast();
     const [promos, setPromos] = useState<PromoCode[]>([]);
@@ -202,7 +204,7 @@ export function PromoManager() {
                                         </SelectTrigger>
                                         <SelectContent>
                                             <SelectItem value="percentage">Percentage (%)</SelectItem>
-                                            <SelectItem value="fixed_amount">Fixed Amount (₹)</SelectItem>
+                                            <SelectItem value="fixed_amount">Fixed Amount ({symbol})</SelectItem>
                                         </SelectContent>
                                     </Select>
                                 </div>
@@ -275,7 +277,7 @@ export function PromoManager() {
                                             )}
                                         </div>
                                         <p className="text-sm text-muted-foreground">
-                                            {promo.discount_type === 'percentage' ? `${promo.discount_value}% OFF` : `₹${promo.discount_value} OFF`}
+                                            {promo.discount_type === 'percentage' ? `${promo.discount_value}% OFF` : `${money(promo.discount_value)} OFF`}
                                             {' • '}
                                             Used: {promo.current_usage} times
                                         </p>

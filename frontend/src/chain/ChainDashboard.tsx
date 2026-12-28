@@ -27,6 +27,7 @@ import {
   Tooltip, AreaChart, Area,
 } from 'recharts';
 import { format } from 'date-fns';
+import { useMoney } from '@/core/hooks/useMoney';
 
 interface HotelRevenueItem {
   hotel_id: string;
@@ -93,6 +94,7 @@ const PERIODS = [
 ];
 
 export function ChainDashboard() {
+  const { money, symbol } = useMoney();
   const { refreshHotel } = useAuth();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -375,7 +377,7 @@ export function ChainDashboard() {
           <p className="font-bold mb-1">{label}</p>
           {payload.map((pld: any) => (
             <p key={pld.name} className="font-medium" style={{ color: pld.color }}>
-              {pld.name}: {pld.name === 'Revenue' ? `₹${pld.value.toLocaleString('en-IN')}` : `${pld.value}%`}
+              {pld.name}: {pld.name === 'Revenue' ? money(pld.value) : `${pld.value}%`}
             </p>
           ))}
         </div>
@@ -504,7 +506,7 @@ export function ChainDashboard() {
             <KpiCard
               label="Total Revenue"
               value={total_revenue}
-              formatter={v => `₹${v.toLocaleString('en-IN')}`}
+              formatter={v => money(v)}
               icon={IndianRupee}
               color="indigo"
               changePct={period !== 'all' ? revenue_change_pct : undefined}
@@ -560,7 +562,7 @@ export function ChainDashboard() {
                     <div className="grid grid-cols-3 gap-3 text-xs">
                       <div>
                         <p className="text-muted-foreground">Revenue</p>
-                        <p className="font-bold">₹{top_performer.revenue.toLocaleString('en-IN')}</p>
+                        <p className="font-bold">{money(top_performer.revenue)}</p>
                       </div>
                       <div>
                         <p className="text-muted-foreground">Occupancy</p>
@@ -568,7 +570,7 @@ export function ChainDashboard() {
                       </div>
                       <div>
                         <p className="text-muted-foreground">ADR</p>
-                        <p className="font-bold">₹{top_performer.adr.toLocaleString('en-IN')}</p>
+                        <p className="font-bold">{money(top_performer.adr)}</p>
                       </div>
                     </div>
                   </CardContent>
@@ -596,7 +598,7 @@ export function ChainDashboard() {
                     <div className="grid grid-cols-3 gap-3 text-xs">
                       <div>
                         <p className="text-muted-foreground">Revenue</p>
-                        <p className="font-bold">₹{needs_attention.revenue.toLocaleString('en-IN')}</p>
+                        <p className="font-bold">{money(needs_attention.revenue)}</p>
                       </div>
                       <div>
                         <p className="text-muted-foreground">Occupancy</p>
@@ -623,9 +625,9 @@ export function ChainDashboard() {
               <CardContent className="p-6">
                 <Tabs defaultValue="revenue">
                   <TabsList className="bg-muted p-1 rounded-lg mb-6">
-                    <TabsTrigger value="revenue" className="text-xs">Revenue (₹)</TabsTrigger>
+                    <TabsTrigger value="revenue" className="text-xs">Revenue ({symbol})</TabsTrigger>
                     <TabsTrigger value="occupancy" className="text-xs">Occupancy (%)</TabsTrigger>
-                    <TabsTrigger value="adr" className="text-xs">ADR (₹)</TabsTrigger>
+                    <TabsTrigger value="adr" className="text-xs">ADR ({symbol})</TabsTrigger>
                   </TabsList>
 
                   <TabsContent value="revenue">
@@ -711,10 +713,10 @@ export function ChainDashboard() {
                               </div>
                             </TableCell>
                             <TableCell className="text-right text-sm font-semibold">
-                              ₹{h.adr.toLocaleString('en-IN')}
+                              {money(h.adr)}
                             </TableCell>
                             <TableCell className="text-right text-sm font-bold">
-                              ₹{h.revenue.toLocaleString('en-IN')}
+                              {money(h.revenue)}
                             </TableCell>
                             <TableCell className="text-center">
                               <Button
@@ -764,7 +766,7 @@ export function ChainDashboard() {
                         </div>
                         <div className="flex justify-between text-muted-foreground">
                           <span className="font-semibold text-indigo-600">{b.hotel_name}</span>
-                          <span>₹{b.total_amount.toLocaleString('en-IN')}</span>
+                          <span>{money(b.total_amount)}</span>
                         </div>
                         <div className="flex justify-between text-[10px] text-muted-foreground pt-0.5">
                           <span>In: {b.check_in}</span>
@@ -848,7 +850,7 @@ export function ChainDashboard() {
                                 </Badge>
                               </TableCell>
                               <TableCell className="text-right text-sm font-bold text-emerald-600">
-                                ₹{g.total_spend.toLocaleString('en-IN')}
+                                {money(g.total_spend)}
                               </TableCell>
                               <TableCell className="text-right text-xs text-muted-foreground">
                                 {g.last_booking ? format(new Date(g.last_booking), 'dd MMM yyyy') : '-'}
@@ -940,7 +942,7 @@ export function ChainDashboard() {
                         className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs focus:outline-none"
                       >
                         <option value="percentage">Percentage (%)</option>
-                        <option value="fixed_amount">Fixed Amount (₹)</option>
+                        <option value="fixed_amount">Fixed Amount ({symbol})</option>
                       </select>
                     </div>
                     <div className="space-y-1">
@@ -1030,7 +1032,7 @@ export function ChainDashboard() {
                         <TableRow key={promo.id} className="hover:bg-muted/10">
                           <TableCell className="font-black text-slate-800 tracking-wider py-3">{promo.code}</TableCell>
                           <TableCell className="font-bold text-indigo-600">
-                            {promo.discount_type === 'percentage' ? `${promo.discount_value}%` : `₹${promo.discount_value}`}
+                            {promo.discount_type === 'percentage' ? `${promo.discount_value}%` : money(promo.discount_value)}
                           </TableCell>
                           <TableCell className="font-medium">
                             {promo.current_usage || 0} / {promo.max_usage !== null ? promo.max_usage : '∞'}
@@ -1139,7 +1141,7 @@ export function ChainDashboard() {
                             className="w-full rounded-lg border border-slate-200 px-2.5 py-2 text-xs focus:outline-none bg-slate-50"
                           >
                             <option value="percentage">Percentage (%)</option>
-                            <option value="fixed_amount">Fixed Amount (₹)</option>
+                            <option value="fixed_amount">Fixed Amount ({symbol})</option>
                           </select>
                         </div>
                       </div>
@@ -1346,7 +1348,7 @@ export function ChainDashboard() {
                             ? 'Free night'
                             : b.reward_type === 'percentage'
                               ? `${b.reward_value}% off`
-                              : `₹${b.reward_value} off`}
+                              : `${money(b.reward_value)} off`}
                         </TableCell>
                         <TableCell>
                           <Badge variant="secondary">{b.property_count} propert{b.property_count === 1 ? 'y' : 'ies'}</Badge>
@@ -1433,6 +1435,7 @@ function KpiCard({ label, value, formatter, icon: Icon, color, changePct, progre
 
 // ── Chart Container ────────────────────────────────────────────────────────────
 function ChartContainer({ data, dataKey, type, tooltip: TooltipComp, color, yMax }: any) {
+  const { shortMoney } = useMoney();
   if (data.length === 0) {
     return <div className="h-[300px] flex items-center justify-center text-muted-foreground italic text-sm">No data available</div>;
   }
@@ -1450,7 +1453,7 @@ function ChartContainer({ data, dataKey, type, tooltip: TooltipComp, color, yMax
             <CartesianGrid strokeDasharray="3 3" vertical={false} className="stroke-border/40" />
             <XAxis dataKey="name" className="text-[10px]" tickLine={false} axisLine={false} dy={10} />
             <YAxis className="text-[10px]" tickLine={false} axisLine={false}
-              tickFormatter={(v) => `₹${v >= 100000 ? (v / 100000).toFixed(1) + 'L' : v}`}
+              tickFormatter={shortMoney}
             />
             <Tooltip content={<TooltipComp />} cursor={{ fill: 'rgba(79,70,229,0.05)' }} />
             <Bar name="Revenue" dataKey={dataKey} fill={`url(#grad-${color})`} radius={[6, 6, 0, 0]} maxBarSize={45} />

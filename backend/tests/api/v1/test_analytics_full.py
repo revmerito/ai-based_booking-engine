@@ -118,6 +118,24 @@ class TestDashboardEndpoint:
         for key in required_keys:
             assert key in body, f"Missing key: {key}"
 
+    async def test_funnel_counts_visitors_not_clicks(
+        self, auth_client: AsyncClient, seeded_analytics_session: AnalyticsSession
+    ):
+        """One visitor opening three rooms is one visitor at Room Views."""
+        async def room_views(days: int) -> int:  # a different range each time: answers are cached
+            body = (await auth_client.get(f"/api/v1/analytics/dashboard?days={days}")).json()
+            assert body["currency"] == "INR"
+            return body["funnel_data"][1]["count"]
+
+        before = await room_views(8)
+        for _ in range(3):
+            r = await auth_client.post(
+                "/api/v1/analytics/track/event",
+                json={"session_id": seeded_analytics_session.id, "event_type": "room_view"},
+            )
+            assert r.status_code == 200
+        assert await room_views(9) == before + 1
+
     async def test_dashboard_days_param_accepted(self, auth_client: AsyncClient):
         for days in [1, 7, 30, 90]:
             r = await auth_client.get(f"/api/v1/analytics/dashboard?days={days}")

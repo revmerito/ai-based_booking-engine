@@ -350,7 +350,7 @@ function BookingCheckoutInner() {
             const response = await postLoyaltyCheck({
                 email: emailValue,
                 hotel_id: hotelId,
-            });
+            }, hotel?.settings?.currency);
 
             setHasCheckedLoyalty(true);
 

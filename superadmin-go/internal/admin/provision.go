@@ -105,6 +105,9 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 	if body.HotelName == "" || (body.OwnerName == "" && !body.ExistingOwner) || !validEmail(body.OwnerEmail) {
 		return nil, errf(422, "hotel_name, owner_name and a valid owner_email are required")
 	}
+	if strings.Contains(body.HotelName, "@") {
+		return nil, errf(422, "Enter the hotel's name, not an email address")
+	}
 	if body.PlanName == "" {
 		body.PlanName = "Basic"
 	}

@@ -445,6 +445,9 @@ func TestUsersAndProvisioning(t *testing.T) {
 
 	// Team onboarding: provision with a password, no invite email.
 	invites := len(f.supa.invited)
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "bo@lake.com", "owner_name": "Bo", "owner_email": "bo@lake.com"}); code != 422 {
+		t.Fatalf("an email address must not become a hotel name: %d %v", code, body)
+	}
 	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Lake View", "owner_name": "Bo", "owner_email": "bo@lake.com", "password": "short"}); code != 422 {
 		t.Fatalf("short password %d %v", code, body)
 	}

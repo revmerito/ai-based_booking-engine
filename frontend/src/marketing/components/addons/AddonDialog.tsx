@@ -37,6 +37,7 @@ import { apiClient } from '@/core/api/client';
 import { AddOn } from '@/core/types/api';
 import { useToast } from '@/components/ui/use-toast';
 import { ImageUpload } from '@/components/common/ImageUpload';
+import { useMoney } from '@/core/hooks/useMoney';
 
 const addonSchema = z.object({
     name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -55,6 +56,7 @@ interface AddonDialogProps {
 }
 
 export function AddonDialog({ open, onOpenChange, onSuccess, initialData }: AddonDialogProps) {
+    const { symbol } = useMoney();
     const { toast } = useToast();
     const isEditing = !!initialData;
 
@@ -149,7 +151,7 @@ export function AddonDialog({ open, onOpenChange, onSuccess, initialData }: Addo
                                     name="price"
                                     render={({ field }) => (
                                         <FormItem>
-                                            <FormLabel>Price (₹)</FormLabel>
+                                            <FormLabel>Price ({symbol})</FormLabel>
                                             <FormControl>
                                                 <Input type="number" {...field} />
                                             </FormControl>

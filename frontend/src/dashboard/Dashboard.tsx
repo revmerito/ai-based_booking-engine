@@ -28,6 +28,7 @@ import { PageShell } from '@/components/layout/PageShell';
 import { useToast } from '@/core/hooks/use-toast';
 import { ToastAction } from '@/components/ui/toast';
 import { cn } from '@/core/lib/utils';
+import { useMoney } from '@/core/hooks/useMoney';
 
 interface RecentBooking {
   id: string;
@@ -42,6 +43,7 @@ interface RecentBooking {
 }
 
 export function DashboardPage() {
+  const { money } = useMoney();
   const { hotel, user } = useAuth();
   const { toast } = useToast();
   const navigate = useNavigate();
@@ -54,13 +56,13 @@ export function DashboardPage() {
       const d = event.data ?? {};
       toast({
         title: `New Booking: ${d.guest_name ?? 'Guest'}`,
-        description: `${d.room ?? ''} · Check-in ${d.check_in ?? ''} · ₹${d.total_amount ?? ''}`,
+        description: `${d.room ?? ''} · Check-in ${d.check_in ?? ''} · ${money(Number(d.total_amount))}`,
       });
     } else if (event.type === 'booking_updated' || event.type === 'booking_cancelled') {
       queryClient.invalidateQueries({ queryKey: ['recentBookings'] });
       queryClient.invalidateQueries({ queryKey: ['dashboardStats'] });
     }
-  }, [queryClient, toast]);
+  }, [queryClient, toast, money]);
 
   useHotelWebSocket({ onEvent: handleWsEvent, enabled: !!hotel?.id });
 
@@ -182,7 +184,7 @@ export function DashboardPage() {
               <div className="text-3xl font-bold text-primary">
                 <AnimatedCounter
                   value={stats?.today_revenue || 0}
-                  formatter={(val) => `₹${val.toLocaleString('en-IN')}`}
+                  formatter={(val) => money(val)}
                 />
               </div>
             )}

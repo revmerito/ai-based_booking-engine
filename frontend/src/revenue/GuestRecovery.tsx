@@ -10,6 +10,7 @@ import { useToast } from '@/core/hooks/use-toast';
 import { apiClient } from '@/core/api/client';
 import { PageShell } from '@/components/layout/PageShell';
 import { format } from 'date-fns';
+import { useMoney } from '@/core/hooks/useMoney';
 
 interface AbandonedBooking {
     id: string;
@@ -22,6 +23,7 @@ interface AbandonedBooking {
 }
 
 export default function GuestRecovery() {
+    const { money } = useMoney();
     const { toast } = useToast();
     const [enabled, setEnabled] = useState(false);
     const [rows, setRows] = useState<AbandonedBooking[]>([]);
@@ -135,7 +137,7 @@ export default function GuestRecovery() {
                                                     {r.check_in} → {r.check_out} · {format(new Date(r.created_at), 'dd MMM, HH:mm')}
                                                 </p>
                                             </div>
-                                            <span className="font-semibold">₹{r.total_amount?.toLocaleString()}</span>
+                                            <span className="font-semibold">{money(r.total_amount)}</span>
                                             {r.recovery_sent_at ? (
                                                 <Badge variant="secondary" className="gap-1">
                                                     <CheckCircle2 className="h-3 w-3" /> Nudged

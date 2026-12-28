@@ -366,7 +366,7 @@ export default function BookingSelection() {
             const response = await postLoyaltyCheck({
                 email: loyaltyEmail,
                 hotel_id: hotel?.id || hotelSlug,
-            });
+            }, hotel?.settings?.currency);
             setIsLoyaltyChecked(true);
             if (response.points_balance) {
                 setLoyaltyBalance(response.points_balance);
