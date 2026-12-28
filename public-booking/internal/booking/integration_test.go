@@ -401,6 +401,18 @@ INSERT INTO hotel_social_proof_settings(id,hotel_id,is_enabled,show_last_booked,
 		if _, e = s.pool.Exec(ctx, `UPDATE hotels SET is_paused=false WHERE id='hotel'`); e != nil {
 			t.Fatal(e)
 		}
+		if _, e = s.pool.Exec(ctx, `ALTER TABLE hotels ADD COLUMN feature_new_booking boolean NOT NULL DEFAULT true; UPDATE hotels SET feature_new_booking=false WHERE id='hotel'`); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = s.Search(ctx, "test-hotel", "2027-03-01", "2027-03-03", 2, 0, 1); e == nil {
+			t.Error("search still open with the Booking Engine switched off")
+		}
+		if _, e = s.pool.Exec(ctx, `UPDATE hotels SET feature_new_booking=true WHERE id='hotel'`); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = s.Search(ctx, "test-hotel", "2027-03-01", "2027-03-03", 2, 0, 1); e != nil {
+			t.Error("search closed with the Booking Engine on", e)
+		}
 	})
 	t.Run("pricing contract", func(t *testing.T) { testPricingContract(t, s, token) })
 	t.Run("pending hold expiry reconciles provider state", func(t *testing.T) {

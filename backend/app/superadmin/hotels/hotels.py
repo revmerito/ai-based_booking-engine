@@ -412,11 +412,11 @@ async def update_hotel_status(
                 new_key = await resolve_column_secret(
                     session, hotel, "ai_api_key", "ai_api_key_vault_id"
                 )
-                if new_key is not None:
-                    await store_column_secret(
-                        session, int_settings, "ai_api_key", "ai_api_key_vault_id",
-                        new_key, f"hotel_{hotel_id}_int_ai_api_key",
-                    )
+                # None clears the copy too, or the removed key would stay in use.
+                await store_column_secret(
+                    session, int_settings, "ai_api_key", "ai_api_key_vault_id",
+                    new_key, f"hotel_{hotel_id}_int_ai_api_key",
+                )
             session.add(int_settings)
 
     # Audit secret updates by field name only — never the value.

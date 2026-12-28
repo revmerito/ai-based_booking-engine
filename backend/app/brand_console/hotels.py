@@ -103,6 +103,11 @@ async def update_my_hotel(
             current_user.email, current_user.hotel_id, sorted(stripped),
         )
 
+    # Custom Logo is a plan feature. The settings form always sends the field,
+    # so drop it quietly instead of refusing the whole save.
+    if not hotel.feature_custom_logo and current_user.role != "SUPER_ADMIN":
+        update_data.pop("logo_url", None)
+
     # Save old slug BEFORE update so we can bust its cache key after commit
     old_slug = hotel.slug
 

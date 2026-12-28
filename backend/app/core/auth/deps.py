@@ -8,6 +8,7 @@ from fastapi.security import OAuth2PasswordBearer
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlmodel import select
 
+from app.core.auth.section_access import section_denied
 from app.core.db.database import get_session
 from app.core.db.supabase import verify_supabase_token
 from app.guests.user import User
@@ -187,6 +188,11 @@ async def get_current_active_user(
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
             detail="This feature is locked for your property. Contact Staybooker to enable it.",
+        )
+    if section_denied(current_user.hotel, role, request.url.path, request.method):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Your role does not have access to this section. Ask the hotel owner.",
         )
 
     # Check if token has been force-revoked by superadmin

@@ -140,8 +140,13 @@ def require_not_paused():
 def assert_hotel_not_paused(hotel: Hotel) -> None:
     """
     Utility function for public routes that don't use CurrentUser.
-    Raises a 403 Forbidden if the hotel is paused.
+    Raises a 403 Forbidden if the hotel is paused or its Booking Engine is off.
     """
+    if getattr(hotel, "feature_new_booking", True) is False:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Online booking is not available for this property",
+        )
     if hotel_is_paused(hotel):
         reason = (getattr(hotel, "pause_reason", "") or "").strip() or "Temporarily unavailable"
         raise HTTPException(

@@ -109,7 +109,8 @@ func loadHotel(ctx context.Context, db database, id string) (hotel, error) {
 	if !flag(h.Public, "is_active", false) {
 		return hotel{}, fault(404, "Not found")
 	}
-	if flag(h.Public, "is_paused", false) {
+	// Paused by staff, or the Booking Engine switched off in Super Admin.
+	if flag(h.Public, "is_paused", false) || !flag(h.Public, "feature_new_booking", true) {
 		return hotel{}, fault(423, "This property is temporarily unavailable")
 	}
 	return h, nil
@@ -168,7 +169,7 @@ func (s *Service) Chain(ctx context.Context, slug string) (object, error) {
 	if err != nil {
 		return nil, err
 	}
-	p, err := objects(ctx, s.pool, `SELECT jsonb_build_object('hotel_id',id,'slug',slug,'name',name,'logo_url',logo_url,'city',address->>'city','primary_color',primary_color) FROM hotels WHERE chain_id=$1 AND is_active=true AND NOT is_paused ORDER BY name,id`, str(c, "id", ""))
+	p, err := objects(ctx, s.pool, `SELECT jsonb_build_object('hotel_id',id,'slug',slug,'name',name,'logo_url',logo_url,'city',address->>'city','primary_color',primary_color) FROM hotels WHERE chain_id=$1 AND is_active=true AND NOT is_paused AND COALESCE((to_jsonb(hotels)->>'feature_new_booking')::boolean,true) ORDER BY name,id`, str(c, "id", ""))
 	if err != nil {
 		return nil, err
 	}
