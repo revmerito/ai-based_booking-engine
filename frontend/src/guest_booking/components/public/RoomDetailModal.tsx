@@ -136,7 +136,7 @@ export function RoomDetailModal({ room, open, onOpenChange, onBook, guests, them
                                 <div>
                                     <h3 className="text-lg font-bold text-slate-900 mb-4">Amenities</h3>
                                     <div className="grid grid-cols-2 gap-3">
-                                        {room.amenities.map((am: any, i) => {
+                                        {(room.amenities || []).map((am: any, i) => {
                                             const IconComponent = AMENITY_ICONS[am.icon_slug || am.icon] || Wifi;
                                             return (
                                                 <div key={i} className="flex items-center text-sm text-slate-600">
@@ -181,7 +181,7 @@ export function RoomDetailModal({ room, open, onOpenChange, onBook, guests, them
                                             </div>
 
                                             <ul className="space-y-1 mb-4">
-                                                {plan.inclusions.map((inc, i) => (
+                                                {(plan.inclusions || []).map((inc, i) => (
                                                     <li key={i} className="text-xs text-slate-500 flex items-center">
                                                         <Check className="w-3 h-3 text-green-500 mr-2" /> {inc}
                                                     </li>
