@@ -7,6 +7,7 @@ from agno.agent import Agent
 from agno.team import Team
 from agno.tools import tool
 from agno.db.postgres import AsyncPostgresDb
+from app.core.utils.occupancy import occupancy_pct
 from app.ai_engine.cache import cached_tool
 
 from app.core.utils.config import get_settings
@@ -195,7 +196,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
                 if nights > 0:
                     occupied_nights += nights * len(b.rooms)
 
-            occupancy_rate = int((occupied_nights / total_capacity) * 100)
+            occupancy_rate = occupancy_pct(occupied_nights, total_capacity)
 
         # 2. Get breakdown by status (including PENDING)
         status_query = select(Booking.status, func.count(Booking.id)).where(

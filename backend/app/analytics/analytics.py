@@ -26,6 +26,7 @@ from app.core.auth.deps import CurrentUser, DbSession, require_hotel_role
 from app.core.cache.cache import cache_response
 from app.core.utils.geo import resolve_geo
 from app.core.utils.limiter import limiter
+from app.core.utils.occupancy import average_pct, occupancy_pct
 from app.core.utils.time import utcnow
 from app.bookings.booking import Booking, BookingStatus, BookingSource
 from app.rooms.room import RoomType
@@ -412,11 +413,10 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
 
     # --- Chart data: per-day revenue, occupancy, visitors, cancellations ---
     chart_data = []
-    occ_sum = 0
     for i in range(days + 1):
         d = start_date + timedelta(days=i)
         occ_rooms = occupied_map.get(d, 0)
-        occ_pct = min(100, int((occ_rooms / inventory) * 100)) if inventory else 0
+        occ_pct = occupancy_pct(occ_rooms, inventory)
         day_revenue = float(sum(b.total_amount for b in bookings if b.check_in == d))
         chart_data.append({
             "date": d.isoformat(),
@@ -425,8 +425,7 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
             "visitors": sessions_by_date.get(d, 0),
             "cancellations": cancellations_by_date.get(d, 0),
         })
-        occ_sum += occ_pct
-    occupancy_rate = int(occ_sum / len(chart_data)) if chart_data else 0
+    occupancy_rate = average_pct(point["occupancy"] for point in chart_data)
 
     # --- 7-day occupancy forecast: upcoming booked nights ---
     today = end_date
@@ -442,7 +441,7 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
     occ_forecast = [
         {
             "date": (today + timedelta(days=i)).isoformat(),
-            "occupancy": min(100, int((forecast_occupied.get(today + timedelta(days=i), 0) / inventory) * 100)) if inventory else 0,
+            "occupancy": occupancy_pct(forecast_occupied.get(today + timedelta(days=i), 0), inventory),
         }
         for i in range(8)
     ]

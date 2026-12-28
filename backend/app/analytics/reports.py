@@ -11,6 +11,7 @@ from sqlmodel import func, select
 from app.core.auth.deps import CurrentUser, DbSession
 from app.core.cache.cache import cache_response
 from app.core.utils.limiter import limiter
+from app.core.utils.occupancy import average_pct, occupancy_pct
 from app.bookings.booking import Booking, BookingStatus
 from app.rooms.room import RoomType
 
@@ -81,16 +82,16 @@ async def get_dashboard_stats(
         occupied_map = _build_occupied_per_date(bookings, start_date, end_date)
         for d, stats in daily_stats.items():
             occ = occupied_map.get(d, 0)
-            stats["occupancy"] = min(100, int((occ / total_inventory) * 100))
+            stats["occupancy"] = occupancy_pct(occ, total_inventory)
 
     chart_data = sorted(daily_stats.values(), key=lambda x: x["date"])
-    avg_occupancy = sum(d["occupancy"] for d in chart_data) / len(chart_data) if chart_data else 0
+    avg_occupancy = average_pct(d["occupancy"] for d in chart_data)
 
     return {
         "summary": {
             "totalRevenue": total_revenue,
             "totalBookings": total_bookings,
-            "occupancyRate": int(avg_occupancy),
+            "occupancyRate": avg_occupancy,
             "netProfit": int(total_revenue * 0.7),
         },
         "revenueChart": chart_data,
@@ -146,26 +147,23 @@ async def get_occupancy_report(
     occupied_map = _build_occupied_per_date(bookings, start_date, end_date)
 
     daily_occupancy = []
-    total_occ = 0
     cur = start_date
     while cur <= end_date:
         occupied = occupied_map.get(cur, 0)
-        occ_rate = min(100, int((occupied / total_inventory) * 100))
+        occ_rate = occupancy_pct(occupied, total_inventory)
         daily_occupancy.append({
             "date": cur.isoformat(),
             "occupied_rooms": occupied,
             "available_rooms": total_inventory - occupied,
             "occupancy_rate": occ_rate,
         })
-        total_occ += occ_rate
         cur += timedelta(days=1)
 
-    days_count = len(daily_occupancy)
     return {
         "start_date": start_date.isoformat(),
         "end_date": end_date.isoformat(),
         "total_inventory": total_inventory,
-        "average_occupancy": int(total_occ / days_count) if days_count else 0,
+        "average_occupancy": average_pct(d["occupancy_rate"] for d in daily_occupancy),
         "daily_occupancy": daily_occupancy,
     }
 

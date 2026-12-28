@@ -102,6 +102,8 @@ async def test_dashboard_occupancy_never_exceeds_100(
     assert res.status_code == 200
     body = res.json()
     assert 0 <= body["occupancy_rate"] <= 100
+    days = [point["occupancy"] for point in body["chart_data"]]
+    assert body["occupancy_rate"] == round(sum(days) / len(days), 1)
     for point in body.get("occupancy_forecast", []):
         assert 0 <= point["occupancy"] <= 100
 
