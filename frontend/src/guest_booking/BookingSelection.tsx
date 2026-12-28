@@ -19,6 +19,7 @@ import {
 import { apiClient, API_BASE_URL } from '@/core/api/client';
 import { publicGet, postLoyaltyOffers, postLoyaltyCheck } from '@/core/api/publicBooking';
 import { cn } from '@/core/lib/utils';
+import { trackRoomView } from '@/core/lib/tracker';
 import { PublicRoomSearchResult, RateOption, AddOn, Hotel } from '@/core/types/api';
 import { RoomDetailModal } from '@/guest_booking/components/public/RoomDetailModal';
 import { BookingStepper } from '@/guest_booking/components/public/BookingStepper';
@@ -844,7 +845,14 @@ export default function BookingSelection() {
         return () => { cancelled = true; };
     }, [hotelSlug]);
 
+    // Opening a room's details or picking its rate counts as viewing it.
+    const viewedRoomId = isModalOpen ? selectedRoom?.id : undefined;
+    useEffect(() => {
+        if (hotel?.id && viewedRoomId) trackRoomView(hotel.id, viewedRoomId);
+    }, [hotel?.id, viewedRoomId]);
+
     const handleSelectRate = (room: PublicRoomSearchResult, ratePlan: RateOption) => {
+        if (hotel?.id) trackRoomView(hotel.id, room.id);
         setPendingRoom(room);
         setSelectedRatePlan(ratePlan);
         setSelectedAddons([]);

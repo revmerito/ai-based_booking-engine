@@ -1,6 +1,6 @@
-import { Outlet, useParams, Link } from 'react-router-dom';
+import { Outlet, useLocation, useParams, Link } from 'react-router-dom';
 import { useEffect, useState } from 'react';
-import { startTimeTracking, stopTimeTracking, trackEvent } from '@/core/lib/tracker';
+import { startTimeTracking, trackBookingComplete, trackCheckoutStarted } from '@/core/lib/tracker';
 import { Shield, FileText } from 'lucide-react';
 import { publicGet } from '@/core/api/publicBooking';
 import { PropertyDetailsFooter } from '@/guest_booking/components/public/PropertyDetailsFooter';
@@ -8,14 +8,12 @@ import { LanguageCurrencyHeader } from '@/guest_booking/components/public/bookin
 
 export function PublicBookingLayout() {
     const { hotelSlug } = useParams();
+    const { pathname, state } = useLocation();
     const [hotel, setHotel] = useState<any>(null);
     const [hotelSettings, setHotelSettings] = useState<any>(null);
 
     useEffect(() => {
         if (hotelSlug) {
-            startTimeTracking(hotelSlug);
-            trackEvent(hotelSlug, "page_view");
-            
             // Fetch hotel data for policies and footer
             publicGet<any>(`/hotels/${hotelSlug}`)
                 .then(res => {
@@ -24,10 +22,17 @@ export function PublicBookingLayout() {
                 })
                 .catch(() => {});
         }
-        return () => {
-            stopTimeTracking();
-        };
     }, [hotelSlug]);
+
+    // Visitor analytics (needs the hotel's id, so it waits for the hotel).
+    const hotelId: string | undefined = hotel?.id;
+    const bookingRef: string | undefined = state?.booking?.booking_number;
+    useEffect(() => (hotelId ? startTimeTracking(hotelId) : undefined), [hotelId]);
+    useEffect(() => {
+        if (!hotelId) return;
+        if (pathname.endsWith('/checkout')) trackCheckoutStarted(hotelId);
+        if (pathname.endsWith('/confirmation') && bookingRef) trackBookingComplete(hotelId, bookingRef);
+    }, [hotelId, pathname, bookingRef]);
 
     // Force light mode on public booking pages
     useEffect(() => {
