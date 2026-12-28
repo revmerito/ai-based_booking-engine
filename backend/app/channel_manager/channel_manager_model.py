@@ -209,9 +209,14 @@ class PropertyStatusRead(BaseModel):
     last_synced_at: Optional[datetime]
     needs_attention: int
 
+class ReferenceRead(BaseModel):
+    label: str
+    id: str
+
 class ChannelLogRead(BaseModel):
     id: int
     type: str
     action: str
     message: str
+    references: List[ReferenceRead]  # IDs to quote to the gateway's support
     timestamp: datetime

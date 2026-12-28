@@ -22,6 +22,7 @@ interface ManageOccupancyDialogProps {
     roomType: { id: string; name: string } | null;
     date: Date | null;
     currentPrice?: number;
+    currency: string;
     onSuccess: () => void;
 }
 
@@ -161,20 +162,19 @@ export function ManageOccupancyDialog({ open, onOpenChange, roomType, date, onSu
                         {/* Price Controls */}
                         <div className="p-4 bg-blue-50/50 rounded-lg border border-blue-100 space-y-3">
                             <div className="flex justify-between items-center">
-                                <Label className="text-blue-900 font-semibold">Daily Price (Base)</Label>
+                                <Label className="text-blue-900 font-semibold">Daily Price ({props.currency})</Label>
                                 {props.currentPrice && (
                                     <span className="text-xs text-blue-600 font-medium bg-blue-100 px-2 py-1 rounded">
-                                        Current: ₹{props.currentPrice}
+                                        Current: {props.currency} {props.currentPrice}
                                     </span>
                                 )}
                             </div>
                             <div className="flex gap-2">
                                 <div className="relative flex-1">
-                                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground">₹</span>
                                     <Input
                                         type="number"
                                         placeholder="Set new price..."
-                                        className="pl-7 bg-background"
+                                        className="bg-background"
                                         value={newPrice}
                                         onChange={(e) => setNewPrice(e.target.value === '' ? '' : parseFloat(e.target.value))}
                                     />

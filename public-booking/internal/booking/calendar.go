@@ -62,6 +62,9 @@ func (s *Service) Calendar(ctx context.Context, id, month string) (object, error
 		daily.out = day.AddDate(0, 0, 1)
 		var lowest, preferred *float64
 		for _, r := range snap.rooms {
+			if daily.stopped(r) {
+				continue
+			}
 			rate, e := daily.price(r, object{}, int(num(r, "base_occupancy", 2)), 0)
 			if e != nil {
 				return nil, e

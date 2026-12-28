@@ -19,7 +19,7 @@ _migration_logger = logging.getLogger(__name__)
 # Bump this integer whenever new inline patches are added below.
 # First boot after a bump re-runs the full patch loop; all subsequent boots
 # read this version from _staybooker_schema_version and return in < 1 s.
-_SCHEMA_PATCH_VERSION = 15
+_SCHEMA_PATCH_VERSION = 16
 
 
 def _is_idempotent_migration_error(err: Exception) -> bool:

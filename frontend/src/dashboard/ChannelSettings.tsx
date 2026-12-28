@@ -293,7 +293,7 @@ export default function ChannelSettings() {
                         </Table>
                     </Card>
                     <p className="mt-3 text-sm text-muted-foreground">
-                        Prices, stay limits and blocked dates come from your Rooms, Rate Plans and Calendar pages. Packages are
+                        Prices, restrictions and blocked dates come from your Rooms, Rate Plans and Calendar pages. Packages are
                         sold only on your own website.
                     </p>
                 </TabsContent>
@@ -330,7 +330,21 @@ export default function ChannelSettings() {
                                     {log.type === 'success'
                                         ? <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-600" />
                                         : <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-red-600" />}
-                                    <p className="min-w-0 flex-1 text-sm">{log.message}</p>
+                                    <div className="min-w-0 flex-1 text-sm">
+                                        <p>{log.message}</p>
+                                        {log.references.length > 0 && (
+                                            <details className="mt-1 text-xs text-muted-foreground">
+                                                <summary className="cursor-pointer">Reference IDs for support</summary>
+                                                <ul className="mt-1 space-y-0.5">
+                                                    {log.references.map((ref) => (
+                                                        <li key={ref.id}>
+                                                            {ref.label}: <code className="select-all break-all">{ref.id}</code>
+                                                        </li>
+                                                    ))}
+                                                </ul>
+                                            </details>
+                                        )}
+                                    </div>
                                     <time className="shrink-0 text-xs text-muted-foreground" title={parseUtc(log.timestamp).toLocaleString()}>
                                         {ago(log.timestamp)}
                                     </time>

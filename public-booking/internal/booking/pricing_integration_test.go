@@ -41,8 +41,23 @@ INSERT INTO promo_codes(id,chain_id,is_active,auto_apply,code,discount_type,disc
 		t.Fatal("priced search failed", err)
 	}
 	rates := rooms[0]["rate_options"].([]object)
+	if rates[0]["inclusions"] == nil {
+		t.Fatal("inclusions must be a list, never null")
+	}
 	if num(rates[0], "total_price", 0) != 3750 {
 		t.Fatal("search and quote pricing drifted", rates)
+	}
+	if _, err = s.pool.Exec(ctx, `INSERT INTO rate_restrictions(id,hotel_id,room_type_id,rate_plan_id,date_from,date_to,closed_to_departure) VALUES('no-departure','priced-hotel','priced-room','priced-plan','2027-02-03','2027-02-03',true)`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err = s.Quote(ctx, r, token); err == nil {
+		t.Fatal("quote ignored a closed departure date")
+	}
+	if rooms, err = s.Search(ctx, r.Hotel, r.CheckIn, r.CheckOut, 2, 1, 1); err != nil || len(rooms) != 0 {
+		t.Fatal("search offered a closed departure date", rooms, err)
+	}
+	if _, err = s.pool.Exec(ctx, `DELETE FROM rate_restrictions WHERE id='no-departure'`); err != nil {
+		t.Fatal(err)
 	}
 	duplicate := r
 	duplicate.Rooms = []RoomRequest{r.Rooms[0], r.Rooms[0], r.Rooms[0]}

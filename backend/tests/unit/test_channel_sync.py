@@ -16,6 +16,7 @@ from app.channel_manager.channel_manager_model import (
 )
 from app.core.db.database import async_session, engine
 from app.core.utils.config import get_settings
+from app.rate_plans.rates_model import RateRestriction, RoomRate
 
 TODAY = datetime.now(ZoneInfo("Asia/Kolkata")).date()
 
@@ -48,7 +49,7 @@ class FakeChannex:
         if name in ("availability", "restrictions"):
             self.pushed[name] = json["values"]
             self.calls.append(name)
-            return {"data": [], "meta": {"warnings": self.warnings}}
+            return {"data": [{"id": f"task-{len(self.calls)}", "type": "task"}], "meta": {"warnings": self.warnings}}
         if path == "/auth/one_time_token":
             return {"data": {"token": "tok"}}
         raise AssertionError(path)
@@ -104,7 +105,9 @@ async def live(auth_client, gateway, seeded_hotel, seeded_room, seeded_rate_plan
     await worker.run_once(False)
     assert (await status(auth_client))["state"] == "live"
     room = next(r for r in gateway.store["room_types"] if r["title"] == seeded_room.name)
-    rate = next(r for r in gateway.store["rate_plans"] if r["room_type_id"] == room["id"])
+    # By name: other tests may have left rate plans on the shared hotel.
+    rate = next(r for r in gateway.store["rate_plans"]
+                if r["room_type_id"] == room["id"] and seeded_rate_plan.name in r["title"])
     yield gateway, room, rate
     async with async_session() as s:
         ids = (await s.execute(select(ChannelBooking.booking_id))).scalars().all()
@@ -184,6 +187,38 @@ async def test_only_changes_are_sent(auth_client, live, seeded_hotel, seeded_roo
     finally:
         async with async_session() as s:
             await s.execute(delete(Booking).where(Booking.id == booking.id))
+            await s.commit()
+
+
+async def test_one_save_is_one_call_with_plan_prices_and_rules(auth_client, live, seeded_hotel, seeded_room, seeded_rate_plan):
+    gateway, _, rate = live
+    gateway.calls.clear()
+    day = [(TODAY + timedelta(days=n)).isoformat() for n in range(40, 50)]
+    target = {"room_type_id": seeded_room.id, "rate_plan_id": seeded_rate_plan.id}
+    r = await auth_client.post("/api/v1/availability/bulk", json={"changes": [
+        {**target, "date_from": day[0], "date_to": day[2], "price": 456.23},
+        {**target, "date_from": day[4], "date_to": day[4], "min_stay": 3, "max_stay": 4, "closed_to_arrival": True},
+        {**target, "date_from": day[6], "date_to": day[6], "stop_sell": True, "closed_to_departure": True},
+    ]})
+    assert r.status_code == 200, r.text
+    try:
+        await changed(seeded_hotel.id)
+        await worker.run_once(False)
+        assert gateway.calls == ["restrictions"]
+        sent = [{k: v for k, v in row.items() if k != "property_id"} for row in gateway.pushed["restrictions"]]
+        open_day = {"rate_plan_id": rate["id"], "rate": "2500.00", "min_stay_arrival": 1, "max_stay": 0,
+                    "closed_to_arrival": False, "closed_to_departure": False, "stop_sell": False}
+        assert sent == [
+            {**open_day, "date_from": day[0], "date_to": day[2], "rate": "456.23"},
+            {**open_day, "date_from": day[4], "date_to": day[4], "min_stay_arrival": 3, "max_stay": 4, "closed_to_arrival": True},
+            {**open_day, "date_from": day[6], "date_to": day[6], "stop_sell": True, "closed_to_departure": True},
+        ]
+        log = (await auth_client.get("/api/v1/channel-manager/logs")).json()[0]
+        assert log["references"] == [{"label": "Rates and restrictions", "id": "task-1"}]
+    finally:
+        async with async_session() as s:
+            for model in (RoomRate, RateRestriction):
+                await s.execute(delete(model).where(model.hotel_id == seeded_hotel.id))
             await s.commit()
 
 

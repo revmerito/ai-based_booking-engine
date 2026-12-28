@@ -7,6 +7,7 @@ accepting an ID would let one hotel open another's channels.
 Requests only record what should happen; worker.py talks to the gateway.
 """
 import asyncio
+import json
 import logging
 import secrets
 from datetime import datetime, timedelta
@@ -300,7 +301,13 @@ async def get_mappings(current_user: CurrentUser, session: DbSession):
 @router.get("/logs", response_model=List[ChannelLogRead])
 async def get_logs(current_user: CurrentUser, session: DbSession):
     """Get recent sync logs"""
-    return (await session.execute(
+    logs = (await session.execute(
         select(ChannelLog).where(ChannelLog.hotel_id == current_user.hotel_id)
         .order_by(ChannelLog.timestamp.desc()).limit(50)
     )).scalars().all()
+    return [
+        ChannelLogRead(
+            **log.model_dump(exclude={"hotel_id", "details"}),
+            references=json.loads(log.details) if (log.details or "").startswith("[") else [],
+        ) for log in logs
+    ]

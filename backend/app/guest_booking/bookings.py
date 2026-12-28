@@ -25,7 +25,8 @@ from app.bookings.booking import Booking, BookingStatus, BookingSource, Guest
 from app.brand_console.hotel import Hotel
 from app.loyalty.loyalty_model import GuestLoyalty, LoyaltyProgram, LoyaltyOffer
 from app.rate_plans.promo import PromoCode
-from app.rate_plans.rates_model import RatePlan, RoomRate
+from app.calendar.rate_calendar import RateCalendar
+from app.rate_plans.rates_model import RatePlan
 from app.rooms.room import RoomBlock, RoomType
 from app.experiences.addon import AddOn
 from app.revenue.pricing_model import PricingRule
@@ -158,21 +159,8 @@ async def create_public_booking(
             )
         )).scalars().all()
 
-        # Fetch daily rates for price verification
-        daily_rates = (await session.execute(
-            select(RoomRate).where(
-                RoomRate.hotel_id == hotel_id,
-                RoomRate.rate_plan_id == None,
-                and_(RoomRate.date_from < booking_data.check_out, RoomRate.date_to >= booking_data.check_in),
-            )
-        )).scalars().all()
-
-        daily_price_map: dict = {}
-        for dr in daily_rates:
-            c = max(dr.date_from, booking_data.check_in)
-            while c <= min(dr.date_to, booking_data.check_out - timedelta(days=1)):
-                daily_price_map[(dr.room_type_id, c.isoformat())] = dr.price
-                c += timedelta(days=1)
+        # Nightly prices and stay rules
+        rate_calendar = await RateCalendar.load(session, hotel_id, booking_data.check_in, booking_data.check_out)
 
         # Fetch active dynamic pricing rules for this hotel
         active_pricing_rules = (await session.execute(
@@ -193,6 +181,7 @@ async def create_public_booking(
             if not rt:
                 raise HTTPException(status_code=404, detail=f"Room type {room_req.room_type_id} not found")
 
+            plan = None
             plan_modifier = 0.0
             if room_req.rate_plan_id and not room_req.rate_plan_id.startswith("virtual-"):
                 rp = await session.get(RatePlan, room_req.rate_plan_id)
@@ -201,7 +190,14 @@ async def create_public_booking(
                 # hotel's price_adjustment (e.g. a negative "discount package")
                 # applied to this booking — a cross-tenant price-tampering path.
                 if rp and rp.hotel_id == hotel_id:
+                    plan = rp
                     plan_modifier = float(rp.price_adjustment or 0.0)
+
+            if not rate_calendar.allows(rt, plan, booking_data.check_in, booking_data.check_out):
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"'{rt.name}' cannot be booked for these dates at this rate. Please choose other dates.",
+                )
 
             recalculated_total = 0.0
             curr_day = booking_data.check_in
@@ -229,7 +225,7 @@ async def create_public_booking(
                         ),
                     )
 
-                nightly_base = daily_price_map.get((rt.id, d_str), float(rt.base_price))
+                nightly_base = rate_calendar.room_price(rt, curr_day)
                 occupancy_pct = (
                     (rt.total_inventory - available) / rt.total_inventory * 100
                     if rt.total_inventory > 0 else 0.0
@@ -241,7 +237,8 @@ async def create_public_booking(
                     occupancy_pct=occupancy_pct,
                     lead_time_days=lead_time_days,
                 )
-                nightly_total = dynamic_price + plan_modifier
+                own_price = rate_calendar.plan_price(rt, plan, curr_day)
+                nightly_total = dynamic_price + plan_modifier if own_price is None else own_price
                 extra_adults = max(0, room_req.guests - rt.base_occupancy)
                 if extra_adults > 0:
                     rate_adult = float(rt.extra_adult_price) if rt.extra_adult_price else float(rt.extra_person_price or 0.0)

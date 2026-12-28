@@ -54,6 +54,7 @@ export interface ChannelLog {
     id: number;
     type: string;
     message: string;
+    references: { label: string; id: string }[];
     timestamp: string;
 }
 

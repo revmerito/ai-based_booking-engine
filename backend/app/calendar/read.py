@@ -7,16 +7,17 @@ from collections import defaultdict
 from datetime import date, timedelta
 from typing import Any, Dict, List
 
-from fastapi import APIRouter, Query
+from fastapi import APIRouter, HTTPException, Query
 from sqlmodel import select, and_, or_
 
 from app.core.auth.deps import CurrentUser, DbSession
 from app.core.cache.redis_client import redis_client
 from app.rooms.room import RoomType, RoomBlock, RoomBlockRead
 from app.bookings.booking import Booking, BookingStatus
-from app.rate_plans.rates_model import RoomRate
+from app.rate_plans.rates_model import RatePlan, RoomRate
 from app.revenue.pricing_model import PricingRule
 from app.revenue.pricing_engine import apply_pricing_rules
+from .rate_calendar import RateCalendar, span
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/availability", tags=["Availability"])
@@ -158,6 +159,43 @@ async def get_availability(
         logger.warning(f"Redis set availability failed: {e}")
 
     return availability_data
+
+
+@router.get("/rate-calendar", response_model=List[Dict[str, Any]])
+async def get_rate_calendar(
+    current_user: CurrentUser,
+    session: DbSession,
+    start_date: date = Query(...),
+    end_date: date = Query(...),
+):
+    """Price and stay rules of every rate plan of every room, per night."""
+    if not 0 <= (end_date - start_date).days <= 62:
+        raise HTTPException(status_code=422, detail="Choose a period of up to two months.")
+    hotel_id = current_user.hotel_id
+    rooms = (await session.execute(select(RoomType).where(RoomType.hotel_id == hotel_id))).scalars().all()
+    plans = (await session.execute(
+        select(RatePlan).where(RatePlan.hotel_id == hotel_id, RatePlan.is_active == True)  # noqa: E712
+        .order_by(RatePlan.name)
+    )).scalars().all()
+    calendar = await RateCalendar.load(session, hotel_id, start_date, end_date)
+
+    def offered(room: RoomType, plan: RatePlan) -> bool:
+        overrides = room.rate_plan_overrides if isinstance(room.rate_plan_overrides, dict) else {}
+        return (overrides.get(plan.id) or {}).get("is_active", True) is not False
+
+    return [{
+        "id": room.id,
+        "rate_plans": [{
+            "id": plan.id if plan else None,
+            "name": plan.name if plan else "Standard Rate",
+            "days": [{
+                "date": day.isoformat(),
+                "price": calendar.price(room, plan, day),
+                "has_own_price": calendar.plan_price(room, plan, day) is not None,
+                **calendar.rules(room, plan, day),
+            } for day in span(start_date, end_date, start_date, end_date)],
+        } for plan in ([p for p in plans if offered(room, p)] if plans else [None])],
+    } for room in rooms]
 
 
 @router.get("/blocks", response_model=List[RoomBlockRead])

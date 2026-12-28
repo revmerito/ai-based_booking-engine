@@ -188,6 +188,7 @@ func (s *Service) Addons(ctx context.Context, id string) ([]object, error) {
 type snapshot struct {
 	hotel                                        hotel
 	rooms, plans, rates, rules, bookings, blocks []object
+	restrictions                                 []object
 	in, out, today, now                          time.Time
 	taken                                        map[string]map[string]int
 }
@@ -229,6 +230,10 @@ func loadSnapshot(ctx context.Context, db database, id, in, out string, now time
 		return snapshot{}, err
 	}
 	if snap.rates, err = objects(ctx, db, `SELECT to_jsonb(r) FROM room_rates r WHERE hotel_id=$1 AND date_from<$3 AND date_to>=$2 ORDER BY date_from,id`, h.ID, a, b); err != nil {
+		return snapshot{}, err
+	}
+	// Through check-out day: a plan can be closed to departure on that date.
+	if snap.restrictions, err = objects(ctx, db, `SELECT to_jsonb(r) FROM rate_restrictions r WHERE hotel_id=$1 AND date_from<=$3 AND date_to>=$2 ORDER BY date_from,id`, h.ID, a, b); err != nil {
 		return snapshot{}, err
 	}
 	if snap.rules, err = objects(ctx, db, `SELECT to_jsonb(r) FROM pricing_rules r WHERE hotel_id=$1 AND is_active=true ORDER BY priority,id`, h.ID); err != nil {
@@ -305,7 +310,7 @@ func (snap snapshot) price(room, plan object, adults, children int) (object, err
 	}
 	pid := str(plan, "id", "")
 	override := nested(nested(room, "rate_plan_overrides"), pid)
-	if !flag(override, "is_active", true) || nights < int(num(plan, "min_los", 1)) || lead < int(num(plan, "advance_purchase_days", 0)) {
+	if !flag(override, "is_active", true) || lead < int(num(plan, "advance_purchase_days", 0)) {
 		return nil, fault(409, "Rate plan is unavailable for this stay")
 	}
 	if from, to := str(plan, "valid_from", ""), str(plan, "valid_to", ""); (from != "" && snap.in.Format(time.DateOnly) < from) || (to != "" && snap.out.AddDate(0, 0, -1).Format(time.DateOnly) > to) {
@@ -351,7 +356,12 @@ func (snap snapshot) price(room, plan object, adults, children int) (object, err
 	if pid == "" {
 		pid = "virtual-standard-" + str(room, "id", "")
 	}
-	return object{"id": pid, "name": str(plan, "name", "Standard Rate"), "meal_plan_code": str(plan, "meal_plan", "EP"), "price_per_night": money(total.amount() / float64(nights)).amount(), "total_price": total.amount(), "inclusions": plan["inclusions"], "is_refundable": terms["is_refundable"], "cancellation_hours": terms["cancellation_hours"], "late_cancel_charge_type": terms["late_cancel_charge_type"], "late_cancel_charge_value": terms["late_cancel_charge_value"], "cancellation_policy": terms["cancellation_policy"], "is_package": flag(plan, "is_package", false), "image_url": plan["image_url"], "available_rooms": available}, nil
+	// The virtual standard rate has no plan row; list fields must stay lists.
+	inclusions := plan["inclusions"]
+	if inclusions == nil {
+		inclusions = []any{}
+	}
+	return object{"id": pid, "name": str(plan, "name", "Standard Rate"), "meal_plan_code": str(plan, "meal_plan", "EP"), "price_per_night": money(total.amount() / float64(nights)).amount(), "total_price": total.amount(), "inclusions": inclusions, "is_refundable": terms["is_refundable"], "cancellation_hours": terms["cancellation_hours"], "late_cancel_charge_type": terms["late_cancel_charge_type"], "late_cancel_charge_value": terms["late_cancel_charge_value"], "cancellation_policy": terms["cancellation_policy"], "is_package": flag(plan, "is_package", false), "image_url": plan["image_url"], "available_rooms": available}, nil
 }
 
 // Search prices every option through the same engine used by checkout.
@@ -385,6 +395,9 @@ func (s *Service) Search(ctx context.Context, id, in, out string, adults, childr
 		available := 0
 		var lowest float64
 		for _, p := range plans {
+			if !snap.allows(r, p) {
+				continue
+			}
 			rate, err := snap.price(r, p, (adults+count-1)/count, (children+count-1)/count)
 			if err != nil {
 				var f *Fault

@@ -11,6 +11,7 @@ from app.core.auth.deps import DbSession
 from app.brand_console.hotel import Hotel, HotelRead
 from app.rooms.room import RoomType, RoomTypeRead, RoomBlock
 from app.bookings.booking import Booking, BookingStatus, Guest
+from app.calendar.rate_calendar import RateCalendar
 from app.rate_plans.rates_model import RatePlan, RoomRate
 from app.rate_plans.promo import PromoCode
 from app.core.utils.time import utcnow
@@ -237,29 +238,8 @@ async def search_public_rooms(
     rate_plans = rp_result.scalars().all()
     logger.debug("HotelID=%s - Found %d Rate Plans", hotel_id, len(rate_plans))
 
-    # 1c. Fetch Daily Rates (Base Price Overrides)
-    # rate_plan_id=None means it is a base price override
-    daily_rates_query = select(RoomRate).where(
-        RoomRate.hotel_id == hotel_id,
-        RoomRate.rate_plan_id == None,
-        and_(
-            RoomRate.date_from <= check_out,
-            RoomRate.date_to >= check_in
-        )
-    )
-    daily_rates_res = await session.execute(daily_rates_query)
-    daily_rates = daily_rates_res.scalars().all()
-    
-    # Map (room_type_id, date_str) -> price
-    daily_price_map = {}
-    for dr in daily_rates:
-        # Expand date range
-        curr = dr.date_from
-        while curr <= dr.date_to:
-            d_str = curr.strftime("%Y-%m-%d")
-            # Store price
-            daily_price_map[(dr.room_type_id, d_str)] = dr.price
-            curr = addDays(curr, 1)
+    # 1c. Nightly prices and stay rules
+    rate_calendar = await RateCalendar.load(session, hotel_id, check_in, check_out)
 
     # If no rate plans exist, virtual "Standard Rate" will be generated per room below
 
@@ -336,6 +316,8 @@ async def search_public_rooms(
                         # Skip if this plan is explicitly disabled for this room type
                         if plan_override.get("is_active", True) is False:
                             continue
+                        if not rate_calendar.allows(rt, plan, check_in, check_out):
+                            continue
                             
                         # Cancellation terms + text, all from the hotel's config.
                         terms = cancellation_terms(plan, plan_override, hotel_settings, check_in)
@@ -344,27 +326,15 @@ async def search_public_rooms(
                         # Only inclusions the hotel configured.
                         inclusions = list(plan.inclusions or [])
 
-                        # use the user-defined price adjustment
-                        # Default is Room Base Price + Plan Adjustment
-                        # In a real system, we'd check RoomRate table first
-                        
-                        plan_modifier = plan.price_adjustment if plan.price_adjustment is not None else 0.0
-                        
                         # Calculate Total Price (Sum of Nightly Rates)
                         # We must iterate each night to check for Daily Rate updates
                         total_plan_price = 0
                         current_date = check_in
                         
                         while current_date < check_out:
-                             d_str = current_date.strftime("%Y-%m-%d")
-                             
-                             # 1. Base Price (Daily Override OR Static Base)
-                             nightly_base = daily_price_map.get((rt.id, d_str), float(rt.base_price))
-                             
-                             # 2. Add Plan Markup
-                             nightly_rate = nightly_base + float(plan_modifier)
-                             
-                             # 3. Add Extra Person Charge
+                             nightly_rate = rate_calendar.price(rt, plan, current_date)
+
+                             # Add Extra Person Charge
                              # Distribute guests across the requested rooms evenly for extra charge calculations
                              rc = max(1, rooms_count)
                              avg_adults = adults / rc
@@ -421,14 +391,13 @@ async def search_public_rooms(
                             image_url=getattr(plan, 'image_url', None)
                         ))
                 
-                else:
+                elif rate_calendar.allows(rt, None, check_in, check_out):
                     # Logic B: No Rate Plans configured — auto-generate a virtual "Standard Rate"
                     # using the room's base_price so rooms remain bookable & visible.
                     total_standard_price = 0
                     current_date = check_in
                     while current_date < check_out:
-                        d_str = current_date.strftime("%Y-%m-%d")
-                        nightly_base = daily_price_map.get((rt.id, d_str), float(rt.base_price))
+                        nightly_base = rate_calendar.price(rt, None, current_date)
                         # Extra person charges
                         rc = max(1, rooms_count)
                         avg_adults = adults / rc

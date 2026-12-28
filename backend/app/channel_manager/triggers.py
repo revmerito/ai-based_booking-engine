@@ -19,6 +19,7 @@ _WATCHED = {
         "base_occupancy, max_occupancy, rate_plan_overrides",
         "hotel_id",
     ),
+    "rate_restrictions": ("INSERT OR UPDATE OR DELETE", "hotel_id"),
     "rate_plans": ("INSERT OR UPDATE OR DELETE", "hotel_id"),
     "hotels": ("UPDATE OF settings, is_active, is_paused", "id"),
 }
@@ -58,5 +59,18 @@ for _table, (_events, _column) in _WATCHED.items():
 # Backend-only tables: no policy means Supabase's public API roles see nothing.
 TRIGGER_SQL += [
     f"ALTER TABLE {_t} ENABLE ROW LEVEL SECURITY"
-    for _t in ("channel_outbox", "channel_ari_state", "channel_bookings")
+    for _t in ("channel_outbox", "channel_ari_state", "channel_bookings", "rate_restrictions")
 ]
+# …except the Go booking service, which must read the stay rules it enforces.
+TRIGGER_SQL.append("""
+DO $$ BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'staybooker_public_go') THEN
+    GRANT SELECT ON public.rate_restrictions TO staybooker_public_go;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE schemaname = 'public'
+        AND tablename = 'rate_restrictions' AND policyname = 'internal_public_booking_go') THEN
+      CREATE POLICY internal_public_booking_go ON public.rate_restrictions
+        FOR SELECT TO staybooker_public_go USING (true);
+    END IF;
+  END IF;
+END $$
+""")

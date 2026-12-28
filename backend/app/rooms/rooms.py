@@ -11,7 +11,7 @@ from sqlmodel import select
 from app.core.auth.deps import CurrentUser, DbSession, require_hotel_role
 from app.rooms.room import RoomType, RoomTypeCreate, RoomTypeRead, RoomTypeUpdate, RoomBlock
 from app.rooms.amenity import Amenity, RoomAmenityLink
-from app.rate_plans.rates_model import RoomRate
+from app.rate_plans.rates_model import RateRestriction, RoomRate
 from app.channel_manager.channel_manager_model import ChannelRoomMapping
 from sqlmodel import delete
 from app.calendar import clear_availability_cache
@@ -225,6 +225,7 @@ async def delete_room(room_id: str, current_user: CurrentUser, session: DbSessio
     # Delete Room Rates
     stmt_rates = delete(RoomRate).where(RoomRate.room_type_id == room_id)
     await session.execute(stmt_rates)
+    await session.execute(delete(RateRestriction).where(RateRestriction.room_type_id == room_id))
 
     # Delete channel mappings (the next channel sync closes the room on OTAs)
     await session.execute(delete(ChannelRoomMapping).where(ChannelRoomMapping.local_room_id == room_id))

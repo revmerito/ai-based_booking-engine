@@ -49,10 +49,11 @@ interface WeekendUpdateDialogProps {
     open: boolean;
     onOpenChange: (open: boolean) => void;
     roomTypes: Array<{ id: string; name: string; totalInventory: number }>;
+    currency: string;
     onSuccess: () => void;
 }
 
-export function WeekendUpdateDialog({ open, onOpenChange, roomTypes, onSuccess }: WeekendUpdateDialogProps) {
+export function WeekendUpdateDialog({ open, onOpenChange, roomTypes, currency, onSuccess }: WeekendUpdateDialogProps) {
     const { toast } = useToast();
 
     const form = useForm<z.infer<typeof weekendUpdateSchema>>({
@@ -192,15 +193,14 @@ export function WeekendUpdateDialog({ open, onOpenChange, roomTypes, onSuccess }
                                 name="price"
                                 render={({ field }) => (
                                     <FormItem className={isResetSelected ? "opacity-50" : ""}>
-                                        <FormLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Weekend Price (₹)</FormLabel>
+                                        <FormLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Weekend Price ({currency})</FormLabel>
                                         <FormControl>
                                             <div className="relative">
-                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-bold">₹</span>
                                                 <Input
                                                     type="number"
                                                     placeholder="Keep unchanged"
                                                     disabled={isResetSelected}
-                                                    className="h-11 rounded-xl border-border pl-7 bg-background"
+                                                    className="h-11 rounded-xl border-border bg-background"
                                                     value={field.value === undefined ? '' : field.value}
                                                     onChange={(e) => field.onChange(e.target.value)}
                                                 />
