@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { Bed, BedDouble, User, Maximize, Wifi, Check, Sparkles, Gift, Info, X, BadgePercent, CalendarPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -313,6 +314,7 @@ interface PackageCardProps {
     setSelectedRoom: (room: PublicRoomSearchResult) => void;
     setIsModalOpen: (val: boolean) => void;
     getImageUrl: (url?: string | null) => string;
+    taxesIncluded: boolean;
 }
 
 export function PackageCard({
@@ -324,7 +326,10 @@ export function PackageCard({
     setSelectedRoom,
     setIsModalOpen,
     getImageUrl,
+    taxesIncluded,
 }: PackageCardProps) {
+    const [imageFailed, setImageFailed] = useState(false);
+    const cancellation = plan.cancellation_policy || (plan.is_refundable ? 'Free cancellation' : 'Non-refundable');
     return (
         <div 
             className="bg-white border border-slate-200 shadow-sm rounded-2xl overflow-hidden flex flex-col md:flex-row mb-8 hover:shadow-xl transition-all duration-300 group border-l-4"
@@ -332,10 +337,11 @@ export function PackageCard({
         >
             {/* Left: Premium Image Section */}
             <div className="md:w-[400px] h-72 md:h-auto bg-slate-100 relative overflow-hidden">
-                {plan.image_url ? (
+                {plan.image_url && !imageFailed ? (
                     <img 
                         src={getImageUrl(plan.image_url)} 
                         alt={plan.name} 
+                        onError={() => setImageFailed(true)}
                         className="w-full h-full min-h-[250px] object-cover group-hover:scale-105 transition-transform duration-500 cursor-pointer"
                         onClick={() => { setSelectedRoom(room); setIsModalOpen(true); }}
                     />
@@ -361,16 +367,9 @@ export function PackageCard({
                         </h3>
                         <p className="text-sm font-bold text-slate-500 flex items-center gap-2">
                             <Bed className="w-4 h-4" style={{ color: themeColor }} /> 
-                            Available for {room.name} and more
+                            {room.name}
                         </p>
                     </div>
-                    <Badge 
-                        variant="outline" 
-                        className="px-3 py-1 rounded-lg font-bold"
-                        style={{ borderColor: `${themeColor}4d`, color: themeColor, backgroundColor: `${themeColor}0d` }}
-                    >
-                        Limited Time
-                    </Badge>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-8 mb-8">
@@ -396,23 +395,14 @@ export function PackageCard({
                     </div>
 
                     <div className="bg-slate-50 rounded-2xl p-5 border border-slate-100 space-y-4">
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Why Book This?</p>
-                        <ul className="space-y-2.5">
-                            <li className="text-xs font-bold text-slate-600 flex items-start gap-2">
-                                <div className="w-1.5 h-1.5 rounded-full mt-1" style={{ backgroundColor: themeColor }} />
-                                Best price guaranteed for this package
-                            </li>
-                            <li className="text-xs font-bold text-slate-600 flex items-start gap-2">
-                                <div className="w-1.5 h-1.5 rounded-full mt-1" style={{ backgroundColor: themeColor }} />
-                                Flexible modification available
-                            </li>
-                        </ul>
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest">Cancellation</p>
+                        <p className="text-xs font-bold text-slate-600">{cancellation}</p>
                     </div>
                 </div>
 
                 <div className="mt-auto pt-6 border-t border-slate-100 flex flex-col sm:flex-row items-center justify-between gap-6">
                     <div className="text-center sm:text-left">
-                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Starting From</p>
+                        <p className="text-[10px] font-black text-slate-400 uppercase tracking-widest mb-1">Price for your stay</p>
                         <div className="flex items-baseline gap-2">
                             <span className="text-4xl font-black text-slate-900 leading-none">
                                 {formatCurrency(plan.total_price)}
@@ -420,7 +410,7 @@ export function PackageCard({
                             <span className="text-sm font-bold text-slate-500">/ stay</span>
                         </div>
                         <p className="text-[10px] font-black text-green-600 uppercase mt-2 bg-green-50 px-2 py-0.5 rounded-md inline-block">
-                            Includes all taxes & fees
+                            {taxesIncluded ? 'Includes all taxes & fees' : 'Taxes calculated at checkout'}
                         </p>
                     </div>
 

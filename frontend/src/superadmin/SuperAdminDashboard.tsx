@@ -8,7 +8,8 @@ import {
     Percent, Banknote, Ticket, Settings2
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { apiClient, tokenStorage } from '@/core/api/client';
+import { apiClient } from '@/core/api/client';
+import { impersonationUrl } from '@/core/api/impersonation';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -20,7 +21,6 @@ import { ChainsTab } from '@/superadmin/components/ChainsTab';
 import { toast } from 'sonner';
 import { cn } from '@/core/lib/utils';
 
-const SUPERADMIN_ORIGINAL_TOKENS_KEY = 'superadmin_original_tokens';
 
 type NavSection = 'hotels' | 'single' | 'chains' | 'users';
 
@@ -95,34 +95,8 @@ export default function SuperAdminDashboard() {
                 toast.error("Impersonation failed: no access token returned");
                 return;
             }
-            try {
-                const originalAccess = tokenStorage.getAccessToken();
-                const originalRefresh = tokenStorage.getRefreshToken();
-                if (!originalAccess) {
-                    toast.error("Cannot impersonate: super-admin session is missing");
-                    return;
-                }
-                localStorage.setItem(
-                    SUPERADMIN_ORIGINAL_TOKENS_KEY,
-                    JSON.stringify({ access_token: originalAccess, refresh_token: originalRefresh ?? '' })
-                );
-                tokenStorage.setTokens({
-                    access_token: data.access_token,
-                    refresh_token: data.refresh_token ?? '',
-                    token_type: 'Bearer',
-                    expires_in: data.expires_in ?? 3600,
-                });
-                
-                // Redirect to the normal hotel dashboard (app subdomain) instead of staying on superadmin
-                const appUrl = window.location.hostname.includes('superadmin.')
-                    ? window.location.origin.replace('superadmin.', 'app.')
-                    : window.location.origin;
-                window.location.href = `${appUrl}/dashboard`;
-            } catch (err) {
-                localStorage.removeItem(SUPERADMIN_ORIGINAL_TOKENS_KEY);
-                tokenStorage.clearTokens();
-                toast.error("Impersonation failed — please log in again");
-            }
+            const appOrigin = window.location.origin.replace('//superadmin.', '//app.');
+            window.location.href = impersonationUrl(appOrigin, data.access_token);
         },
         onError: (err: any) => toast.error(err?.message || 'Failed to impersonate'),
     });

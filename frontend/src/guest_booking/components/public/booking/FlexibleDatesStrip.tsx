@@ -17,23 +17,27 @@ interface FlexibleDatesStripProps {
     advancePurchaseDays: number;
     formatCurrency: (amount: number) => string;
     themeColor: string;
+    /** Show package prices instead of room prices. */
+    packages?: boolean;
     onPick: (checkIn: Date, checkOut: Date) => void;
 }
 
-/** Lowest price of a room (not package) for the stay; null when nothing is free. */
-const lowestPrice = (rooms: PublicRoomSearchResult[]): number | null => {
+/** Lowest price for the stay; null when nothing is free. */
+const lowestPrice = (rooms: PublicRoomSearchResult[], packages: boolean): number | null => {
     const prices = rooms
         .filter(r => (r.available_rooms ?? 0) > 0)
-        .flatMap(r => (r.rate_options || []).filter(o => !o.is_package).map(o => o.total_price));
+        .flatMap(r => (r.rate_options || []).filter(o => !!o.is_package === packages).map(o => o.total_price));
     return prices.length ? Math.min(...prices) : null;
 };
 
 /** The same stay moved up to three days earlier or later, with real prices. */
 export function FlexibleDatesStrip({
-    hotelSlug, checkIn, checkOut, adults, children, rooms, advancePurchaseDays, formatCurrency, themeColor, onPick,
+    hotelSlug, checkIn, checkOut, adults, children, rooms, advancePurchaseDays, formatCurrency, themeColor, packages = false, onPick,
 }: FlexibleDatesStripProps) {
-    // undefined = loading, null = sold out, 'error' = could not check
-    const [prices, setPrices] = useState<Record<string, number | null | 'error'>>({});
+    const [found, setFound] = useState<Record<string, PublicRoomSearchResult[] | 'error'>>({});
+    // missing = loading, null = sold out, 'error' = could not check
+    const prices: Record<string, number | null | 'error'> = Object.fromEntries(
+        Object.entries(found).map(([day, rooms]) => [day, rooms === 'error' ? rooms : lowestPrice(rooms, packages)]));
 
     const earliest = addDays(startOfDay(new Date()), advancePurchaseDays);
     const stays = SHIFTS
@@ -42,7 +46,7 @@ export function FlexibleDatesStrip({
 
     useEffect(() => {
         let cancelled = false;
-        setPrices({});
+        setFound({});
         stays.forEach(({ from, to }) => {
             const key = format(from, 'yyyy-MM-dd');
             const query = new URLSearchParams({
@@ -54,8 +58,8 @@ export function FlexibleDatesStrip({
                 rooms: String(rooms),
             });
             publicGet<PublicRoomSearchResult[]>(`/hotels/${hotelSlug}/rooms?${query}`)
-                .then(found => lowestPrice(found), () => 'error' as const)
-                .then(price => { if (!cancelled) setPrices(prev => ({ ...prev, [key]: price })); });
+                .catch(() => 'error' as const)
+                .then(result => { if (!cancelled) setFound(prev => ({ ...prev, [key]: result })); });
         });
         return () => { cancelled = true; };
     }, [hotelSlug, checkIn, checkOut, adults, children, rooms, advancePurchaseDays]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -66,7 +70,7 @@ export function FlexibleDatesStrip({
 
     return (
         <section aria-label="Nearby dates" className="-mt-2 mb-8 max-w-5xl mx-auto">
-            <p className="mb-2 text-sm font-semibold text-slate-700">Nearby dates, lowest room price for your stay</p>
+            <p className="mb-2 text-sm font-semibold text-slate-700">Nearby dates, lowest {packages ? 'package' : 'room'} price for your stay</p>
             <div className="flex gap-2 overflow-x-auto pb-2">
                 {stays.map(({ shift, from, to }) => {
                     const price = prices[format(from, 'yyyy-MM-dd')];

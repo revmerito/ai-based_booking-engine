@@ -513,6 +513,14 @@ export default function BookingSelection() {
             return sortBy === 'price_asc' ? getMinPrice(a) - getMinPrice(b) : getMinPrice(b) - getMinPrice(a);
         });
 
+    // One card per room and package, so every room sold in a package can be booked.
+    const packageOffers = filteredRooms.flatMap(room =>
+        (room.rate_options || [])
+            .filter(o => o.is_package
+                && (o.total_price || 0) <= priceRange[1]
+                && (selectedMealPlans.length === 0 || selectedMealPlans.includes(o.meal_plan_code || '')))
+            .map(plan => ({ room, plan })));
+
     // Carousel State
     const [currentImageIndex, setCurrentImageIndex] = useState(0);
 
@@ -945,9 +953,13 @@ export default function BookingSelection() {
 
     // The Packages tab is only useful when this hotel has a package for the stay.
     const hasPackages = rooms.some(r => (r.rate_options || []).some(o => o.is_package));
+    const hasRoomRates = rooms.some(r => (r.rate_options || []).some(o => !o.is_package));
+    // Open on the tab that has something to book.
     useEffect(() => {
-        if (!isLoading && !hasPackages) setSearchType('room');
-    }, [isLoading, hasPackages]);
+        if (isLoading) return;
+        if (!hasPackages) setSearchType('room');
+        else if (!hasRoomRates && hotel?.settings?.widget_show_packages !== false) setSearchType('package');
+    }, [isLoading, hasPackages, hasRoomRates, hotel?.settings?.widget_show_packages]);
 
     // STAAH Starting Rate Calculation
     const startingRoom = useMemo(() => {
@@ -1154,6 +1166,7 @@ export default function BookingSelection() {
 
                 {flexibleDates && hotelSlug && hotel && hotel.settings?.widget_show_flexible_dates !== false && (
                     <FlexibleDatesStrip
+                        packages={searchType === 'package'}
                         hotelSlug={hotelSlug}
                         checkIn={checkIn}
                         checkOut={checkOut}
@@ -1289,7 +1302,7 @@ export default function BookingSelection() {
                                         >
                                             <Sparkles className="w-4 h-4" style={{ color: themeColor }} />
                                         </div>
-                                        {filteredRooms.length} Special Offers
+                                        {packageOffers.length} Special Offers
                                     </>
                                 )}
                             </h2>
@@ -1420,18 +1433,10 @@ export default function BookingSelection() {
                                         </div>
                                     ))
                                 ) : searchType === 'package' ? (
-                                    Object.values(
-                                        rooms.reduce((acc, r) => {
-                                            (r.rate_options || []).filter(o => o.is_package).forEach(plan => {
-                                                if (!acc[plan.name] || plan.total_price < acc[plan.name].plan.total_price) {
-                                                    acc[plan.name] = { room: r, plan };
-                                                }
-                                            });
-                                            return acc;
-                                        }, {} as Record<string, { room: any, plan: any }>)
-                                    ).map(({ room, plan }) => (
+                                    packageOffers.map(({ room, plan }) => (
                                         <PackageCard
-                                            key={plan.id}
+                                            key={`${room.id}-${plan.id}`}
+                                            taxesIncluded={hotel?.settings?.room_tax_type === 'inclusive'}
                                             room={room}
                                             plan={plan}
                                             formatCurrency={formatCurrency}

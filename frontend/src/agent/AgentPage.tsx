@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useToast } from "@/components/ui/use-toast";
-import { apiClient, ApiClientError } from "@/core/api/client";
+import { apiClient, ApiClientError, tokenStorage } from "@/core/api/client";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useSearchParams } from 'react-router-dom';
@@ -460,7 +460,7 @@ const AgentPage = () => {
         setActiveToolName('');
 
         try {
-            const token = localStorage.getItem('hotel_access_token');
+            const token = tokenStorage.getAccessToken();
             const baseUrl = (() => {
                 const h = window.location.hostname;
                 if (h.includes('staybooker.ai') || h.includes('pages.dev')) return 'https://api.staybooker.ai/api/v1';

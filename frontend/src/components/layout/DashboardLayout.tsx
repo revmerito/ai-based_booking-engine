@@ -9,12 +9,7 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
 import { Suspense } from 'react';
 import { cn } from '@/core/lib/utils';
-import { tokenStorage } from '@/core/api/client';
-import { toast } from 'sonner';
-
-// Storage key for the super-admin's own tokens (saved while impersonating a hotel admin).
-// Mirrors the key written by HotelWorkspace.tsx / SuperAdminDashboard.tsx.
-const SUPERADMIN_ORIGINAL_TOKENS_KEY = 'superadmin_original_tokens';
+import { endImpersonation, impersonationToken } from '@/core/api/impersonation';
 
 
 const getRouteLabel = (path: string) => {
@@ -148,40 +143,7 @@ export function DashboardLayout() {
     );
   }
 
-  const isImpersonating = !!localStorage.getItem(SUPERADMIN_ORIGINAL_TOKENS_KEY);
-
-  const handleExitImpersonation = () => {
-    const raw = localStorage.getItem(SUPERADMIN_ORIGINAL_TOKENS_KEY);
-    if (!raw) {
-      toast.error("No original session found — please log in again");
-      tokenStorage.clearTokens();
-      window.location.href = '/login';
-      return;
-    }
-    try {
-      const parsed = JSON.parse(raw) as { access_token?: string; refresh_token?: string };
-      if (!parsed.access_token) {
-        throw new Error("Stored original session is missing access_token");
-      }
-      // Restore the super-admin's own tokens via the canonical tokenStorage helper,
-      // then clear the backup slot and bounce back to the superadmin console.
-      tokenStorage.setTokens({
-        access_token: parsed.access_token,
-        refresh_token: parsed.refresh_token ?? '',
-        token_type: 'Bearer',
-        expires_in: 3600,
-      });
-      localStorage.removeItem(SUPERADMIN_ORIGINAL_TOKENS_KEY);
-      window.location.href = '/superadmin';
-    } catch (err) {
-      console.error('Failed to exit impersonation cleanly:', err);
-      // Best-effort cleanup so the user is never stuck mid-impersonation.
-      localStorage.removeItem(SUPERADMIN_ORIGINAL_TOKENS_KEY);
-      tokenStorage.clearTokens();
-      toast.error("Could not restore original session — please log in again");
-      window.location.href = '/login';
-    }
-  };
+  const isImpersonating = !!impersonationToken();
 
   // Route path permission checks (shared with the sidebar).
   const currentPath = location.pathname;
@@ -223,7 +185,7 @@ export function DashboardLayout() {
                 size="sm"
                 variant="outline"
                 className="h-7 bg-white text-amber-700 hover:bg-amber-50 hover:text-amber-800 font-black px-3 rounded-lg shadow-sm border-none transition-all flex items-center"
-                onClick={handleExitImpersonation}
+                onClick={endImpersonation}
               >
                 Exit Impersonation
               </Button>
