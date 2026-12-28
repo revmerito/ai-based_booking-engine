@@ -7,6 +7,7 @@ import { Label } from '@/components/ui/label';
 import { useToast } from '@/core/hooks/use-toast';
 import { apiClient } from '@/core/api/client';
 import { User, Lock, Mail, Phone, Save, Loader2 } from 'lucide-react';
+import { impersonationToken } from '@/core/api/impersonation';
 import { supabase } from '@/core/lib/supabase';
 
 export default function ProfilePage() {
@@ -129,7 +130,7 @@ export default function ProfilePage() {
                     </div>
                     <Button
                         variant="outline"
-                        disabled={isLoading || !currentPassword || !newPassword}
+                        disabled={isLoading || !currentPassword || !newPassword || !!impersonationToken()}
                         onClick={async () => {
                             setIsLoading(true);
                             try {

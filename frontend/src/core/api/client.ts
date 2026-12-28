@@ -14,6 +14,7 @@
 import { ApiError, AuthTokens } from '@/core/types/api';
 import { supabase } from '@/core/lib/supabase';
 import { API_BASE_URL } from './baseUrl';
+import { endImpersonation, impersonationToken } from './impersonation';
 
 export { API_BASE_URL };
 
@@ -37,7 +38,7 @@ const REFRESH_TOKEN_KEY = 'hotel_refresh_token';
 
 // Token management
 export const tokenStorage = {
-  getAccessToken: (): string | null => localStorage.getItem(ACCESS_TOKEN_KEY),
+  getAccessToken: (): string | null => impersonationToken() ?? localStorage.getItem(ACCESS_TOKEN_KEY),
   getRefreshToken: (): string | null => localStorage.getItem(REFRESH_TOKEN_KEY),
 
   setTokens: (tokens: AuthTokens): void => {
@@ -94,8 +95,11 @@ const handleResponse = async <T>(response: Response, retryRequest?: () => Promis
       // Response might not be JSON
     }
 
-    // Handle token expiration
-    if (response.status === 401 && retryRequest) {
+    // "Login As" tokens are short and never refreshed; the browser's own
+    // session must not take over in the middle of another hotel.
+    if (response.status === 401 && impersonationToken()) {
+      endImpersonation();
+    } else if (response.status === 401 && retryRequest) {
       const refreshed = await tryRefreshToken();
       if (refreshed) {
         const retryResponse = await retryRequest();
@@ -159,6 +163,8 @@ let refreshAttempts = 0;
 const MAX_REFRESH_ATTEMPTS = 1;
 
 export const tryRefreshToken = async (): Promise<boolean> => {
+  if (impersonationToken()) return false;
+
   if (isRefreshing) {
     return refreshPromise!;
   }

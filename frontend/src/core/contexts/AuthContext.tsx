@@ -3,6 +3,7 @@ import React, { createContext, useContext, useEffect, useState, useCallback } fr
 import { User, Hotel, LoginRequest } from '@/core/types/api';
 import { authApi } from '@/core/api/auth';
 import { apiClient, tokenStorage } from '@/core/api/client';
+import { endImpersonation, impersonationToken } from '@/core/api/impersonation';
 import { supabase } from '@/core/lib/supabase';
 import { useToast } from '@/core/hooks/use-toast';
 
@@ -30,6 +31,13 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   useEffect(() => {
     const initAuth = async () => {
       try {
+        // Staff "Login As": this tab works as the hotel, not as the browser's session.
+        if (impersonationToken()) {
+          setUser(await authApi.getCurrentUser());
+          setHotel(await apiClient.get<Hotel>('/hotels/me'));
+          return;
+        }
+
         // Guard against unconfigured Supabase in CI/Dev to prevent hang
         // We check for both presence and the literal string 'undefined' which can happen in some build setups
         const sbUrl = import.meta.env.VITE_SUPABASE_URL;
@@ -124,6 +132,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         }
       } catch (err) {
         console.error('Auth initialization failed:', err);
+        if (impersonationToken()) endImpersonation();
       } finally {
         setIsLoading(false);
       }
@@ -133,6 +142,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
     // Listen for auth changes
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (impersonationToken()) return;
       if (session) {
         tokenStorage.setTokens({
           access_token: session.access_token,
@@ -247,6 +257,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   }, []);
 
   const logout = useCallback(async () => {
+    // Signing out here would end the browser's own hotel session instead.
+    if (impersonationToken()) {
+      endImpersonation();
+      return;
+    }
     setIsLoading(true);
     try {
       await supabase.auth.signOut();

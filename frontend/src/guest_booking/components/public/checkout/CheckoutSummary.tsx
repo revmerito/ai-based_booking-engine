@@ -1,3 +1,5 @@
+import { CardBrands } from '@/guest_booking/components/public/checkout/CardBrands';
+import { PolicyConsent } from '@/guest_booking/components/public/checkout/PolicyConsent';
 import { useBookingCheckout } from '@/guest_booking/BookingCheckoutContext';
 import { format } from 'date-fns';
 import { Badge } from '@/components/ui/badge';
@@ -221,7 +223,7 @@ export function CheckoutSummary() {
                                     </div>
                                     <p className="text-[10px] text-right text-slate-400 font-bold uppercase tracking-tighter">
                                         {roomTaxType === 'exclusive' || (addonsTotal > 0 && addonTaxType === 'exclusive')
-                                            ? `Exclusive of Taxes (added above)`
+                                            ? `Taxes included above`
                                             : 'Inclusive of all taxes & fees'}
                                     </p>
                                 </div>
@@ -254,13 +256,10 @@ export function CheckoutSummary() {
                                     <span className="text-xs font-bold text-slate-600 uppercase">256-Bit SSL Secured</span>
                                 </div>
                                 <div className="flex items-center justify-center gap-2 px-3 py-1.5 bg-slate-100 rounded-lg">
-                                    <img src="https://upload.wikimedia.org/wikipedia/commons/5/5e/Visa_Inc._logo.svg" alt="Visa" className="h-2.5 opacity-50" />
-                                    <img src="https://upload.wikimedia.org/wikipedia/commons/2/2a/Mastercard-logo.svg" alt="Mastercard" className="h-4 opacity-50" />
+                                    <CardBrands />
                                 </div>
                             </div>
-                            <p className="text-[10px] text-slate-400 max-w-xs mx-auto font-bold uppercase tracking-widest leading-relaxed">
-                                By proceeding, you agree to our <a href="#" className="text-primary hover:underline">Terms</a> & <a href="#" className="text-primary hover:underline">Privacy Policy</a>.
-                            </p>
+                            <PolicyConsent settings={hotel?.settings} />
                         </div>
                     </div>
     );
