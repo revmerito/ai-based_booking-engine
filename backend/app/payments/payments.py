@@ -13,6 +13,7 @@ from app.payments.payment import Payment, PaymentCreate, PaymentRead
 from app.bookings.booking import Booking, BookingStatus, Guest
 from app.brand_console.hotel import Hotel
 from app.core.utils.time import utcnow
+from app.rate_plans.promo_usage import release_promo
 
 logger = logging.getLogger(__name__)
 
@@ -179,6 +180,8 @@ async def create_razorpay_refund(
 
         # Update payment and booking status
         payment.status = "refunded"
+        if booking.status != BookingStatus.CANCELLED:
+            await release_promo(session, booking)
         booking.status = BookingStatus.CANCELLED
         booking.updated_at = utcnow()
         session.add(payment)

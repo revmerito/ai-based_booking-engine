@@ -11,6 +11,7 @@ import httpx
 from fastapi import APIRouter, Header, HTTPException, Request
 from sqlmodel import select
 
+from app.ai_engine.answers import answer_text
 from app.core.auth.deps import DbSession
 from app.core.utils.config import get_settings
 from app.core.utils.limiter import limiter
@@ -231,7 +232,7 @@ async def whatsapp_webhook_receive(
                             ]
                             input_messages = chat_history + [Message(role="user", content=user_message)]
                             result = await global_agent.arun(input_messages)
-                            agent_reply = result.content or ""
+                            agent_reply = answer_text(result)
 
                             if "ACTION:ROUTE_TO_HOTEL|" in agent_reply:
                                 parts = agent_reply.split("ACTION:ROUTE_TO_HOTEL|")
@@ -304,7 +305,7 @@ async def whatsapp_webhook_receive(
                                 # sender_phone identifies the guest -> real unique-guest count
                                 record_ai_usage(resolved_hotel.id, result, agent_type="whatsapp", user_identifier=sender_phone)
                                 await persist_ai_usage_db(resolved_hotel.id, result, agent_type="whatsapp", user_identifier=sender_phone)
-                                agent_reply = result.content or ""
+                                agent_reply = answer_text(result)
 
                             if "ACTION:BOOKING_LINK|" in agent_reply:
                                 try:

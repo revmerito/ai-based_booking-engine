@@ -403,11 +403,13 @@ Guidelines: Be warm and grateful. Address reviewer by name. For negative reviews
 Reply:"""
 
     try:
+        from app.ai_engine.answers import answer_text
         from app.ai_engine.guest_agent import create_guest_agent_graph
+        from app.core.auth.vault import get_hotel_ai_key
         from agno.agent import Message
 
         effective_provider = (getattr(settings, "ai_provider", None) or getattr(hotel, "ai_provider", None))
-        effective_api_key = (getattr(settings, "ai_api_key", None) or getattr(hotel, "ai_api_key", None))
+        effective_api_key = await get_hotel_ai_key(session, settings, hotel)
         effective_model = (getattr(settings, "ai_model", None) or getattr(hotel, "ai_model", None))
         effective_base_url = (getattr(settings, "ai_base_url", None) or getattr(hotel, "ai_base_url", None))
 
@@ -420,7 +422,7 @@ Reply:"""
             )
             if agent:
                 result = await agent.arun([Message(role="user", content=prompt)])
-                return {"reply": (result.content or "").strip()}
+                return {"reply": answer_text(result).strip()}
 
         config = get_settings()
         if config.GROQ_API_KEY:
@@ -437,7 +439,8 @@ Reply:"""
     except HTTPException:
         raise
     except Exception as e:
-        raise HTTPException(status_code=500, detail=f"AI generation failed: {str(e)}")
+        logger.error("Review reply generation failed: %s", e)
+        raise HTTPException(status_code=500, detail="AI could not write a reply. Please try again later.")
 
 
 @router.post("/google/reviews/{review_id}/reply")

@@ -10,23 +10,8 @@ import { cn } from '@/core/lib/utils';
 
 import { RoomSearchHeader } from '@/guest_booking/components/public/booking/RoomSearchHeader';
 import { FARWidget } from '@/guest_booking/components/public/FARWidget';
+import { PARENT_ORIGIN, embedAllowed } from '@/guest_booking/embed';
 
-// Embedding (hotelier) page ka origin nikaalte hain taaki postMessage wildcard
-// '*' pe broadcast na ho. ancestorOrigins ko prefer karte hain (browser-provided,
-// page spoof nahi kar sakta) — kuch site-builders (Wix/Squarespace/GoDaddy)
-// hamare embed ko apne internal wrapper iframe ke andar nest karte hain, jahan
-// document.referrer wrapper ka URL de sakta hai, top-level hotelier page ka nahi.
-// ancestorOrigins[0] hamesha immediate parent ka asli origin deta hai. Same
-// pattern jo ChatWidget.tsx already use karta hai.
-const PARENT_ORIGIN: string = (() => {
-    try {
-        const ao = (window.location as any).ancestorOrigins;
-        if (ao && ao.length > 0 && ao[0]) return ao[0];
-        return document.referrer ? new URL(document.referrer).origin : '*';
-    } catch {
-        return '*';
-    }
-})();
 
 const API_BASE_URL = window.location.hostname.includes('staybooker.ai')
     ? 'https://api.staybooker.ai/api/v1'
@@ -269,10 +254,20 @@ export default function BookingWidget() {
         });
     };
 
+    // Turned off in Integration, or embedded on a site the hotel has not allowed.
+    // The dashboard preview keeps showing it.
+    const isOff = !!config && !new URLSearchParams(window.location.search).has('preview_layout')
+        && (config.widget_enabled === false || !embedAllowed(config.allowed_domains));
+
     // Ready + height reporting
     useEffect(() => {
         if (window.parent === window) return;
-        window.parent.postMessage({ type: 'WIDGET_READY' }, PARENT_ORIGIN);
+        if (isOff) {
+            window.parent.postMessage({ type: 'WIDGET_DISABLED' }, PARENT_ORIGIN);
+            return;
+        }
+        // The layout lets the loader pin a floating bar to the guest's screen.
+        window.parent.postMessage({ type: 'WIDGET_READY', layout: config?.widget_layout }, PARENT_ORIGIN);
         const raf = requestAnimationFrame(postHeight);
         const ro = new ResizeObserver(() => requestAnimationFrame(postHeight));
         ro.observe(document.body);
@@ -280,7 +275,7 @@ export default function BookingWidget() {
             cancelAnimationFrame(raf);
             ro.disconnect();
         };
-    }, [config]);
+    }, [config, isOff]);
 
     useEffect(() => {
         if (window.parent === window) return;
@@ -592,6 +587,8 @@ export default function BookingWidget() {
             </div>
         );
     }
+
+    if (isOff) return null;
 
     return (
         <div id="widget-main-container" ref={widgetRef} className="light w-full flex justify-center font-sans p-2 lg:p-4 relative z-50 overflow-visible">

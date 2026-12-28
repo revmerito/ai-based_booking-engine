@@ -24,7 +24,9 @@ from app.core.utils.feature_flags import assert_hotel_not_paused
 from app.bookings.booking import Booking, BookingStatus, BookingSource, Guest
 from app.brand_console.hotel import Hotel
 from app.loyalty.loyalty_model import GuestLoyalty, LoyaltyProgram, LoyaltyOffer
+from app.bookings.guest_lookup import find_guest
 from app.rate_plans.promo import PromoCode
+from app.rate_plans.promo_usage import release_promo
 from app.calendar.rate_calendar import RateCalendar
 from app.rate_plans.rates_model import RatePlan
 from app.rooms.room import RoomBlock, RoomType
@@ -268,9 +270,10 @@ async def create_public_booking(
 
         # Upsert guest record
         guest_data = booking_data.guest
-        guest = (await session.execute(
-            select(Guest).where(Guest.email == guest_data.email, Guest.hotel_id == hotel_id)
-        )).scalar_one_or_none()
+        guest = await find_guest(
+            session, hotel_id, guest_data.email,
+            guest_data.first_name, guest_data.last_name, guest_data.phone,
+        )
 
         if not guest:
             guest = Guest(
@@ -847,14 +850,16 @@ async def check_guest_loyalty(request: Request, data: LoyaltyCheckRequest, sessi
                     )
                 )).scalar() or 0
         else:
-            guest = (await session.execute(
+            # One email can have several guest records (different names).
+            guests = (await session.execute(
                 select(Guest).where(Guest.email == data.email, Guest.hotel_id == data.hotel_id)
-            )).scalar_one_or_none()
-            if guest:
-                first_name = guest.first_name or "Guest"
+                .order_by(Guest.created_at, Guest.id)
+            )).scalars().all()
+            if guests:
+                first_name = guests[0].first_name or "Guest"
                 completed_count = (await session.execute(
                     select(func.count()).select_from(Booking).where(
-                        Booking.guest_id == guest.id,
+                        Booking.guest_id.in_([g.id for g in guests]),
                         Booking.hotel_id == data.hotel_id,
                         or_(Booking.status == BookingStatus.CONFIRMED, Booking.status == BookingStatus.CHECKED_OUT),
                     )
@@ -1055,6 +1060,7 @@ async def public_cancel_confirm(request: Request, data: GuestCancelRequest, sess
         }
 
     booking.status = BookingStatus.CANCELLED
+    await release_promo(session, booking)
     booking.cancellation_fee = fee
     booking.refund_amount = refund
     booking.refund_status = ref_status

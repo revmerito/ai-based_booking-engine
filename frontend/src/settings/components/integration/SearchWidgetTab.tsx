@@ -94,7 +94,7 @@ export const SearchWidgetTab = ({
         { id: 'modern', name: 'Modern', desc: 'Standard sleek search bar' },
         { id: 'minimal', name: 'Minimal', desc: 'Clean, transparent background' },
         { id: 'classic', name: 'Classic', desc: 'Larger, boxed layout' },
-        { id: 'floating', name: 'Floating', desc: 'Sticks to the bottom of the screen' },
+        { id: 'floating', name: 'Floating', desc: 'Stays at the bottom of the screen on computers' },
         { id: 'far', name: 'Compact', desc: 'Ultra-slim rate badge' },
         { id: 'ota', name: 'OTA Style', desc: 'Like MakeMyTrip & Agoda' },
         { id: 'glassmorphism', name: 'Glassmorphism', desc: 'Sleek frosted glass effect' },
@@ -133,7 +133,7 @@ export const SearchWidgetTab = ({
                                         Booking Widget
                                     </p>
                                     <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                                        Current hotel ki rooms directly dikhao. Best for individual property website.
+                                        Shows this hotel's rooms. Best for a single hotel's own website.
                                     </p>
                                     {widgetMode === 'single' && (
                                         <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 mt-2">
@@ -163,7 +163,7 @@ export const SearchWidgetTab = ({
                                         Chain Widget
                                     </p>
                                     <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                                        Guest koi bhi property select kare — ek widget se sab hotels. Best for brand website.
+                                        Guests pick any of your hotels from one widget. Best for your brand website.
                                     </p>
                                     {widgetMode === 'chain' && (
                                         <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-indigo-600 mt-2">
@@ -289,7 +289,7 @@ export const SearchWidgetTab = ({
                                 <div className="flex items-center justify-between p-4 border rounded-xl bg-white dark:bg-slate-950">
                                     <div>
                                         <Label className="text-sm font-semibold">Packages Tab</Label>
-                                        <p className="text-xs text-slate-500">Show Rooms / Packages selection</p>
+                                        <p className="text-xs text-slate-500">Show the Packages tab on your booking page</p>
                                     </div>
                                     <Switch
                                         checked={settings.widget_show_packages !== false}
@@ -299,7 +299,7 @@ export const SearchWidgetTab = ({
                                 <div className="flex items-center justify-between p-4 border rounded-xl bg-white dark:bg-slate-950">
                                     <div>
                                         <Label className="text-sm font-semibold">Flexible Dates</Label>
-                                        <p className="text-xs text-slate-500">Show flexible dates checkbox</p>
+                                        <p className="text-xs text-slate-500">Show the flexible dates option on your booking page</p>
                                     </div>
                                     <Switch
                                         checked={settings.widget_show_flexible_dates !== false}
@@ -436,7 +436,7 @@ export const SearchWidgetTab = ({
                             <Label className="text-sm font-semibold mb-4 block">Live Preview</Label>
                             <div className="p-4 bg-slate-900 rounded-xl flex items-center justify-center overflow-hidden min-h-[200px]">
                                 <iframe
-                                    src={`${window.location.origin}/book/${activeHotelSlug || 'demo'}/widget?preview_layout=${settings.widget_layout || ''}&preview_primary_color=${encodeURIComponent(settings.widget_primary_color || '')}&preview_bg_color=${encodeURIComponent(settings.widget_background_color || '')}&preview_theme=${settings.widget_theme || 'light'}&preview_show_promo=${settings.widget_show_promo !== false}&preview_show_packages=${settings.widget_show_packages !== false}&preview_show_flexible=${settings.widget_show_flexible_dates !== false}`}
+                                    src={`${window.location.origin}/book/${activeHotelSlug || hotel?.slug}/widget?preview_layout=${settings.widget_layout || ''}&preview_primary_color=${encodeURIComponent(settings.widget_primary_color || '')}&preview_bg_color=${encodeURIComponent(settings.widget_background_color || '')}&preview_theme=${settings.widget_theme || 'light'}&preview_show_promo=${settings.widget_show_promo !== false}&preview_show_packages=${settings.widget_show_packages !== false}&preview_show_flexible=${settings.widget_show_flexible_dates !== false}`}
                                     className="w-full max-w-4xl border-0"
                                     style={{ height: `${previewHeight}px` }}
                                     title="Widget Preview"

@@ -493,16 +493,13 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
                 return f"Error: Room type '{room_type_name}' not found."
 
             # 2. Find/Create Guest
-            guest_res = await session.execute(select(Guest).where(
-                Guest.email == guest_email,
-                Guest.hotel_id == user.hotel_id
-            ))
-            guest = guest_res.scalar_one_or_none()
+            from app.bookings.guest_lookup import find_guest
+            first_name, _, last_name = guest_name.strip().partition(" ")
+            guest = await find_guest(session, user.hotel_id, guest_email, first_name, last_name)
             if not guest:
-                names = guest_name.split(" ")
                 guest = Guest(
-                    first_name=names[0],
-                    last_name=names[1] if len(names) > 1 else "",
+                    first_name=first_name,
+                    last_name=last_name.strip(),
                     email=guest_email,
                     hotel_id=user.hotel_id
                 )

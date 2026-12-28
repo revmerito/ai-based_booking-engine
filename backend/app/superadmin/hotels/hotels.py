@@ -491,10 +491,11 @@ async def test_hotel_ai_connection(
             return {"status": "error", "message": "Agent failed to initialise — check the Model ID."}
 
         from agno.agent import Message
+        from app.ai_engine.answers import answer_text
         result = await agent.arun([Message(role="user", content="Respond with 'Ready' only.")])
         return {
             "status": "success",
-            "message": f"Connection successful. AI replied: {(result.content or '').strip()[:120]}",
+            "message": f"Connection successful. AI replied: {answer_text(result).strip()[:120]}",
         }
     except Exception:
         # Never leak the key or raw provider error text to the console.

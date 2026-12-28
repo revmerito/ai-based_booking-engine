@@ -372,8 +372,11 @@ func (s *Service) Book(ctx context.Context, req Request, key, token string) (obj
 	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended($1,0))`, snap.hotel.ID+":"+req.Guest.Email); err != nil {
 		return nil, err
 	}
+	// One email is often used for several people, so the name and phone must
+	// match too: the hotel then sees exactly who this booking is for. A stored
+	// guest is never overwritten, because this form does not prove identity.
 	guestID := ""
-	err = tx.QueryRow(ctx, `SELECT id FROM guests WHERE hotel_id=$1 AND lower(email)=$2 ORDER BY created_at,id LIMIT 1`, snap.hotel.ID, req.Guest.Email).Scan(&guestID)
+	err = tx.QueryRow(ctx, `SELECT id FROM guests WHERE hotel_id=$1 AND lower(email)=$2 AND lower(regexp_replace(btrim(concat_ws(' ',first_name,last_name)),'\s+',' ','g'))=lower(regexp_replace(btrim(concat_ws(' ',$3::text,$4::text)),'\s+',' ','g')) AND regexp_replace(COALESCE(phone,''),'\D','','g')=regexp_replace($5::text,'\D','','g') ORDER BY created_at,id LIMIT 1`, snap.hotel.ID, req.Guest.Email, req.Guest.FirstName, req.Guest.LastName, req.Guest.Phone).Scan(&guestID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		guestID = rand.Text()
 		_, err = tx.Exec(ctx, `INSERT INTO guests(id,hotel_id,first_name,last_name,email,phone,nationality,id_type,id_number,created_at) VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,now())`, guestID, snap.hotel.ID, req.Guest.FirstName, req.Guest.LastName, req.Guest.Email, req.Guest.Phone, req.Guest.Nationality, req.Guest.IDType, req.Guest.IDNumber)

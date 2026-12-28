@@ -17,6 +17,8 @@ from app.bookings.booking import (
     Booking, BookingCreate, BookingRead, BookingUpdate,
     Guest, GuestCreate, GuestRead, BookingStatus, BookingSource,
 )
+from app.bookings.guest_lookup import find_guest
+from app.rate_plans.promo_usage import release_promo, retake_promo
 from app.rooms.room import RoomType
 from app.calendar import clear_availability_cache
 from app.services.email_service import get_email_service
@@ -118,14 +120,11 @@ async def create_booking(
     # Create or find guest
     guest_data = booking_data.guest
     
-    # Check if guest exists by email
-    result = await session.execute(
-        select(Guest).where(
-            Guest.email == guest_data.email,
-            Guest.hotel_id == current_user.hotel_id
-        )
+    # Same email with another name or phone is another person.
+    guest = await find_guest(
+        session, current_user.hotel_id, guest_data.email,
+        guest_data.first_name, guest_data.last_name, guest_data.phone,
     )
-    guest = result.scalar_one_or_none()
     
     if not guest:
         guest = Guest(
@@ -507,6 +506,11 @@ async def update_booking(
         booking.cancellation_fee = 0.0
         booking.refund_amount = 0.0
         booking.refund_status = "none"
+
+    if new_status == BookingStatus.CANCELLED and old_status != BookingStatus.CANCELLED:
+        await release_promo(session, booking)
+    elif old_status == BookingStatus.CANCELLED and new_status != BookingStatus.CANCELLED:
+        await retake_promo(session, booking)
 
     # Log to timeline in background if status changed
     if old_status != new_status:

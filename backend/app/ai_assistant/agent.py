@@ -11,6 +11,7 @@ from app.core.utils.time import utcnow
 from app.core.utils.feature_flags import require_feature
 # create_agent_executor is imported lazily inside the handler to avoid pulling in
 # pandas + matplotlib (~150MB RSS) at worker boot when the agent is never called.
+from app.ai_engine.answers import answer_text
 from app.core.utils.limiter import limiter
 from app.ai_engine.ai_usage import enforce_ai_token_quota, record_ai_usage, persist_ai_usage_db
 
@@ -318,7 +319,7 @@ async def chat_with_agent(
                 run_id=result.run_id,
             )
 
-        return ChatResponse(response=result.content or "", session_id=agent.session_id)
+        return ChatResponse(response=answer_text(result), session_id=agent.session_id)
 
     except ValueError as e:
         # Config-level problems (e.g. missing AI key) — safe, actionable message.
@@ -508,7 +509,7 @@ async def confirm_pending_action(
             )
 
         fallback = "Done." if proceed else "Okay — cancelled. No changes were made."
-        return ChatResponse(response=(result.content or fallback), session_id=payload.session_id)
+        return ChatResponse(response=(answer_text(result) or fallback), session_id=payload.session_id)
 
     except HTTPException:
         raise
