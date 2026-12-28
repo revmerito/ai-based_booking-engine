@@ -1,3 +1,4 @@
+import { parseDay } from '@/guest_booking/dates';
 import { useState, useEffect, useRef, useMemo, Component, ErrorInfo, ReactNode } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
@@ -60,6 +61,7 @@ interface BookingState {
     addons?: AddOn[];
     source?: string; // 'ai_agent' when the checkout was launched from an AI-concierge booking link
     claimedOffers?: string[];
+    promoCode?: string; // code the guest searched with, applied here automatically
 }
 interface CheckoutFormData {
     firstName: string;
@@ -103,6 +105,7 @@ function BookingCheckoutInner() {
     const [discountAmount, setDiscountAmount] = useState(0);
     const [promoMessage, setPromoMessage] = useState('');
     const [isValidating, setIsValidating] = useState(false);
+    const lastPromoCheckRef = useRef('');
 
     // Loyalty points state
     const [pointsBalance, setPointsBalance] = useState(0);
@@ -198,8 +201,8 @@ function BookingCheckoutInner() {
                 if (!prev) return null;
                 return {
                     ...prev,
-                    checkInDate: new Date(newCheckIn),
-                    checkOutDate: new Date(newCheckOut),
+                    checkInDate: parseDay(newCheckIn),
+                    checkOutDate: parseDay(newCheckOut),
                     rooms: [{
                         ...prev.rooms[0],
                         price_per_night: matchedRate.price_per_night,
@@ -722,6 +725,7 @@ function BookingCheckoutInner() {
         const code = codeToApply || promoCode;
         if (!code) return;
         
+        lastPromoCheckRef.current = `${code}:${totalBeforeDiscount}`;
         setIsValidating(true);
         setPromoMessage('');
         try {
@@ -748,13 +752,37 @@ function BookingCheckoutInner() {
         }
     };
 
+    const clearPromo = () => {
+        setAppliedPromo(null);
+        setDiscountAmount(0);
+        setPromoCode('');
+        setPromoMessage('');
+    };
+
+    // Apply the code brought from the rooms page, and re-check an applied code
+    // when add-ons or dates change the total it was worked out on.
+    const carriedPromo = state?.promoCode;
+    const promoToCheck = appliedPromo || carriedPromo;
+    const promoReady = !!hotel && !!room?.hotel_id;
+    useEffect(() => {
+        if (!promoReady || !promoToCheck || lastPromoCheckRef.current === `${promoToCheck}:${totalBeforeDiscount}`) return;
+        const timer = setTimeout(() => {
+            if (carriedPromo) {
+                setPromoCode(carriedPromo);
+                setState(prev => prev && { ...prev, promoCode: undefined });
+            }
+            handleApplyPromo(promoToCheck);
+        }, 300);
+        return () => clearTimeout(timer);
+    }, [promoReady, promoToCheck, carriedPromo, totalBeforeDiscount]); // eslint-disable-line react-hooks/exhaustive-deps
+
     const getNormalizedColor = (col?: string | null) => {
         return col || '#d11026';
     };
     const themeColor = getNormalizedColor(hotel?.primary_color);
 
     const ctx = useMemo(() => ({
-        hotelSlug: hotelSlug as string, hotel, room, state, setState, register, formState, getNormalizedColor, themeColor, handleEmailBlur, allAddons, currentAddons: state?.addons || [], handleToggleAddon, formatCurrency, roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName, promoCode, setPromoCode, promoMessage, handleApplyPromo, isValidating, discountAmount, finalTotal, isSubmitting, paymentMethod, setPaymentMethod, handleCheckout: onSubmit, handleSubmit, nights, hotelPaymentMode, roomsTotal: subtotalAmount - (state?.addons ? state.addons.reduce((sum: number, a: any) => sum + a.price, 0) : 0), addonsTotal: state?.addons ? state.addons.reduce((sum: number, a: any) => sum + a.price, 0) : 0,
+        hotelSlug: hotelSlug as string, hotel, room, state, setState, register, formState, getNormalizedColor, themeColor, handleEmailBlur, allAddons, currentAddons: state?.addons || [], handleToggleAddon, formatCurrency, roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName, promoCode, setPromoCode, promoMessage, handleApplyPromo, clearPromo, isValidating, discountAmount, finalTotal, isSubmitting, paymentMethod, setPaymentMethod, handleCheckout: onSubmit, handleSubmit, nights, hotelPaymentMode, roomsTotal: subtotalAmount - (state?.addons ? state.addons.reduce((sum: number, a: any) => sum + a.price, 0) : 0), addonsTotal: state?.addons ? state.addons.reduce((sum: number, a: any) => sum + a.price, 0) : 0,
         appliedRoomTaxRate, roomTaxCalculationMethod, roomTaxAmount, addonTaxRate, addonTaxAmount, appliedPromo, setAppliedPromo, setDiscountAmount,
         pointsBalance, setPointsBalance, redeemPointsActive, setRedeemPointsActive, redeemPointsAmount, setRedeemPointsAmount,
         handleOpenDateChange

@@ -9,7 +9,7 @@ import { Loader2, ArrowRight, MapPin, Sparkles, ShieldCheck, Info } from 'lucide
 import { cn } from '@/core/lib/utils';
 
 export function CheckoutSummary() {
-    const { hotel, room, state, getNormalizedColor, themeColor, formatCurrency, roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName, promoCode, setPromoCode, promoMessage, handleApplyPromo, isValidating, discountAmount, finalTotal, isSubmitting, nights, roomsTotal, addonsTotal, appliedRoomTaxRate, roomTaxCalculationMethod, roomTaxAmount, addonTaxRate, addonTaxAmount, appliedPromo, setAppliedPromo, setDiscountAmount, pointsBalance = 0, setPointsBalance, redeemPointsActive = false, setRedeemPointsActive, handleOpenDateChange } = useBookingCheckout();
+    const { hotel, room, state, getNormalizedColor, themeColor, formatCurrency, roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName, promoCode, setPromoCode, promoMessage, handleApplyPromo, clearPromo, isValidating, discountAmount, finalTotal, isSubmitting, nights, roomsTotal, addonsTotal, appliedRoomTaxRate, roomTaxCalculationMethod, roomTaxAmount, addonTaxRate, addonTaxAmount, appliedPromo, pointsBalance = 0, setPointsBalance, redeemPointsActive = false, setRedeemPointsActive, handleOpenDateChange } = useBookingCheckout();
     
     return (
                     <div className="lg:sticky lg:top-8 h-fit animate-enter" style={{ animationDelay: '0.1s' }}>
@@ -123,7 +123,9 @@ export function CheckoutSummary() {
                                 </div>
 
 
-                                {/* Coupon Section */}
+                                {/* Coupon Section: hidden when the hotel turns promo codes off,
+                                    unless a coupon it issued is already applied. */}
+                                {(hotel?.settings?.widget_show_promo !== false || appliedPromo) && (
                                 <div className="pt-2">
                                     <div className="flex items-center justify-between mb-3">
                                         <Label htmlFor="promoCode" className="text-xs font-black text-slate-400 uppercase tracking-widest ml-1">Promo Code</Label>
@@ -138,11 +140,7 @@ export function CheckoutSummary() {
                                             className="h-12 rounded-xl bg-slate-50 border-transparent focus:bg-white font-bold tracking-widest text-center"
                                         />
                                         {appliedPromo ? (
-                                            <Button type="button" variant="outline" size="lg" className="rounded-xl px-6 font-bold" onClick={() => {
-                                                setAppliedPromo(null);
-                                                setDiscountAmount(0);
-                                                setPromoCode('');
-                                            }}>
+                                            <Button type="button" variant="outline" size="lg" className="rounded-xl px-6 font-bold" onClick={clearPromo}>
                                                 Clear
                                             </Button>
                                         ) : (
@@ -157,6 +155,7 @@ export function CheckoutSummary() {
                                         </div>
                                     )}
                                 </div>
+                                )}
 
                                 {/* Loyalty Points Redemption */}
                                 {pointsBalance > 0 && (
@@ -202,7 +201,7 @@ export function CheckoutSummary() {
                                         </div>
                                         {appliedPromo && (
                                             <div className="flex justify-between items-center text-green-600 font-bold animate-in fade-in slide-in-from-top-1">
-                                                <span className="text-xs uppercase tracking-widest">Loyalty Reward</span>
+                                                <span className="text-xs uppercase tracking-widest">Promo code</span>
                                                 <span className="text-sm">-{formatCurrency(discountAmount)}</span>
                                             </div>
                                         )}

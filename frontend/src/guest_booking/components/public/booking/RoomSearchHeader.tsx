@@ -9,6 +9,7 @@ import { cn } from '@/core/lib/utils';
 import { useCurrencyConverter } from '@/core/contexts/GuestPreferencesContext';
 import { publicGet } from '@/core/api/publicBooking';
 import { useTranslation } from 'react-i18next';
+import type { PromoStatus } from '@/guest_booking/promo';
 
 // Months stacked in the phone date sheet (scrolls vertically, like OTA apps).
 const MOBILE_MONTHS = 6;
@@ -48,6 +49,7 @@ interface RoomSearchHeaderProps {
     minNights?: number;
     advancePurchaseDays?: number;
     showPromoCode?: boolean;
+    promoStatus?: PromoStatus | null;
     showPackages?: boolean;
     showFlexibleDates?: boolean;
     bgColor?: string;
@@ -87,6 +89,7 @@ export function RoomSearchHeader({
     minNights = 1,
     advancePurchaseDays = 0,
     showPromoCode = true,
+    promoStatus = null,
     showPackages = true,
     showFlexibleDates = true,
     bgColor,
@@ -467,7 +470,7 @@ export function RoomSearchHeader({
                 </div>
             )}
 
-            <div className={cn("flex flex-col sm:flex-row items-stretch", isOta ? "gap-1.5" : "gap-3 sm:gap-4")}>
+            <div className={cn("flex flex-col sm:flex-row items-stretch", !hideAdvancedOptions && "sm:flex-wrap lg:flex-nowrap", isOta ? "gap-1.5" : "gap-3 sm:gap-4")}>
                 {/* Date Selector Popover (Check-In & Check-Out) */}
                 <Popover open={isCalendarOpen} onOpenChange={setIsCalendarOpen}>
                     <PopoverAnchor asChild>
@@ -729,11 +732,13 @@ export function RoomSearchHeader({
 
                 {/* Promo Input */}
                 {!isOta && showPromoCode && (
-                    <div className="hidden md:flex w-40 flex-col justify-center px-4 rounded-[20px] border border-[rgba(226,232,240,0.6)] bg-[rgba(255,255,255,0.95)] transition-all duration-300 hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 focus-within:border-slate-300 focus-within:shadow-[0_8px_20px_rgba(0,0,0,0.06)] focus-within:-translate-y-0.5 h-[68px]">
+                    <div className={cn(hideAdvancedOptions ? "hidden md:flex w-40" : "flex w-full sm:w-40", "flex-col justify-center px-4 rounded-[20px] border border-[rgba(226,232,240,0.6)] bg-[rgba(255,255,255,0.95)] transition-all duration-300 hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 focus-within:border-slate-300 focus-within:shadow-[0_8px_20px_rgba(0,0,0,0.06)] focus-within:-translate-y-0.5 h-[68px]")}>
                         <span className="text-[10px] font-black text-slate-400 uppercase tracking-widest block mb-1">Promo Code</span>
                         <input 
+                            aria-label="Promo code"
                             value={promoCode}
-                            onChange={(e) => setPromoCode(e.target.value)}
+                            onChange={(e) => setPromoCode(e.target.value.toUpperCase())}
+                            onKeyDown={(e) => { if (e.key === 'Enter') handleSearch(); }}
                             placeholder="Optional"
                             className="bg-transparent border-0 font-extrabold text-sm p-0 focus:outline-none focus:ring-0 shadow-none placeholder:text-slate-300 text-slate-800 w-full"
                         />
@@ -742,10 +747,10 @@ export function RoomSearchHeader({
 
                 {/* Search Button */}
                 <button
-                    className={isOta
+                    className={cn(!hideAdvancedOptions && "sm:flex-1 lg:flex-none", isOta
                         ? "h-[64px] px-8 rounded-lg text-white text-base font-semibold flex items-center justify-center gap-2 transition-[filter] hover:brightness-110 active:brightness-95 shrink-0"
                         : "h-[68px] px-10 rounded-[20px] text-white font-black text-[15px] flex items-center justify-center gap-2 shadow-[0_12px_30px_-5px_rgba(0,0,0,0.3)] hover:shadow-[0_18px_40px_-5px_rgba(0,0,0,0.4)] hover:-translate-y-1 active:translate-y-0 active:scale-[0.98] transition-all duration-300 shrink-0 border border-white/20 backdrop-blur-md"
-                    }
+                    )}
                     style={isOta
                         ? { backgroundColor: themeColor }
                         : { backgroundImage: `linear-gradient(135deg, ${themeColor}, ${themeColor}dd)` }
@@ -756,6 +761,14 @@ export function RoomSearchHeader({
                     Search
                 </button>
             </div>
+
+            {promoStatus && (showPromoCode || promoStatus.valid) && (
+                <p role="status" className={cn("mt-3 text-center text-xs font-semibold", promoStatus.valid ? "text-emerald-700" : "text-red-600")}>
+                    {promoStatus.valid
+                        ? `Code ${promoStatus.code} works. The discount comes off at checkout.`
+                        : `Code ${promoStatus.code}: ${promoStatus.message}`}
+                </p>
+            )}
 
             {!hideAdvancedOptions && showFlexibleDates && (
                 <div className="mt-4 px-4 flex items-center justify-center gap-2.5">

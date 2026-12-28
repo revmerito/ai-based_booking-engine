@@ -25,6 +25,7 @@ export interface BookingCheckoutContextType {
     setPromoCode: (val: string) => void;
     promoMessage: string | null;
     handleApplyPromo: () => void;
+    clearPromo: () => void;
     isValidating: boolean;
     discountAmount: number;
     finalTotal: number;
