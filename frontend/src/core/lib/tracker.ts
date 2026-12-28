@@ -1,122 +1,113 @@
 /**
- * Native Analytics Tracker
- * Tracks widget visits, page views, and time spent.
+ * Visitor analytics for the public booking pages: visits, time on site and the
+ * funnel (room view, checkout, booking). Tracking must never disturb a guest,
+ * so every failure is silent. Callers pass the hotel's id, not its slug.
  */
+import { API_BASE_URL } from '@/core/api/baseUrl';
 
-const getOrCreateSession = async (hotelId: string) => {
-    let sessionId = sessionStorage.getItem('analytics_session_id');
-    
-    if (!sessionId) {
-      // Start a new session
-      try {
-        const response = await fetch(`${import.meta.env.VITE_API_URL}/analytics/track/start?hotel_id=${hotelId}`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            user_agent: navigator.userAgent,
-            referrer: document.referrer,
-            page_url: window.location.href
-          })
-        });
-        const data = await response.json();
-        sessionId = data.session_id;
-        sessionStorage.setItem('analytics_session_id', sessionId!);
-        sessionStorage.setItem('analytics_hotel_id', hotelId);
-      } catch (e) {
-        console.error('Failed to start analytics session', e);
-      }
-    }
-    return sessionId;
-  };
-  
-  export const trackEvent = async (hotelId: string, eventType: string, metadata?: any, roomTypeId?: string) => {
-    const sessionId = await getOrCreateSession(hotelId);
-    if (!sessionId) return;
-  
+const SESSION_KEY = 'analytics_session';
+const PING_SECONDS = 10;
+
+interface Session { hotelId: string; id: string; sent: string[] }
+
+let memory: Session | null = null; // for browsers that block storage
+
+const read = (): Session | null => {
+  try {
+    return JSON.parse(sessionStorage.getItem(SESSION_KEY) || 'null') ?? memory;
+  } catch {
+    return memory;
+  }
+};
+const save = (s: Session) => {
+  memory = s;
+  try {
+    sessionStorage.setItem(SESSION_KEY, JSON.stringify(s));
+  } catch {
+    // Storage blocked: the visit lives in memory until a reload.
+  }
+};
+
+const post = (path: string, body: object) =>
+  fetch(`${API_BASE_URL}/analytics/track/${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+    keepalive: true,
+  });
+
+// One request per hotel at a time, so simultaneous events share one visit.
+let starting: { hotelId: string; session: Promise<Session | null> } | null = null;
+
+const getSession = (hotelId: string): Promise<Session | null> => {
+  const current = read();
+  if (current?.hotelId === hotelId) return Promise.resolve(current);
+  if (starting?.hotelId === hotelId) return starting.session;
+  const session = (async () => {
     try {
-      await fetch(`${import.meta.env.VITE_API_URL}/analytics/track/event`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          session_id: sessionId,
-          event_type: eventType,
-          page_url: window.location.href,
-          room_type_id: roomTypeId,
-          metadata_json: metadata ? JSON.stringify(metadata) : null
-        })
+      // The server records the first page view together with the visit.
+      const res = await post(`start?hotel_id=${encodeURIComponent(hotelId)}`, {
+        user_agent: navigator.userAgent,
+        referrer: document.referrer,
+        page_url: window.location.href,
       });
-    } catch (e) {
-      // Fail silently
+      const id = res.ok && (await res.json()).session_id;
+      if (!id) return null;
+      const s: Session = { hotelId, id, sent: [] };
+      save(s);
+      return s;
+    } catch {
+      return null;
+    } finally {
+      starting = null;
     }
-  };
-  
-  // Heartbeat to track time spent (pings every 10 seconds)
-  let pingInterval: any = null;
-  
-  export const startTimeTracking = (hotelId: string) => {
-    if (pingInterval) clearInterval(pingInterval);
+  })();
+  starting = { hotelId, session };
+  return session;
+};
 
-    getOrCreateSession(hotelId);
-    wireSessionEnd();
-    
-    pingInterval = setInterval(async () => {
-      const sessionId = sessionStorage.getItem('analytics_session_id');
-      if (!sessionId) return;
-      
-      try {
-        await fetch(`${import.meta.env.VITE_API_URL}/analytics/track/ping`, {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            session_id: sessionId,
-            time_spent_seconds: 10
-          }),
-          keepalive: true // Ensure it sends even if page is closing
-        });
-      } catch (e) {
-        // Fail silently
-      }
-    }, 10000);
-  };
-  
-  export const stopTimeTracking = () => {
-    if (pingInterval) {
-      clearInterval(pingInterval);
-      pingInterval = null;
-    }
-  };
+// Each step counts once per visit: reloads and re-opened rooms don't inflate it.
+const trackOnce = async (hotelId: string, eventType: string, ref = '', extra: object = {}) => {
+  const session = await getSession(hotelId);
+  if (!session) return;
+  const key = `${eventType}:${ref}`;
+  const latest = read() ?? session;
+  if (latest.sent.includes(key)) return;
+  save({ ...latest, sent: [...latest.sent, key] });
+  try {
+    await post('event', { session_id: session.id, event_type: eventType, page_url: window.location.href, ...extra });
+  } catch {
+    // Silent by design.
+  }
+};
 
-  // Close the session the instant the visitor leaves so time-on-site and the
-  // live-visitor count settle. `pagehide`/`visibilitychange` fire reliably on
-  // mobile (unlike `beforeunload`), and sendBeacon survives the page teardown.
-  let unloadWired = false;
-  export const wireSessionEnd = () => {
-    if (unloadWired) return;
-    unloadWired = true;
-    const endSession = () => {
-      const sessionId = sessionStorage.getItem('analytics_session_id');
-      if (!sessionId) return;
-      try {
-        const url = `${import.meta.env.VITE_API_URL}/analytics/track/event`;
-        const payload = JSON.stringify({ session_id: sessionId, event_type: 'session_end' });
-        navigator.sendBeacon(url, new Blob([payload], { type: 'application/json' }));
-      } catch (e) {
-        // Fail silently — losing one end-beacon only nudges time-on-site.
-      }
-    };
-    window.addEventListener('pagehide', endSession);
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'hidden') endSession();
-    });
-  };
-  export const trackRoomView = (hotelId: string, roomTypeId: string) => {
-    trackEvent(hotelId, 'room_view', null, roomTypeId);
-  };
-  
-  export const trackBookingComplete = (hotelId: string, bookingId: string) => {
-    trackEvent(hotelId, 'booking_complete', { booking_id: bookingId });
-  };
+export const trackRoomView = (hotelId: string, roomTypeId: string) =>
+  trackOnce(hotelId, 'room_view', roomTypeId, { room_type_id: roomTypeId });
 
-  export const trackSearch = (hotelId: string, searchParams: any) => {
-    trackEvent(hotelId, 'search', searchParams);
+export const trackCheckoutStarted = (hotelId: string) => trackOnce(hotelId, 'checkout_started');
+
+export const trackBookingComplete = (hotelId: string, bookingRef: string) =>
+  trackOnce(hotelId, 'booking_complete', bookingRef, { metadata_json: JSON.stringify({ booking: bookingRef }) });
+
+/** Start (or continue) the visit and report time on site. Returns the stopper. */
+export const startTimeTracking = (hotelId: string): (() => void) => {
+  getSession(hotelId);
+  const timer = setInterval(() => {
+    const session = read();
+    if (session?.hotelId !== hotelId || document.visibilityState === 'hidden') return;
+    post('ping', { session_id: session.id, time_spent_seconds: PING_SECONDS }).catch(() => {});
+  }, PING_SECONDS * 1000);
+
+  // pagehide is the event that also fires on phones; the beacon outlives the page.
+  const end = () => {
+    const session = read();
+    if (session?.hotelId !== hotelId) return;
+    const body = JSON.stringify({ session_id: session.id, event_type: 'session_end' });
+    navigator.sendBeacon?.(`${API_BASE_URL}/analytics/track/event`, new Blob([body], { type: 'application/json' }));
   };
+  window.addEventListener('pagehide', end);
+  return () => {
+    clearInterval(timer);
+    window.removeEventListener('pagehide', end);
+  };
+};
