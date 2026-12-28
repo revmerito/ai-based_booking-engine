@@ -107,6 +107,29 @@ class TestDashboardStats:
         # Specifically: the other hotel's PENDING booking must not inflate our count
         # (seeded_hotel has no bookings so the value remains 0 or unchanged)
 
+    async def test_cancelled_bookings_earn_nothing(self, auth_client: AsyncClient, seeded_hotel: Hotel):
+        from tests.conftest import engine
+        from app.core.cache.cache import invalidate_cache
+
+        async def revenue() -> float:
+            invalidate_cache(f"dashboard_stats:{seeded_hotel.id}:*")
+            return (await auth_client.get("/api/v1/dashboard/stats")).json()["today_revenue"]
+
+        before = await revenue()
+        guest_id = str(uuid.uuid4())
+        guest = Guest(id=guest_id, hotel_id=seeded_hotel.id, first_name="C", last_name="G",
+                      email=f"cancel-{uuid.uuid4().hex[:6]}@test.com", phone="9000000002")
+        async with AsyncSession(engine) as session:
+            session.add(guest)
+            await session.commit()
+            for status, amount in ((BookingStatus.CONFIRMED, 700.0), (BookingStatus.CANCELLED, 6600.0),
+                                   (BookingStatus.CANCEL_REQUESTED, 5500.0)):
+                session.add(Booking(id=str(uuid.uuid4()), hotel_id=seeded_hotel.id, guest_id=guest_id,
+                                    booking_number=f"BK{uuid.uuid4().hex[:8].upper()}", check_in=date(2030, 6, 1),
+                                    check_out=date(2030, 6, 2), status=status, total_amount=amount, rooms=[]))
+            await session.commit()
+        assert await revenue() == before + 700.0
+
 
 class TestDashboardRecentBookings:
     async def test_requires_auth(self, client: AsyncClient):
