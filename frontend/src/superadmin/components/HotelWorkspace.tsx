@@ -9,14 +9,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { motion } from 'framer-motion';
 import {
     ArrowLeft, UserCheck, Building2, Calendar, CreditCard,
-    Zap, BrainCircuit, Shield, Globe, Palette, Image, LayoutTemplate,
+    Zap, BrainCircuit, Shield, Globe, Image, LayoutTemplate,
     BarChart3, MessageSquare, XCircle, ShieldCheck, Trash2,
     AlertTriangle, Download, Users, RefreshCw, ServerCrash,
     CheckCircle2, Clock, Activity
 } from 'lucide-react';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/core/api/client';
-import { DASHBOARD_SECTIONS } from '@/core/lib/rolePermissions';
+import { DASHBOARD_SECTIONS, DEFAULT_ROLE_PERMISSIONS } from '@/core/lib/rolePermissions';
 import { DASHBOARD_LOGIN_URL, generatePassword, loginDetailsText } from '@/superadmin/components/loginCredentials';
 import { toast } from 'sonner';
 import { cn } from '@/core/lib/utils';
@@ -37,7 +37,6 @@ const FEATURE_FLAGS = [
     { id: 'feature_guest_bot',      label: 'Guest Bot',          desc: 'Automated guest messaging & responses',    icon: MessageSquare, color: 'text-blue-600 bg-blue-50' },
     { id: 'feature_ai_assistant',   label: 'AI Assistant',       desc: 'Dashboard AI assistant for hotel staff',   icon: BrainCircuit, color: 'text-indigo-600 bg-indigo-50' },
     { id: 'feature_new_booking',    label: 'Booking Engine',     desc: 'Public booking page & widget',             icon: Globe,        color: 'text-indigo-600 bg-indigo-50' },
-    { id: 'feature_color_palette',  label: 'Color Palette',      desc: 'Custom brand colors on booking page',      icon: Palette,      color: 'text-pink-600 bg-pink-50' },
     { id: 'feature_custom_logo',    label: 'Custom Logo',        desc: 'Upload hotel logo on booking widget',      icon: Image,        color: 'text-amber-600 bg-amber-50' },
     { id: 'feature_custom_widget',  label: 'Custom Widget',      desc: 'Advanced widget layout customization',     icon: LayoutTemplate, color: 'text-cyan-600 bg-cyan-50' },
     { id: 'feature_google_ads',     label: 'Google Hotel Ads',   desc: 'Google Hotel Ads XML feed integration',    icon: Globe,        color: 'text-orange-600 bg-orange-50' },
@@ -206,18 +205,8 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
 
     // Permissions state
     const [permissions, setPermissions] = useState<Record<string, string[]>>(() => {
-        return hotel.settings?.role_permissions || {
-            OWNER: [
-                "/dashboard", "/analytics", "/agent", "/rooms", "/rates",
-                "/availability", "/bookings", "/guests", "/payments", "/addons", "/amenities",
-                "/channel-settings", "/integration", "/settings",
-            ],
-            MANAGER: [
-                "/dashboard", "/analytics", "/rooms", "/rates", "/amenities",
-                "/availability", "/bookings", "/guests", "/payments", "/settings",
-            ],
-            STAFF: ["/availability", "/bookings", "/guests"],
-        };
+        // Same defaults the hotel dashboard uses; owners always have everything.
+        return { ...DEFAULT_ROLE_PERMISSIONS, ...hotel.settings?.role_permissions, OWNER: DEFAULT_ROLE_PERMISSIONS.OWNER };
     });
 
     const updatePermissionsMutation = useMutation({
@@ -472,7 +461,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                     <div className="border border-border rounded-2xl p-6 bg-background space-y-6">
                         <div>
                             <h3 className="text-sm font-black text-foreground">Granular Role-Based Permissions</h3>
-                            <p className="text-xs text-muted-foreground mt-1">Configure which pages and sections are accessible by each user role within this hotel property.</p>
+                            <p className="text-xs text-muted-foreground mt-1">Choose what managers and staff can open. Owners always see everything; to hide a section from the owner too, lock it in Features.</p>
                         </div>
 
                         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
@@ -493,6 +482,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                                             type="checkbox"
                                                             className="rounded border-border text-indigo-600 focus:ring-indigo-500 w-3.5 h-3.5"
                                                             checked={hasAccess}
+                                                            disabled={role === 'OWNER'}
                                                             onChange={(e) => {
                                                                 const checked = e.target.checked;
                                                                 setPermissions(prev => {

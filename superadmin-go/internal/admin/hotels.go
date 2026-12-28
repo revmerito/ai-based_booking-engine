@@ -413,10 +413,9 @@ func (s *Server) updateHotel(_ http.ResponseWriter, r *request) (any, error) {
 				if err != nil {
 					return nil, err
 				}
-				if key != "" {
-					if err = storeColumnSecret(ctx, tx, "integration_settings", hotelID, key, "hotel_"+hotelID+"_int_ai_api_key"); err != nil {
-						return nil, err
-					}
+				// An empty key clears the copy too, or the removed key would stay in use.
+				if err = storeColumnSecret(ctx, tx, "integration_settings", hotelID, key, "hotel_"+hotelID+"_int_ai_api_key"); err != nil {
+					return nil, err
 				}
 			}
 		}

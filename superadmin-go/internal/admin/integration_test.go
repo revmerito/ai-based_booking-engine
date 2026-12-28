@@ -339,6 +339,12 @@ func TestListAndUpdateHotelKeepsSecretsInVault(t *testing.T) {
 	if f.scalar(`SELECT ai_provider FROM integration_settings WHERE hotel_id='h1'`) != "openai" || f.scalar(`SELECT ai_api_key_vault_id IS NOT NULL FROM integration_settings WHERE hotel_id='h1'`) != true {
 		t.Fatal("AI config not mirrored to integration_settings")
 	}
+	if code, body, _ = f.do("PATCH", "/api/v1/superadmin/hotels/h1", admin, map[string]any{"ai_api_key": secretClear}); code != 200 || body["ai_api_key_set"] != false {
+		t.Fatalf("clear ai key %d %v", code, body)
+	}
+	if f.scalar(`SELECT ai_api_key IS NULL AND ai_api_key_vault_id IS NULL FROM integration_settings WHERE hotel_id='h1'`) != true {
+		t.Fatal("removed AI key is still used from integration_settings")
+	}
 	desc := f.scalar(`SELECT description FROM audit_logs WHERE action='UPDATE_HOTEL'`).(string)
 	if !strings.Contains(desc, "razorpay_key_secret: <updated>") || strings.Contains(desc, "new-razor-secret") || strings.Contains(desc, "sk-test") {
 		t.Fatalf("audit description %q", desc)

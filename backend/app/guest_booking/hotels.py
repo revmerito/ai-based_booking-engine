@@ -259,7 +259,8 @@ async def get_widget_config(hotel_slug: str, session: DbSession):
         # be a remote-code-execution sink in every guest's widget).
         "widget_custom_css": _sanitize_widget_css(getattr(settings, 'widget_custom_css', '') if settings else ''),
         "allowed_domains": allowed_domains,
-        "widget_enabled": widget_enabled,
+        # The Booking Engine switch in Super Admin turns the widget off as well.
+        "widget_enabled": widget_enabled and hotel.feature_new_booking is not False,
         # The chat button is hidden when the plan has no guest bot.
         "guest_bot_enabled": bool(hotel.feature_guest_bot),
         "min_nights": getattr(settings, 'widget_min_nights', 1) if settings else 1,
