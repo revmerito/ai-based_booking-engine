@@ -17,6 +17,9 @@ from app.core.cache.cache import cache_response
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
+# A cancelled booking earns nothing. Same rule as Analytics.
+_NOT_EARNING = [BookingStatus.CANCELLED, BookingStatus.CANCEL_REQUESTED]
+
 
 @router.get("/stats")
 @cache_response(expire=300, key_prefix="dashboard_stats")
@@ -48,7 +51,8 @@ async def get_dashboard_stats(current_user: CurrentUser, session: DbSession):
         ).label('occupancy_today'),
 
         func.sum(Booking.total_amount).filter(
-            Booking.created_at >= start_of_day
+            Booking.created_at >= start_of_day,
+            Booking.status.notin_(_NOT_EARNING)
         ).label('revenue_today'),
 
         func.count(Booking.id).filter(
@@ -63,7 +67,8 @@ async def get_dashboard_stats(current_user: CurrentUser, session: DbSession):
 
         func.sum(Booking.total_amount).filter(
             Booking.created_at >= start_of_yest,
-            Booking.created_at < start_of_day
+            Booking.created_at < start_of_day,
+            Booking.status.notin_(_NOT_EARNING)
         ).label('revenue_yest'),
 
         func.count(Booking.id).filter(
