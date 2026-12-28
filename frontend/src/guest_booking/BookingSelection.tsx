@@ -33,6 +33,9 @@ import { useCurrencyConverter, useGuestPreferences } from '@/core/contexts/Guest
 
 // Extracted Booking Sub-Components
 import { RoomSearchHeader } from '@/guest_booking/components/public/booking/RoomSearchHeader';
+import { FlexibleDatesStrip } from '@/guest_booking/components/public/booking/FlexibleDatesStrip';
+import { parseDay } from '@/guest_booking/dates';
+import { validatePromo, type PromoStatus } from '@/guest_booking/promo';
 import { RoomFiltersSort } from '@/guest_booking/components/public/booking/RoomFiltersSort';
 import { RoomCard, PackageCard } from '@/guest_booking/components/public/booking/RoomCard';
 import { BookingCartSheet } from '@/guest_booking/components/public/booking/BookingCartSheet';
@@ -89,6 +92,8 @@ export default function BookingSelection() {
     const [adults, setAdults] = useState(2);
     const [children, setChildren] = useState(0);
     const [promoCode, setPromoCode] = useState('');
+    // Result of checking the searched code; null while unchecked.
+    const [promoStatus, setPromoStatus] = useState<PromoStatus | null>(null);
     const [isCalendarOpen, setIsCalendarOpen] = useState(false);
     const [isGuestOpen, setIsGuestOpen] = useState(false);
     const [flexibleDates, setFlexibleDates] = useState(false);
@@ -538,10 +543,10 @@ export default function BookingSelection() {
 
     useEffect(() => {
         const state = location.state as any;
-        if (checkIn) setCheckInDate(new Date(checkIn));
+        if (checkIn) setCheckInDate(parseDay(checkIn));
         else if (state?.checkInDate) setCheckInDate(new Date(state.checkInDate));
 
-        if (checkOut) setCheckOutDate(new Date(checkOut));
+        if (checkOut) setCheckOutDate(parseDay(checkOut));
         else if (state?.checkOutDate) setCheckOutDate(new Date(state.checkOutDate));
 
         if (paramRooms) setRoomsCount(parseInt(paramRooms));
@@ -552,19 +557,38 @@ export default function BookingSelection() {
         if (urlPromo) setPromoCode(urlPromo);
     }, [checkIn, checkOut, paramGuests, paramAdults, paramChildren, paramRooms, urlPromo, location.state]);
 
-    const handleSearch = () => {
-        if (!hotelSlug || !checkInDate || !checkOutDate) return;
+    // Tell the guest straight away whether the code they searched with works.
+    useEffect(() => {
+        setPromoStatus(null);
+        if (!urlPromo || !hotel?.id) return;
+        let cancelled = false;
+        validatePromo(urlPromo, hotel.id)
+            .then(status => { if (!cancelled) setPromoStatus(status); })
+            .catch(() => { /* checkout checks the code again */ });
+        return () => { cancelled = true; };
+    }, [urlPromo, hotel?.id]);
+
+    // Only about the code currently in the box, not one the guest has since edited.
+    const currentPromoStatus = promoStatus?.code === promoCode.trim() ? promoStatus : null;
+    const checkoutPromo = currentPromoStatus?.valid === false ? undefined : promoCode.trim() || undefined;
+
+    const searchDates = (from: Date, to: Date) => {
+        if (!hotelSlug) return;
         const totalGuests = adults + children;
         const params = new URLSearchParams({
-            check_in: format(checkInDate, 'yyyy-MM-dd'),
-            check_out: format(checkOutDate, 'yyyy-MM-dd'),
+            check_in: format(from, 'yyyy-MM-dd'),
+            check_out: format(to, 'yyyy-MM-dd'),
             guests: totalGuests.toString(),
             adults: adults.toString(),
             children: children.toString(),
             rooms: roomsCount.toString(),
-            promo_code: promoCode
+            promo_code: promoCode.trim()
         });
         navigate(`/book/${hotelSlug}/rooms?${params.toString()}`);
+    };
+
+    const handleSearch = () => {
+        if (checkInDate && checkOutDate) searchDates(checkInDate, checkOutDate);
     };
 
     // Which room_type_ids are currently refreshing their rates (shimmer state)
@@ -913,10 +937,17 @@ export default function BookingSelection() {
                 guest_prefill: isLoyaltyChecked ? {
                     email: loyaltyEmail
                 } : undefined,
-                claimedOffers: Array.from(claimedOffers)
+                claimedOffers: Array.from(claimedOffers),
+                promoCode: checkoutPromo
             }
         });
     };
+
+    // The Packages tab is only useful when this hotel has a package for the stay.
+    const hasPackages = rooms.some(r => (r.rate_options || []).some(o => o.is_package));
+    useEffect(() => {
+        if (!isLoading && !hasPackages) setSearchType('room');
+    }, [isLoading, hasPackages]);
 
     // STAAH Starting Rate Calculation
     const startingRoom = useMemo(() => {
@@ -1116,9 +1147,25 @@ export default function BookingSelection() {
                     minNights={hotel?.settings?.min_nights ?? 1}
                     advancePurchaseDays={hotel?.settings?.advance_purchase_days ?? 0}
                     showPromoCode={hotel?.settings?.widget_show_promo !== false}
-                    showPackages={hotel?.settings?.widget_show_packages !== false}
+                    promoStatus={currentPromoStatus}
+                    showPackages={hasPackages && hotel?.settings?.widget_show_packages !== false}
                     showFlexibleDates={hotel?.settings?.widget_show_flexible_dates !== false}
                 />
+
+                {flexibleDates && hotelSlug && hotel && hotel.settings?.widget_show_flexible_dates !== false && (
+                    <FlexibleDatesStrip
+                        hotelSlug={hotelSlug}
+                        checkIn={checkIn}
+                        checkOut={checkOut}
+                        adults={Number(paramAdults) || adults}
+                        children={Number(paramChildren) || 0}
+                        rooms={Number(paramRooms) || 1}
+                        advancePurchaseDays={hotel.settings?.advance_purchase_days ?? 0}
+                        formatCurrency={formatCurrency}
+                        themeColor={themeColor}
+                        onPick={searchDates}
+                    />
+                )}
 
                 {/* Loyalty Program Member Verification Banner — only when the hotel
                     (or its chain) has an active program, shown under its own name. */}
@@ -1585,6 +1632,7 @@ export default function BookingSelection() {
                 children={children}
                 hotel={hotel}
                 claimedOffers={claimedOffers}
+                promoCode={checkoutPromo}
             />
 
             <RateSelectDialog

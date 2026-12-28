@@ -57,3 +57,48 @@ async def test_create_promo_ignores_client_owned_fields(auth_client, seeded_user
     body = res.json()
     assert body["current_usage"] == 0
     assert body["hotel_id"] == seeded_user.hotel_id
+
+
+async def _add(*rows):
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from app.core.db.database import engine
+
+    async with AsyncSession(engine) as session:
+        session.add_all(rows)
+        await session.commit()
+
+
+async def _validate(client, code, hotel_id):
+    res = await client.post("/api/v1/promos/validate", json={
+        "code": code, "hotel_id": hotel_id, "booking_amount": 1000,
+    })
+    assert res.status_code == 200, res.text
+    return res.json()
+
+
+@pytest.mark.asyncio
+async def test_validate_rejects_another_hotels_code(client, seeded_hotel):
+    # Both hotels are outside any chain; a NULL chain must not link them.
+    from app.brand_console.hotel import Hotel
+    from app.rate_plans.promo import PromoCode
+
+    await _add(Hotel(id="promo-other", name="Other", slug="promo-other"))
+    await _add(PromoCode(hotel_id="promo-other", code="OTHERONLY", discount_value=50))
+    assert (await _validate(client, "OTHERONLY", seeded_hotel.id))["valid"] is False
+    own = await _validate(client, "OTHERONLY", "promo-other")
+    assert own["valid"] is True and own["discount"] == 500
+
+
+@pytest.mark.asyncio
+async def test_validate_accepts_code_shared_by_hotel_and_chain(client):
+    from app.brand_console.hotel import Hotel
+    from app.rate_plans.promo import PromoCode
+    from app.superadmin.chains.chain import Chain
+
+    await _add(Chain(id="promo-chain", name="Promo Chain", slug="promo-chain"))
+    await _add(Hotel(id="promo-member", name="Member", slug="promo-member", chain_id="promo-chain"))
+    await _add(
+        PromoCode(hotel_id="promo-member", code="BOTH", discount_value=10),
+        PromoCode(chain_id="promo-chain", code="BOTH", discount_value=10),
+    )
+    assert (await _validate(client, "BOTH", "promo-member"))["valid"] is True

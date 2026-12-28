@@ -93,13 +93,19 @@ async def validate_promo(
     hotel_res = await session.execute(select(Hotel.chain_id).where(Hotel.id == hotel_id))
     chain_id = hotel_res.scalar_one_or_none()
 
+    # A hotel outside any chain must only match its own codes: comparing with a
+    # NULL chain_id would match every other hotel's codes too.
+    scope = PromoCode.hotel_id == hotel_id
+    if chain_id:
+        scope = or_(scope, PromoCode.chain_id == chain_id)
     query = select(PromoCode).where(
         PromoCode.code == code,
-        or_(PromoCode.hotel_id == hotel_id, PromoCode.chain_id == chain_id),
+        scope,
         PromoCode.is_active == True
-    )
+    ).order_by(PromoCode.id)
     result = await session.execute(query)
-    promo = result.scalar_one_or_none()
+    # The hotel and its chain may both use the same code.
+    promo = result.scalars().first()
     
     if not promo:
         return {"valid": False, "message": "Invalid coupon code", "discount": 0}

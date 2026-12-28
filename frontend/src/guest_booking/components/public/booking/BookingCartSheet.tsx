@@ -36,6 +36,7 @@ interface BookingCartSheetProps {
     children: number;
     hotel?: Hotel | null;
     claimedOffers?: Set<string>;
+    promoCode?: string;
 }
 
 export function BookingCartSheet({
@@ -53,6 +54,7 @@ export function BookingCartSheet({
     children,
     hotel,
     claimedOffers,
+    promoCode,
 }: BookingCartSheetProps) {
     const handleCheckout = () => {
         setIsCartSheetOpen(false);
@@ -73,7 +75,8 @@ export function BookingCartSheet({
                 // Without this, an offer claimed on the rooms page never reaches the
                 // booking-creation request when checking out via the cart drawer, so
                 // the guest never actually receives a discount they were promised.
-                claimedOffers: claimedOffers ? Array.from(claimedOffers) : []
+                claimedOffers: claimedOffers ? Array.from(claimedOffers) : [],
+                promoCode
             }
         });
     };
