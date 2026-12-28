@@ -79,7 +79,10 @@ export const useGuestPreferences = () => {
 
 // Hook for converting prices
 export const useCurrencyConverter = () => {
-    const { guestCurrency, exchangeRates, baseCurrency } = useGuestPreferences();
+    const { guestCurrency: wantedCurrency, exchangeRates, baseCurrency } = useGuestPreferences();
+    // Without a rate the amount can't be converted, so keep the hotel's currency:
+    // never show ₹4,000 as $4,000.
+    const guestCurrency = wantedCurrency === baseCurrency || exchangeRates?.[wantedCurrency] ? wantedCurrency : baseCurrency;
     
     const convert = (amount: number, fromCurrency?: string): number => {
         if (!exchangeRates) return amount; 
@@ -95,7 +98,7 @@ export const useCurrencyConverter = () => {
     }
     
     const format = (amount: number | null | undefined, fromCurrency?: string) => {
-        if (amount === null || amount === undefined || isNaN(amount)) return '₹0';
+        if (amount === null || amount === undefined || isNaN(amount)) amount = 0;
         const converted = convert(amount, fromCurrency);
         const formatOptions: Intl.NumberFormatOptions = {
             style: 'currency',
@@ -111,7 +114,7 @@ export const useCurrencyConverter = () => {
     }
 
     const formatBaseCurrency = (amount: number | null | undefined) => {
-        if (amount === null || amount === undefined || isNaN(amount)) return '₹0';
+        if (amount === null || amount === undefined || isNaN(amount)) amount = 0;
         const formatOptions: Intl.NumberFormatOptions = {
             style: 'currency',
             currency: baseCurrency,

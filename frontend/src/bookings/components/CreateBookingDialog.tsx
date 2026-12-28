@@ -35,6 +35,7 @@ import { Badge } from '@/components/ui/badge';
 import { cn } from '@/core/lib/utils';
 import { useToast } from '@/core/hooks/use-toast';
 import { apiClient } from '@/core/api/client';
+import { useMoney } from '@/core/hooks/useMoney';
 
 const BOOKING_SOURCES = [
     { value: 'walk_in',     label: '🚶 Walk-in',              color: 'bg-orange-100 text-orange-700' },
@@ -75,6 +76,7 @@ interface CreateBookingDialogProps {
 }
 
 export function CreateBookingDialog({ onSuccess }: CreateBookingDialogProps) {
+    const { money, symbol } = useMoney();
     const { hotel, user } = useAuth();
     const isLocked = hotel?.feature_new_booking === false && user?.role !== 'SUPER_ADMIN';
     const [open, setOpen] = useState(false);
@@ -327,7 +329,7 @@ export function CreateBookingDialog({ onSuccess }: CreateBookingDialogProps) {
                                         <SelectContent>
                                             {roomTypes.map((room) => (
                                                 <SelectItem key={room.id} value={room.id}>
-                                                    {room.name} — ₹{room.base_price.toLocaleString('en-IN')}/night
+                                                    {room.name} — {money(room.base_price)}/night
                                                 </SelectItem>
                                             ))}
                                         </SelectContent>
@@ -416,7 +418,7 @@ export function CreateBookingDialog({ onSuccess }: CreateBookingDialogProps) {
                             name="pricePerNight"
                             render={({ field }) => (
                                 <FormItem>
-                                    <FormLabel>Price Per Night (₹)</FormLabel>
+                                    <FormLabel>Price Per Night ({symbol})</FormLabel>
                                     <FormControl>
                                         <Input type="number" {...field} />
                                     </FormControl>

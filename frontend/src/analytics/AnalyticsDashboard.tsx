@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { motion } from 'framer-motion';
+import { useMoney } from '@/core/hooks/useMoney';
 
 interface AnalyticsData {
   total_visitors: number;
@@ -162,13 +163,14 @@ const EmptyState: React.FC<{ message: string }> = ({ message }) => (
 );
 
 const CustomTooltip = ({ active, payload, label }: any) => {
+  const { money } = useMoney();
   if (active && payload && payload.length) {
     return (
       <div className="bg-slate-900 text-white text-xs font-semibold rounded-xl px-4 py-3 shadow-xl">
         <p className="text-muted-foreground mb-2">{label}</p>
         {payload.map((p: any) => (
           <p key={p.dataKey} style={{ color: p.color }}>
-            {p.name}: {typeof p.value === 'number' && p.name?.includes('₹') ? `₹${p.value.toLocaleString()}` : p.value}
+            {p.name}: {typeof p.value === 'number' && p.dataKey === 'revenue' ? money(p.value) : p.value}
           </p>
         ))}
       </div>
@@ -180,6 +182,7 @@ const CustomTooltip = ({ active, payload, label }: any) => {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export const AnalyticsDashboard: React.FC = () => {
+  const { currency, money } = useMoney();
   const [days, setDays] = useState(30);
   const [liveEvents, setLiveEvents] = useState<LiveEvent[]>([]);
   const [activeUsers, setActiveUsers] = useState<number>(0);
@@ -303,7 +306,7 @@ export const AnalyticsDashboard: React.FC = () => {
           ['Total Visitors', fullData.total_visitors],
           ['Total Bookings', fullData.total_bookings],
           ['Conversion Rate (%)', fullData.conversion_rate],
-          ['Total Revenue (INR)', fullData.revenue_total],
+          ['Total Revenue (' + currency + ')', fullData.revenue_total],
           ['Avg Daily Rate (ADR)', fullData.avg_daily_rate],
           ['RevPAR', fullData.rev_par],
           ['Occupancy Rate (%)', fullData.occupancy_rate],
@@ -312,8 +315,8 @@ export const AnalyticsDashboard: React.FC = () => {
           ['Commission Saved', fullData.commission_saved ?? 0],
           ['Total Cancellations', fullData.cancellations_count ?? 0],
           ['Cancellation Rate (%)', fullData.cancellation_rate ?? 0],
-          ['Lost Revenue (INR)', fullData.lost_revenue ?? 0],
-          ['Cancellation Fees Collected (INR)', fullData.cancellation_fees_collected ?? 0],
+          ['Lost Revenue (' + currency + ')', fullData.lost_revenue ?? 0],
+          ['Cancellation Fees Collected (' + currency + ')', fullData.cancellation_fees_collected ?? 0],
         ];
         const csvContent = 'data:text/csv;charset=utf-8,' + rows.map(e => e.join(',')).join('\n');
         const link = document.createElement('a');
@@ -437,8 +440,8 @@ export const AnalyticsDashboard: React.FC = () => {
           >
             <KPICard
               label="Total Revenue"
-              value={`₹${(kpis?.revenue_total || 0).toLocaleString('en-IN')}`}
-              sub={`ADR: ₹${(kpis?.avg_daily_rate || 0).toLocaleString('en-IN')}`}
+              value={money(kpis?.revenue_total || 0)}
+              sub={`ADR: ${money(kpis?.avg_daily_rate || 0)}`}
               icon={<DollarSign className="w-4 h-4" />}
               accent="text-indigo-700"
             />
@@ -459,7 +462,7 @@ export const AnalyticsDashboard: React.FC = () => {
             <KPICard
               label="Occupancy Rate"
               value={`${kpis?.occupancy_rate || 0}%`}
-              sub={`RevPAR: ₹${(kpis?.rev_par || 0).toLocaleString('en-IN')}`}
+              sub={`RevPAR: ${money(kpis?.rev_par || 0)}`}
               icon={<Bed className="w-4 h-4" />}
               accent="text-foreground"
             />
@@ -518,7 +521,7 @@ export const AnalyticsDashboard: React.FC = () => {
                         <YAxis yAxisId="right" orientation="right" stroke="#94a3b8" fontSize={11} tickLine={false} axisLine={false} dx={4} />
                         <Tooltip content={<CustomTooltip />} cursor={{ stroke: '#e2e8f0', strokeWidth: 1, strokeDasharray: '4 4' }} />
                         <Area yAxisId="left" type="monotone" name="Visitors" dataKey="visitors" stroke="#6366f1" strokeWidth={2.5} fill="url(#gVisitors)" dot={false} />
-                        <Area yAxisId="right" type="monotone" name="Revenue (₹)" dataKey="revenue" stroke="#10b981" strokeWidth={2.5} fill="url(#gRevenue)" dot={false} />
+                        <Area yAxisId="right" type="monotone" name="Revenue" dataKey="revenue" stroke="#10b981" strokeWidth={2.5} fill="url(#gRevenue)" dot={false} />
                       </AreaChart>
                     </ResponsiveContainer>
                   </div>
@@ -605,7 +608,7 @@ export const AnalyticsDashboard: React.FC = () => {
                             <span className="font-semibold text-foreground">{ev.message}</span>
                           </div>
                           <div className="flex items-center gap-2 shrink-0 ml-2">
-                            {ev.amount && <span className="font-black text-emerald-600">₹{ev.amount.toLocaleString()}</span>}
+                            {ev.amount && <span className="font-black text-emerald-600">{money(ev.amount)}</span>}
                             <span className="text-muted-foreground font-medium">{ev.timestamp}</span>
                           </div>
                         </motion.div>
@@ -667,9 +670,9 @@ export const AnalyticsDashboard: React.FC = () => {
             ) : (
               <>
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-                  <KPICard label="RevPAR" value={`₹${(revenueData.rev_par || 0).toLocaleString('en-IN')}`} sub="Revenue per available room" icon={<Bed className="w-4 h-4" />} />
+                  <KPICard label="RevPAR" value={money(revenueData.rev_par || 0)} sub="Revenue per available room" icon={<Bed className="w-4 h-4" />} />
                   <KPICard label="Avg Occupancy" value={`${revenueData.occupancy_rate || 0}%`} sub="Rooms booked vs total capacity" icon={<PieIcon className="w-4 h-4" />} accent={revenueData.occupancy_rate > 60 ? 'text-emerald-600' : 'text-amber-600'} />
-                  <KPICard label="Commission Saved" value={`₹${(revenueData.commission_saved || 0).toLocaleString('en-IN')}`} sub="vs 15% OTA commission" icon={<TrendingUp className="w-4 h-4" />} accent="text-emerald-600" />
+                  <KPICard label="Commission Saved" value={money(revenueData.commission_saved || 0)} sub="vs 15% OTA commission" icon={<TrendingUp className="w-4 h-4" />} accent="text-emerald-600" />
                   <KPICard
                     label="Daily Pace"
                     value={`${revenueData.pickup_stats?.today || 0} bookings`}
@@ -691,7 +694,7 @@ export const AnalyticsDashboard: React.FC = () => {
                                 <Cell key={idx} fill={CHART_COLORS[idx % CHART_COLORS.length]} />
                               ))}
                             </Pie>
-                            <Tooltip formatter={(v: number) => [`₹${v.toLocaleString()}`, 'Revenue']} contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.1)', fontSize: '12px' }} />
+                            <Tooltip formatter={(v: number) => [money(v), 'Revenue']} contentStyle={{ borderRadius: '12px', border: 'none', boxShadow: '0 10px 25px -5px rgb(0 0 0 / 0.1)', fontSize: '12px' }} />
                             <Legend iconType="circle" iconSize={8} wrapperStyle={{ fontSize: '12px', fontWeight: 600 }} />
                           </PieChart>
                         </ResponsiveContainer>
@@ -839,7 +842,7 @@ export const AnalyticsDashboard: React.FC = () => {
                       </div>
                       <div className="bg-emerald-600/20 rounded-xl p-3 border border-emerald-500/20 col-span-2">
                         <p className="text-[10px] font-bold text-emerald-300 uppercase">AI Revenue Generated</p>
-                        <p className="text-xl font-black text-emerald-400 mt-1">₹{(aiData.ai_revenue || 0).toLocaleString('en-IN')}</p>
+                        <p className="text-xl font-black text-emerald-400 mt-1">{money(aiData.ai_revenue || 0)}</p>
                       </div>
                     </div>
                   </div>
@@ -1020,14 +1023,14 @@ export const AnalyticsDashboard: React.FC = () => {
                   />
                   <KPICard
                     label="Lost Revenue"
-                    value={`₹${(cancellationsData.lost_revenue || 0).toLocaleString('en-IN')}`}
+                    value={money(cancellationsData.lost_revenue || 0)}
                     sub="From cancelled stays"
                     icon={<TrendingDown className="w-4 h-4 text-red-500" />}
                     accent="text-red-600"
                   />
                   <KPICard
                     label="Cancellation Fees Retained"
-                    value={`₹${(cancellationsData.cancellation_fees_collected || 0).toLocaleString('en-IN')}`}
+                    value={money(cancellationsData.cancellation_fees_collected || 0)}
                     sub="Late cancellation penalties"
                     icon={<DollarSign className="w-4 h-4 text-emerald-500" />}
                     accent="text-emerald-600"
@@ -1086,14 +1089,14 @@ export const AnalyticsDashboard: React.FC = () => {
                           <p className="text-sm font-semibold text-foreground">Gross Lost Revenue</p>
                           <p className="text-xs text-muted-foreground">Total value of all cancelled bookings</p>
                         </div>
-                        <span className="font-black text-red-600 text-base">₹{(cancellationsData.lost_revenue || 0).toLocaleString('en-IN')}</span>
+                        <span className="font-black text-red-600 text-base">{money(cancellationsData.lost_revenue || 0)}</span>
                       </div>
                       <div className="flex justify-between items-center py-3 border-b border-dashed border-border">
                         <div>
                           <p className="text-sm font-semibold text-foreground">Fees Retained</p>
                           <p className="text-xs text-muted-foreground">Late cancellation penalties collected</p>
                         </div>
-                        <span className="font-black text-emerald-600 text-base">₹{(cancellationsData.cancellation_fees_collected || 0).toLocaleString('en-IN')}</span>
+                        <span className="font-black text-emerald-600 text-base">{money(cancellationsData.cancellation_fees_collected || 0)}</span>
                       </div>
                       <div className="flex justify-between items-center py-3">
                         <div>
@@ -1101,13 +1104,13 @@ export const AnalyticsDashboard: React.FC = () => {
                           <p className="text-xs text-muted-foreground">After deducting fees retained</p>
                         </div>
                         <span className="font-black text-slate-700 dark:text-slate-300 text-base">
-                          ₹{Math.max(0, (cancellationsData.lost_revenue || 0) - (cancellationsData.cancellation_fees_collected || 0)).toLocaleString('en-IN')}
+                          {money(Math.max(0, (cancellationsData.lost_revenue || 0) - (cancellationsData.cancellation_fees_collected || 0)))}
                         </span>
                       </div>
                       {(cancellationsData.cancellation_rate || 0) > 15 && (
                         <div className="mt-2 p-3 bg-red-50 dark:bg-red-900/10 border border-red-200 dark:border-red-800 rounded-xl">
                           <p className="text-xs font-bold text-red-700 dark:text-red-400">
-                            ⚠ High cancellation rate detected. Implementing non-refundable rates could recover up to ₹{Math.round((cancellationsData.lost_revenue || 0) * 0.4).toLocaleString('en-IN')} in revenue.
+                            ⚠ High cancellation rate detected. Implementing non-refundable rates could recover up to {money(Math.round((cancellationsData.lost_revenue || 0) * 0.4))} in revenue.
                           </p>
                         </div>
                       )}

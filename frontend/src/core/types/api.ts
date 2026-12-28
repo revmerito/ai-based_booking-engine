@@ -54,6 +54,7 @@ export interface Hotel {
   contact: ContactInfo;
   settings: HotelSettings;
   photos: RoomPhoto[];
+  videos?: { id?: string; url: string; type?: string; mime?: string }[];
   amenities: string[];
   feature_ai_agent?: boolean;
   feature_guest_bot?: boolean;

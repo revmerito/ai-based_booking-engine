@@ -26,6 +26,7 @@ import { Label } from '@/components/ui/label';
 import { PageShell } from '@/components/layout/PageShell';
 import { toast } from 'sonner';
 import { apiClient } from '@/core/api/client';
+import { useMoney } from '@/core/hooks/useMoney';
 
 interface RateShopperRecord {
   "Hotel Name": string;
@@ -53,6 +54,7 @@ export interface Competitor {
 }
 
 export default function RateShopper() {
+  const { money } = useMoney();
   const [selectedHotel, setSelectedHotel] = useState<string>('All');
   const [showAddForm, setShowAddForm] = useState(false);
   const [newCompName, setNewCompName] = useState('');
@@ -194,7 +196,7 @@ export default function RateShopper() {
           </CardHeader>
           <CardContent>
             <div className="text-2xl font-black text-green-600">
-              {lowestRate > 0 ? `₹${lowestRate.toLocaleString('en-IN')}` : 'N/A'}
+              {lowestRate > 0 ? money(lowestRate) : 'N/A'}
             </div>
             <p className="text-[10px] text-muted-foreground mt-0.5">Starting competitor base price</p>
           </CardContent>
@@ -463,22 +465,22 @@ export default function RateShopper() {
 
                             {/* EP rate cell */}
                             <TableCell className="text-center">
-                              {renderPriceCell(r["EP (Base)"], r["EP (Total)"], isSoldOut)}
+                              {renderPriceCell(money, r["EP (Base)"], r["EP (Total)"], isSoldOut)}
                             </TableCell>
 
                             {/* CP rate cell */}
                             <TableCell className="text-center">
-                              {renderPriceCell(r["CP (Base)"], r["CP (Total)"], isSoldOut)}
+                              {renderPriceCell(money, r["CP (Base)"], r["CP (Total)"], isSoldOut)}
                             </TableCell>
 
                             {/* MAP rate cell */}
                             <TableCell className="text-center">
-                              {renderPriceCell(r["MAP (Base)"], r["MAP (Total)"], isSoldOut)}
+                              {renderPriceCell(money, r["MAP (Base)"], r["MAP (Total)"], isSoldOut)}
                             </TableCell>
 
                             {/* AP rate cell */}
                             <TableCell className="text-center">
-                              {renderPriceCell(r["AP (Base)"], r["AP (Total)"], isSoldOut)}
+                              {renderPriceCell(money, r["AP (Base)"], r["AP (Total)"], isSoldOut)}
                             </TableCell>
                           </TableRow>
                         );
@@ -496,7 +498,7 @@ export default function RateShopper() {
 }
 
 // Helpers
-function renderPriceCell(base: string, total: string, isSoldOut: boolean) {
+function renderPriceCell(money: (amount: number) => string, base: string, total: string, isSoldOut: boolean) {
   if (isSoldOut) {
     return (
       <Badge variant="outline" className="bg-red-50 text-red-600 border-red-100 text-[10px]">
@@ -516,11 +518,11 @@ function renderPriceCell(base: string, total: string, isSoldOut: boolean) {
   return (
     <div className="inline-flex flex-col items-center">
       <span className="text-xs font-black text-foreground">
-        ₹{bVal.toLocaleString('en-IN')}
+        {money(bVal)}
       </span>
       {tax > 0 && (
         <span className="text-[9px] text-muted-foreground">
-          +₹{tax.toLocaleString('en-IN')} tax
+          +{money(tax)} tax
         </span>
       )}
     </div>

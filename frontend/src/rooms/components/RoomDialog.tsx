@@ -41,6 +41,7 @@ import { useToast } from '@/core/hooks/use-toast';
 import { RoomImageUploader } from './RoomImageUploader';
 import { VideoUploader, MediaVideo } from '@/components/common/VideoUploader';
 import { cn } from '@/core/lib/utils';
+import { useMoney } from '@/core/hooks/useMoney';
 
 const roomSchema = z.object({
     name: z.string().min(2, 'Name must be at least 2 characters'),
@@ -92,6 +93,7 @@ interface RoomDialogProps {
 }
 
 export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomDialogProps) {
+    const { symbol } = useMoney();
     const navigate = useNavigate();
     const { toast } = useToast();
     const isEditing = !!initialData;
@@ -492,7 +494,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                         <FormLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Room Rate (Base) *</FormLabel>
                                                         <FormControl>
                                                             <div className="relative">
-                                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-bold">₹</span>
+                                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-bold">{symbol}</span>
                                                                 <Input type="number" className="h-11 rounded-xl border-border pl-7" {...field} />
                                                             </div>
                                                         </FormControl>
@@ -508,7 +510,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                         <FormLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Original Price (MRP)</FormLabel>
                                                         <FormControl>
                                                             <div className="relative">
-                                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-bold">₹</span>
+                                                                <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm font-bold">{symbol}</span>
                                                                 <Input type="number" placeholder="Optional..." className="h-11 rounded-xl border-border pl-7" {...field} value={field.value ?? ''} />
                                                             </div>
                                                         </FormControl>
@@ -587,7 +589,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                 name="extra_adult_price"
                                                 render={({ field }) => (
                                                     <FormItem>
-                                                        <FormLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Extra Adult (₹)</FormLabel>
+                                                        <FormLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Extra Adult ({symbol})</FormLabel>
                                                         <FormControl>
                                                             <Input type="number" className="h-11 rounded-xl border-border" {...field} />
                                                         </FormControl>
@@ -600,7 +602,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                 name="extra_child_price"
                                                 render={({ field }) => (
                                                     <FormItem>
-                                                        <FormLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Extra Child (₹)</FormLabel>
+                                                        <FormLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Extra Child ({symbol})</FormLabel>
                                                         <FormControl>
                                                             <Input type="number" className="h-11 rounded-xl border-border" {...field} />
                                                         </FormControl>
@@ -613,7 +615,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                                 name="extra_person_price"
                                                 render={({ field }) => (
                                                     <FormItem>
-                                                        <FormLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Extra Person (₹)</FormLabel>
+                                                        <FormLabel className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Extra Person ({symbol})</FormLabel>
                                                         <FormControl>
                                                             <Input type="number" className="h-11 rounded-xl border-border" {...field} />
                                                         </FormControl>

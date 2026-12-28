@@ -37,10 +37,13 @@ import { PageShell } from '@/components/layout/PageShell';
 import { AIAgentTab } from './components/AIAgentTab';
 import { GoogleHotelAdsTab } from './components/GoogleHotelAdsTab';
 
+const TABS = ['hotel', 'team', 'notifications', 'promos', 'branding', 'email', 'policies', 'gallery', 'google-hotel-ads'];
+
 export function SettingsPage() {
   const { tab } = useParams<{ tab?: string }>();
   const navigate = useNavigate();
-  const activeTab = tab || 'hotel';
+  // An old or mistyped link opens the hotel profile, not an empty page.
+  const activeTab = tab && TABS.includes(tab) ? tab : 'hotel';
 
   const { hotel, user, setHotel } = useAuth();
   const { toast } = useToast();

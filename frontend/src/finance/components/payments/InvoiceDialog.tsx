@@ -9,6 +9,7 @@ import {
 import { Button } from '@/components/ui/button';
 import { Printer, Download } from 'lucide-react';
 import { format } from 'date-fns';
+import { useMoney } from '@/core/hooks/useMoney';
 
 interface InvoiceDialogProps {
     open: boolean;
@@ -17,6 +18,7 @@ interface InvoiceDialogProps {
 }
 
 export function InvoiceDialog({ open, onOpenChange, payment }: InvoiceDialogProps) {
+    const { money } = useMoney();
     const invoiceRef = useRef<HTMLDivElement>(null);
 
     if (!payment) return null;
@@ -60,13 +62,7 @@ export function InvoiceDialog({ open, onOpenChange, payment }: InvoiceDialogProp
         printWindow.close();
     };
 
-    const formatCurrency = (amount: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0,
-        }).format(amount);
-    };
+    const formatCurrency = money;
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>

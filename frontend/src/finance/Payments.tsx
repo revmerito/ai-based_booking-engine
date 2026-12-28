@@ -31,6 +31,7 @@ import { Payment } from '@/core/types/api';
 import { InvoiceDialog } from '@/finance/components/payments/InvoiceDialog';
 import { useToast } from '@/core/hooks/use-toast';
 import { PageShell } from '@/components/layout/PageShell';
+import { useMoney } from '@/core/hooks/useMoney';
 
 const statusConfig: Record<string, { label: string; variant: 'default' | 'secondary' | 'destructive' | 'outline' }> = {
   completed: { label: 'Completed', variant: 'default' },
@@ -47,6 +48,7 @@ interface PaymentWithDetails extends Payment {
 }
 
 export function PaymentsPage() {
+  const { money } = useMoney();
   const [payments, setPayments] = useState<PaymentWithDetails[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -83,13 +85,7 @@ export function PaymentsPage() {
     setIsInvoiceOpen(true);
   };
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(amount);
-  };
+  const formatCurrency = money;
 
   const filteredPayments = payments.filter(payment => {
     const matchesSearch =

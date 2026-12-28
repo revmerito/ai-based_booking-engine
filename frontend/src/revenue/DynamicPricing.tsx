@@ -16,6 +16,7 @@ import {
     Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from '@/components/ui/select';
 import { cn } from '@/core/lib/utils';
+import { useMoney } from '@/core/hooks/useMoney';
 
 type RuleType = 'occupancy' | 'day_of_week' | 'lead_time' | 'seasonal';
 type AdjType = 'percentage' | 'fixed_amount';
@@ -69,6 +70,7 @@ const BLANK: Partial<PricingRule> = {
 };
 
 export default function DynamicPricing() {
+    const { money } = useMoney();
     const { toast } = useToast();
     const [rules, setRules] = useState<PricingRule[]>([]);
     const [rooms, setRooms] = useState<RoomLite[]>([]);
@@ -148,7 +150,7 @@ export default function DynamicPricing() {
         const sign = r.adjustment_value >= 0 ? '+' : '';
         return r.adjustment_type === 'percentage'
             ? `${sign}${r.adjustment_value}%`
-            : `${sign}₹${r.adjustment_value}`;
+            : `${sign}${money(r.adjustment_value)}`;
     };
 
     return (
@@ -237,6 +239,7 @@ function RuleForm({
     onCancel: () => void;
     onSave: () => void;
 }) {
+    const { symbol } = useMoney();
     const set = (patch: Partial<PricingRule>) => onChange({ ...rule, ...patch });
     const rt = (rule.rule_type || 'occupancy') as RuleType;
 
@@ -367,7 +370,7 @@ function RuleForm({
                                 <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
                                 <SelectContent>
                                     <SelectItem value="percentage">%</SelectItem>
-                                    <SelectItem value="fixed_amount">₹</SelectItem>
+                                    <SelectItem value="fixed_amount">{symbol}</SelectItem>
                                 </SelectContent>
                             </Select>
                         </div>
@@ -384,12 +387,12 @@ function RuleForm({
 
                 <div className="grid sm:grid-cols-2 gap-4">
                     <div>
-                        <Label>Min price floor (₹, optional)</Label>
+                        <Label>Min price floor ({symbol}, optional)</Label>
                         <Input type="number" value={rule.min_price ?? ''}
                             onChange={(e) => set({ min_price: e.target.value === '' ? null : Number(e.target.value) })} />
                     </div>
                     <div>
-                        <Label>Max price ceiling (₹, optional)</Label>
+                        <Label>Max price ceiling ({symbol}, optional)</Label>
                         <Input type="number" value={rule.max_price ?? ''}
                             onChange={(e) => set({ max_price: e.target.value === '' ? null : Number(e.target.value) })} />
                     </div>

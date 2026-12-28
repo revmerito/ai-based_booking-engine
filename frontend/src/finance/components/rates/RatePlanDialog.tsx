@@ -36,6 +36,7 @@ import { RatePlan } from '@/core/types/api';
 import { cn } from '@/core/lib/utils';
 import { Separator } from '@/components/ui/separator';
 import { ImageUpload } from '@/components/common/ImageUpload';
+import { useMoney } from '@/core/hooks/useMoney';
 
 const ratePlanSchema = z.object({
     name: z.string().min(1, 'Name is required'),
@@ -97,6 +98,7 @@ interface RatePlanDialogProps {
 }
 
 export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, defaultIsPackage = false, showPackageSection = true }: RatePlanDialogProps) {
+    const { symbol } = useMoney();
     const { toast } = useToast();
     const isEditing = !!initialData;
 
@@ -316,7 +318,7 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                                                 <FormLabel className="text-xs font-semibold text-muted-foreground">Markup / Add-on Price</FormLabel>
                                                 <FormControl>
                                                     <div className="relative">
-                                                        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">₹</div>
+                                                        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">{symbol}</div>
                                                         <Input type="number" className="h-10 border-border pl-7" {...field} />
                                                     </div>
                                                 </FormControl>
@@ -334,7 +336,7 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
                                                 <FormLabel className="text-xs font-semibold text-muted-foreground">Display Price (M.R.P.)</FormLabel>
                                                 <FormControl>
                                                     <div className="relative">
-                                                        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">₹</div>
+                                                        <div className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground text-sm">{symbol}</div>
                                                         <Input type="number" placeholder="Original price..." className="h-10 border-border pl-7" {...field} value={field.value ?? ''} />
                                                     </div>
                                                 </FormControl>

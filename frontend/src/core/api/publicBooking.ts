@@ -13,6 +13,7 @@
 // so the booking pages never break.
 
 import { apiClient, ApiClientError } from '@/core/api/client';
+import { formatMoney } from '@/core/utils/money';
 
 const GO_BASE = '/api/v1/public';
 
@@ -116,7 +117,7 @@ export async function postLoyaltyOffers<T = any>(body: { hotel_id: string; room_
  * email with a code; an unverified guest gets the same "no rewards" answer the
  * UI already handles for first-time guests.
  */
-export async function postLoyaltyCheck(body: { email: string; hotel_id: string }): Promise<any> {
+export async function postLoyaltyCheck(body: { email: string; hotel_id: string }, currency?: string): Promise<any> {
     if ((await publicBookingMode()) !== 'go') return apiClient.post<any>('/public/loyalty-check', body);
     try {
         const res = await goPost<any>('/loyalty-check', { hotel_id: body.hotel_id, email: body.email });
@@ -126,7 +127,7 @@ export async function postLoyaltyCheck(body: { email: string; hotel_id: string }
             points_balance: res?.points_enabled ? res.points_balance || 0 : 0,
             coupon_code: coupon?.code || null,
             discount_text: coupon
-                ? coupon.discount_type === 'percentage' ? `${coupon.discount_value}% off` : `₹${coupon.discount_value} off`
+                ? coupon.discount_type === 'percentage' ? `${coupon.discount_value}% off` : `${formatMoney(coupon.discount_value, currency, 0)} off`
                 : null,
         };
     } catch (err) {

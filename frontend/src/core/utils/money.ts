@@ -14,3 +14,14 @@ export function formatMoney(amount: number, currency?: string | null, maximumFra
         return `${code} ${(amount || 0).toFixed(maximumFractionDigits)}`;
     }
 }
+
+/** The symbol for a currency code: ₹, $, €; the code itself when it has none. */
+export function currencySymbol(currency?: string | null): string {
+    const code = (currency || 'INR').toUpperCase();
+    try {
+        return new Intl.NumberFormat('en-US', { style: 'currency', currency: code, currencyDisplay: 'narrowSymbol' })
+            .formatToParts(0).find(p => p.type === 'currency')?.value || code;
+    } catch {
+        return code;
+    }
+}

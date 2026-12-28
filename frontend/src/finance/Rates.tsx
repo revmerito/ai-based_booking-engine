@@ -37,6 +37,7 @@ export function RatesPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isDialogOpen, setIsDialogOpen] = useState(false);
   const [selectedPlan, setSelectedPlan] = useState<RatePlan | null>(null);
+  const [search, setSearch] = useState('');
   const [isDeleting, setIsDeleting] = useState(false);
   const { toast } = useToast();
 
@@ -92,6 +93,10 @@ export function RatesPage() {
     }
   };
 
+  const query = search.trim().toLowerCase();
+  const visiblePlans = ratePlans.filter(p =>
+    [p.name, p.description, p.meal_plan, mealPlanLabels[p.meal_plan]].some(v => v?.toLowerCase().includes(query)));
+
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -123,7 +128,7 @@ export function RatesPage() {
       <div className="flex items-center gap-4">
         <div className="relative max-w-sm">
           <Search className="absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <Input placeholder="Search rate plans..." className="pl-10" />
+          <Input placeholder="Search rate plans..." className="pl-10" value={search} onChange={e => setSearch(e.target.value)} />
         </div>
       </div>
 
@@ -138,7 +143,15 @@ export function RatesPage() {
         <CardContent>
           {ratePlans.length === 0 ? (
             <div className="text-center py-6 text-muted-foreground">
-              No rate plans found. Create one to get started.
+              <p className="font-medium text-foreground">You have no rate plans yet.</p>
+              <p className="mt-1 text-sm">
+                Until you add one, guests book a "Standard Rate": the room's own price, room only,
+                with free cancellation until check-in. Add a rate plan to set your own rules.
+              </p>
+            </div>
+          ) : visiblePlans.length === 0 ? (
+            <div className="text-center py-6 text-muted-foreground">
+              No rate plan matches "{search.trim()}".
             </div>
           ) : (
             <Table>
@@ -152,7 +165,7 @@ export function RatesPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {ratePlans.map((plan) => (
+                {visiblePlans.map((plan) => (
                   <TableRow key={plan.id}>
                     <TableCell>
                       <div>

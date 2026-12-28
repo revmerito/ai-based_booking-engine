@@ -29,8 +29,10 @@ import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { apiClient } from '@/core/api/client';
 import { Guest } from '@/core/types/api';
 import { PageShell } from '@/components/layout/PageShell';
+import { useMoney } from '@/core/hooks/useMoney';
 
 export function GuestsPage() {
+  const { money } = useMoney();
   const [guests, setGuests] = useState<Guest[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
@@ -74,13 +76,7 @@ export function GuestsPage() {
     guest.email.toLowerCase().includes(searchQuery.toLowerCase())
   );
 
-  const formatCurrency = (amount: number) => {
-    return new Intl.NumberFormat('en-IN', {
-      style: 'currency',
-      currency: 'INR',
-      maximumFractionDigits: 0,
-    }).format(amount);
-  };
+  const formatCurrency = money;
 
   const getInitials = (firstName: string, lastName: string) => {
     return `${firstName[0]}${lastName[0]}`.toUpperCase();

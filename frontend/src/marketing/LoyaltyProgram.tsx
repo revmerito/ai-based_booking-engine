@@ -21,6 +21,7 @@ import {
 } from '@/components/ui/select';
 import { cn } from '@/core/lib/utils';
 import { format } from 'date-fns';
+import { useMoney } from '@/core/hooks/useMoney';
 
 interface LoyaltyMilestone {
     milestone_bookings: number;
@@ -103,11 +104,12 @@ const BLANK_MILESTONE: LoyaltyMilestone = {
 
 const REWARD_TYPE_OPTIONS = [
     { value: 'percentage', label: 'Percentage Discount', icon: Percent, desc: 'e.g. 10% off booking' },
-    { value: 'fixed_amount', label: 'Fixed Amount Off', icon: IndianRupee, desc: 'e.g. ₹500 off' },
+    { value: 'fixed_amount', label: 'Fixed Amount Off', icon: IndianRupee, desc: 'e.g. 500 off' },
     { value: 'free_night', label: 'Free Night', icon: BedDouble, desc: 'Complimentary night stay' },
 ];
 
 export default function LoyaltyProgramPage() {
+    const { money, symbol } = useMoney();
     const { toast } = useToast();
     const { hotel, user } = useAuth();
     const isChainProperty = !!(hotel as any)?.chain_id;
@@ -312,7 +314,7 @@ export default function LoyaltyProgramPage() {
 
     const rewardLabel = (m: LoyaltyMilestone) => {
         if (m.reward_type === 'percentage') return `${m.reward_value}% off`;
-        if (m.reward_type === 'fixed_amount') return `₹${m.reward_value} off`;
+        if (m.reward_type === 'fixed_amount') return `${money(m.reward_value)} off`;
         return '1 Free Night';
     };
 
@@ -530,11 +532,11 @@ export default function LoyaltyProgramPage() {
                                         {m.reward_type !== 'free_night' && (
                                             <div>
                                                 <Label htmlFor={`reward-val-${idx}`}>
-                                                    Reward Value ({m.reward_type === 'percentage' ? '%' : '₹'})
+                                                    Reward Value ({m.reward_type === 'percentage' ? '%' : symbol})
                                                 </Label>
                                                 <div className="flex items-center gap-2 mt-1">
                                                     <span className="text-muted-foreground font-semibold">
-                                                        {m.reward_type === 'percentage' ? '' : '₹'}
+                                                        {m.reward_type === 'percentage' ? '' : symbol}
                                                     </span>
                                                     <Input
                                                         id={`reward-val-${idx}`}
@@ -781,7 +783,7 @@ export default function LoyaltyProgramPage() {
 
                                 {offerForm.reward_type !== 'free_night' && (
                                     <div>
-                                        <Label>Reward Value ({offerForm.reward_type === 'percentage' ? '%' : '₹'})</Label>
+                                        <Label>Reward Value ({offerForm.reward_type === 'percentage' ? '%' : symbol})</Label>
                                         <Input
                                             type="number" min={1}
                                             value={offerForm.reward_value}
@@ -926,7 +928,7 @@ export default function LoyaltyProgramPage() {
                                         ? '1 Free Night'
                                         : o.reward_type === 'percentage'
                                             ? `${o.reward_value}% off`
-                                            : `₹${o.reward_value} off`;
+                                            : `${money(o.reward_value)} off`;
                                     return (
                                         <Card key={o.id} className="hover:shadow-md transition-shadow">
                                             <CardContent className="p-4 flex items-center justify-between gap-4">
@@ -994,7 +996,7 @@ export default function LoyaltyProgramPage() {
                         </CardHeader>
                         <CardContent className="space-y-5">
                             <div>
-                                <Label>Points earned per ₹1 spent</Label>
+                                <Label>Points earned per {symbol}1 spent</Label>
                                 <div className="flex items-center gap-2 mt-1">
                                     <Input
                                         type="number" min={0} step={0.01}
@@ -1003,14 +1005,14 @@ export default function LoyaltyProgramPage() {
                                         className="w-32"
                                     />
                                     <span className="text-sm text-muted-foreground">
-                                        points / ₹1 (e.g. 0.1 → ₹1000 stay = 100 points)
+                                        points / {symbol}1 (e.g. 0.1 → {money(1000)} stay = 100 points)
                                     </span>
                                 </div>
                             </div>
                             <div>
                                 <Label>Value of 1 point on redemption</Label>
                                 <div className="flex items-center gap-2 mt-1">
-                                    <span className="text-muted-foreground">₹</span>
+                                    <span className="text-muted-foreground">{symbol}</span>
                                     <Input
                                         type="number" min={0} step={0.01}
                                         value={pointsForm.point_value}
@@ -1018,7 +1020,7 @@ export default function LoyaltyProgramPage() {
                                         className="w-32"
                                     />
                                     <span className="text-sm text-muted-foreground">
-                                        per point (e.g. ₹1 → 100 points = ₹100 off)
+                                        per point (e.g. {symbol}1 → 100 points = {symbol}100 off)
                                     </span>
                                 </div>
                             </div>
@@ -1026,9 +1028,9 @@ export default function LoyaltyProgramPage() {
                             <div className="bg-muted/50 rounded-xl p-4 text-sm">
                                 <p className="font-semibold mb-1">Example</p>
                                 <p className="text-muted-foreground">
-                                    A ₹{(1000).toLocaleString()} booking earns{' '}
+                                    A {money(1000)} booking earns{' '}
                                     <strong>{Math.round(1000 * pointsForm.points_per_currency)}</strong> points, worth{' '}
-                                    <strong>₹{Math.round(1000 * pointsForm.points_per_currency * pointsForm.point_value)}</strong> on the next stay.
+                                    <strong>{money(Math.round(1000 * pointsForm.points_per_currency * pointsForm.point_value))}</strong> on the next stay.
                                 </p>
                             </div>
 
@@ -1081,7 +1083,7 @@ export default function LoyaltyProgramPage() {
                                                             {g.total_completed_bookings} stays
                                                         </span>
                                                         <span className="text-xs text-muted-foreground">
-                                                            ₹{g.total_spend.toLocaleString()} spent
+                                                            {money(g.total_spend)} spent
                                                         </span>
                                                         {g.last_booking_at && (
                                                             <span className="text-xs text-muted-foreground">

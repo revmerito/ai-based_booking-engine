@@ -5,6 +5,7 @@
  *   - PublicReport (no-login /r/:token page, full-screen)
  * so the hotelier and the shared-link viewer see an identical report.
  */
+import { currencySymbol, formatMoney } from '@/core/utils/money';
 import React, { useMemo } from 'react';
 import {
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
@@ -15,6 +16,7 @@ import { Users, BedDouble, IndianRupee, TrendingUp } from 'lucide-react';
 
 export interface ChannelSlice { channel: string; bookings: number; revenue: number; }
 export interface ReportData {
+  currency?: string;
   total_visitors: number;
   conversion_rate: number;
   revenue_total: number;
@@ -49,11 +51,10 @@ const THEMES = {
   forest:  ['#10b981', '#84cc16', '#22c55e', '#a3e635', '#059669', '#4ade80'],
 };
 
-export const inr = (n: number) =>
-  '₹' + (n || 0).toLocaleString('en-IN', { maximumFractionDigits: 0 });
+const axisMoney = (n: number, currency?: string) => `${currencySymbol(currency)}${(n / 1000).toFixed(0)}k`;
 
 // Premium Custom Tooltip
-const PremiumTooltip = ({ active, payload, label }: TooltipProps<number, string>) => {
+const PremiumTooltip = ({ active, payload, label, currency }: TooltipProps<number, string> & { currency?: string }) => {
   if (active && payload && payload.length) {
     return (
       <div className="bg-gray-900/95 border border-white/10 backdrop-blur-md p-3 rounded-xl shadow-xl text-white text-sm">
@@ -64,7 +65,7 @@ const PremiumTooltip = ({ active, payload, label }: TooltipProps<number, string>
             <span className="flex-1 text-gray-200">{entry.name}:</span>
             <span className="font-bold tabular-nums">
               {entry.name === 'Revenue' || entry.name?.toString().includes('Revenue') || entry.name === 'avg_daily_rate'
-                ? inr(entry.value as number)
+                ? formatMoney(entry.value as number, currency, 0)
                 : entry.name === 'Occupancy %'
                 ? `${entry.value}%`
                 : entry.value}
@@ -108,6 +109,7 @@ const Panel: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
 );
 
 const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ data: d, config = DEFAULT_DASHBOARD_CONFIG }) => {
+  const money = (n: number) => formatMoney(n, d.currency, 0);
   const cityChart = useMemo(
     () => (d.city_stats || []).slice(0, 8).map((c) => ({ name: c.city, visitors: c.visitors })),
     [d],
@@ -128,10 +130,10 @@ const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ 
           <KpiCard icon={<BedDouble className="w-5 h-5" />} label="Rooms Booked" value={(d.rooms_booked || 0).toLocaleString('en-IN')} sub={`${d.total_bookings} bookings`} colorClass="text-emerald-600 bg-emerald-50" />
         )}
         {config.visibleKpis.includes('revenue') && (
-          <KpiCard icon={<IndianRupee className="w-5 h-5" />} label="Revenue" value={inr(d.revenue_total)} sub={`ADR ${inr(d.avg_daily_rate)}`} colorClass="text-amber-600 bg-amber-50" />
+          <KpiCard icon={<IndianRupee className="w-5 h-5" />} label="Revenue" value={money(d.revenue_total)} sub={`ADR ${money(d.avg_daily_rate)}`} colorClass="text-amber-600 bg-amber-50" />
         )}
         {config.visibleKpis.includes('revpar') && (
-          <KpiCard icon={<TrendingUp className="w-5 h-5" />} label="RevPAR" value={inr(d.rev_par)} sub={`${d.occupancy_rate}% occupancy`} colorClass="text-purple-600 bg-purple-50" />
+          <KpiCard icon={<TrendingUp className="w-5 h-5" />} label="RevPAR" value={money(d.rev_par)} sub={`${d.occupancy_rate}% occupancy`} colorClass="text-purple-600 bg-purple-50" />
         )}
       </section>
 
@@ -152,9 +154,9 @@ const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ 
               </defs>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
               <XAxis dataKey="date" tick={{ fontSize: 12, fill: '#64748b' }} tickLine={false} axisLine={false} minTickGap={30} dy={10} />
-              <YAxis yAxisId="left" tick={{ fontSize: 12, fill: '#64748b' }} tickLine={false} axisLine={false} tickFormatter={(val) => `₹${(val / 1000).toFixed(0)}k`} />
+              <YAxis yAxisId="left" tick={{ fontSize: 12, fill: '#64748b' }} tickLine={false} axisLine={false} tickFormatter={(val) => axisMoney(val, d.currency)} />
               <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 12, fill: '#64748b' }} tickLine={false} axisLine={false} unit="%" />
-              <Tooltip content={<PremiumTooltip />} />
+              <Tooltip content={<PremiumTooltip currency={d.currency} />} />
               <Area yAxisId="left" type="monotone" dataKey="revenue" stroke={primaryColor} strokeWidth={3} fill="url(#colorRev)" name="Revenue" activeDot={{ r: 6, strokeWidth: 0, fill: primaryColor }} />
               <Area yAxisId="right" type="monotone" dataKey="occupancy" stroke={secondaryColor} strokeWidth={3} fill="url(#colorOcc)" name="Occupancy %" activeDot={{ r: 6, strokeWidth: 0, fill: secondaryColor }} />
             </AreaChart>
@@ -162,9 +164,9 @@ const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ 
             <BarChart data={d.chart_data} margin={{ top: 10, right: 10, left: 0, bottom: 0 }}>
               <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="#e2e8f0" />
               <XAxis dataKey="date" tick={{ fontSize: 12, fill: '#64748b' }} tickLine={false} axisLine={false} minTickGap={30} dy={10} />
-              <YAxis yAxisId="left" tick={{ fontSize: 12, fill: '#64748b' }} tickLine={false} axisLine={false} tickFormatter={(val) => `₹${(val / 1000).toFixed(0)}k`} />
+              <YAxis yAxisId="left" tick={{ fontSize: 12, fill: '#64748b' }} tickLine={false} axisLine={false} tickFormatter={(val) => axisMoney(val, d.currency)} />
               <YAxis yAxisId="right" orientation="right" tick={{ fontSize: 12, fill: '#64748b' }} tickLine={false} axisLine={false} unit="%" />
-              <Tooltip content={<PremiumTooltip />} />
+              <Tooltip content={<PremiumTooltip currency={d.currency} />} />
               <Bar yAxisId="left" dataKey="revenue" fill={primaryColor} name="Revenue" radius={[4, 4, 0, 0]} />
               <Bar yAxisId="right" dataKey="occupancy" fill={secondaryColor} name="Occupancy %" radius={[4, 4, 0, 0]} />
             </BarChart>
@@ -179,7 +181,7 @@ const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ 
             <BarChart data={d.funnel_data} layout="vertical" margin={{ left: 20, right: 20 }}>
               <XAxis type="number" hide />
               <YAxis type="category" dataKey="stage" tick={{ fontSize: 12, fill: '#475569', fontWeight: 500 }} axisLine={false} tickLine={false} width={100} />
-              <Tooltip cursor={{ fill: '#f8fafc' }} content={<PremiumTooltip />} />
+              <Tooltip cursor={{ fill: '#f8fafc' }} content={<PremiumTooltip currency={d.currency} />} />
               <Bar dataKey="count" fill={primaryColor} radius={[0, 8, 8, 0]} barSize={32}>
                 {d.funnel_data?.map((_, i) => <Cell key={i} fill={colors[i % colors.length]} />)}
               </Bar>
@@ -199,7 +201,7 @@ const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ 
                 <Pie data={d.channel_mix} dataKey="revenue" nameKey="channel" cx="50%" cy="50%" innerRadius={70} outerRadius={100} paddingAngle={4} stroke="none" label={(e: any) => e.channel}>
                   {d.channel_mix.map((_, i) => <Cell key={i} fill={colors[i % colors.length]} />)}
                 </Pie>
-                <Tooltip content={<PremiumTooltip />} />
+                <Tooltip content={<PremiumTooltip currency={d.currency} />} />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: '12px', paddingTop: '20px' }} />
               </PieChart>
             </ResponsiveContainer>
@@ -219,7 +221,7 @@ const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ 
               <BarChart data={cityChart} layout="vertical" margin={{ left: 20, right: 20 }}>
                 <XAxis type="number" hide />
                 <YAxis type="category" dataKey="name" tick={{ fontSize: 12, fill: '#475569', fontWeight: 500 }} axisLine={false} tickLine={false} width={100} />
-                <Tooltip cursor={{ fill: '#f8fafc' }} content={<PremiumTooltip />} />
+                <Tooltip cursor={{ fill: '#f8fafc' }} content={<PremiumTooltip currency={d.currency} />} />
                 <Bar dataKey="visitors" fill={secondaryColor} radius={[0, 8, 8, 0]} barSize={24}>
                   {cityChart.map((_, i) => <Cell key={i} fill={colors[(i + 1) % colors.length]} />)}
                 </Bar>
@@ -240,7 +242,7 @@ const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ 
                 <Pie data={d.device_stats} dataKey="count" nameKey="type" cx="50%" cy="50%" innerRadius={70} outerRadius={100} paddingAngle={4} stroke="none" label={(e: any) => e.type}>
                   {d.device_stats.map((_, i) => <Cell key={i} fill={colors[i % colors.length]} />)}
                 </Pie>
-                <Tooltip content={<PremiumTooltip />} />
+                <Tooltip content={<PremiumTooltip currency={d.currency} />} />
                 <Legend iconType="circle" wrapperStyle={{ fontSize: '12px', paddingTop: '20px' }} />
               </PieChart>
             </ResponsiveContainer>

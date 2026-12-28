@@ -329,7 +329,7 @@ export default function Taxes() {
                   <div className="space-y-3 pt-2">
                     <div className="flex items-center justify-between">
                       <Label className="text-xs font-black text-slate-400 dark:text-slate-500 uppercase tracking-widest">
-                        Configure Price Slabs (INR)
+                        Configure Price Slabs ({hotel?.settings?.currency || 'INR'})
                       </Label>
                       <Button 
                         type="button" 

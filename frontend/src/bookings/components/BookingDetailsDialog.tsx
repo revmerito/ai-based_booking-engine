@@ -13,6 +13,7 @@ import { Calendar, User, Mail, CreditCard, Bed, Clock, MessageSquare, CheckCircl
 import { format } from 'date-fns';
 import { apiClient } from '@/core/api/client';
 import { useToast } from '@/core/hooks/use-toast';
+import { useMoney } from '@/core/hooks/useMoney';
 
 interface BookingDetailsDialogProps {
     open: boolean;
@@ -31,16 +32,11 @@ const statusConfig: Record<string, { label: string; variant: 'default' | 'second
 };
 
 export function BookingDetailsDialog({ open, onOpenChange, booking, onStatusChange }: BookingDetailsDialogProps) {
+    const { money } = useMoney();
     const { toast } = useToast();
     if (!booking) return null;
 
-    const formatCurrency = (amount: number) => {
-        return new Intl.NumberFormat('en-IN', {
-            style: 'currency',
-            currency: 'INR',
-            maximumFractionDigits: 0,
-        }).format(amount);
-    };
+    const formatCurrency = money;
 
     const status = statusConfig[booking.status] || { label: booking.status, variant: 'outline' };
 

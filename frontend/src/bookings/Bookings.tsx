@@ -33,6 +33,7 @@ import { useToast } from '@/core/hooks/use-toast';
 import { apiClient } from '@/core/api/client';
 import { PageShell } from '@/components/layout/PageShell';
 import { Skeleton } from '@/components/ui/skeleton';
+import { useMoney } from '@/core/hooks/useMoney';
 
 const PAGE_SIZE = 20;
 
@@ -127,6 +128,7 @@ function exportToCSV(data: Record<string, unknown>[], filename: string) {
 // ─── Main Component ───────────────────────────────────────────────────────────
 
 export function BookingsPage() {
+  const { currency, money } = useMoney();
   const [statusFilter, setStatusFilter] = useState('all');
   const [sourceFilter, setSourceFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
@@ -220,8 +222,7 @@ export function BookingsPage() {
     }
   };
 
-  const formatCurrency = (amount: number) =>
-    new Intl.NumberFormat('en-IN', { style: 'currency', currency: 'INR', maximumFractionDigits: 0 }).format(amount);
+  const formatCurrency = money;
 
   // ── Filter bookings ──
   const filteredBookings = useMemo(() => bookings.filter(b => {
@@ -261,7 +262,7 @@ export function BookingsPage() {
       'Check Out': b.check_out,
       'Status': b.status,
       'Source': sourceLabels[b.source]?.label || b.source,
-      'Total (₹)': b.total_amount,
+      [`Total (${currency})`]: b.total_amount,
     }));
     exportToCSV(rows, `bookings_${new Date().toISOString().slice(0,10)}.csv`);
     toast({ title: '✅ Export Successful', description: `${rows.length} bookings exported to CSV.` });
