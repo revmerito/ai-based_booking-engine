@@ -231,7 +231,7 @@ ON CONFLICT (id) DO UPDATE SET name=EXCLUDED.name, role='OWNER', hotel_id=EXCLUD
 	}
 	if chainID != nil {
 		// The first owner in a chain becomes its chain admin (Brand Console).
-		if _, err = tx.Exec(ctx, `UPDATE users SET chain_id=$2 WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM users WHERE chain_id=$2)`, authID, chainID); err != nil {
+		if _, err = tx.Exec(ctx, `UPDATE users SET chain_id=$2 WHERE id=$1 AND NOT EXISTS(SELECT 1 FROM users WHERE chain_id=$2 AND role::text='OWNER')`, authID, chainID); err != nil {
 			return nil, fmt.Errorf("set chain admin: %w", err)
 		}
 		if err = linkChainAdminsToHotel(ctx, tx, hotelID); err != nil {
