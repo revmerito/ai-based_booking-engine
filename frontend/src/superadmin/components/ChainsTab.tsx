@@ -3,11 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Building2, Network, Plus, Trash2, UserCheck, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
-import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { apiClient } from '@/core/api/client';
+import { ChainOnboardingDialog } from './ChainOnboardingDialog';
 
 interface ChainHotel { id: string; name: string; slug: string; is_active: boolean }
 interface ChainAdmin { id: string; name: string; email: string; role: string }
@@ -20,10 +18,10 @@ interface Chain {
  * Chains: hotel groups that share a Brand Console, chain widget, chain-wide
  * loyalty and promos. Any hotel not in a chain is a single property.
  */
-export function ChainsTab({ hotels, users }: { hotels: any[]; users: any[] }) {
+export function ChainsTab({ hotels, users, onSelectHotel }: { hotels: any[]; users: any[]; onSelectHotel: (hotel: any) => void }) {
     const qc = useQueryClient();
-    const [createOpen, setCreateOpen] = useState(false);
-    const [form, setForm] = useState({ name: '', primary_color: '#4f46e5' });
+    // 'new' = onboard a new chain; a chain = add more hotels to it.
+    const [onboarding, setOnboarding] = useState<'new' | Chain | null>(null);
 
     const { data: chains = [], isLoading } = useQuery<Chain[]>({
         queryKey: ['superadmin-chains'],
@@ -37,11 +35,6 @@ export function ChainsTab({ hotels, users }: { hotels: any[]; users: any[] }) {
     };
     const onError = (err: any) => toast.error(err?.message || 'Request failed');
 
-    const createChain = useMutation({
-        mutationFn: () => apiClient.post('/superadmin/chains', form),
-        onSuccess: () => { toast.success('Chain created'); setCreateOpen(false); setForm({ name: '', primary_color: '#4f46e5' }); refresh(); },
-        onError,
-    });
     const setHotelChain = useMutation({
         mutationFn: ({ hotelId, chainId }: { hotelId: string; chainId: string | null }) =>
             apiClient.put(`/superadmin/hotels/${hotelId}/chain`, { chain_id: chainId }),
@@ -66,12 +59,12 @@ export function ChainsTab({ hotels, users }: { hotels: any[]; users: any[] }) {
         <div className="space-y-6">
             <div className="flex items-center justify-between">
                 <div>
-                    <h2 className="text-xl font-black text-foreground">Chains</h2>
+                    <h2 className="text-xl font-black text-foreground">Chain Hotels</h2>
                     <p className="text-xs text-muted-foreground">
-                        {chains.length} chains · {singleHotels.length} single properties. Chain hotels share the Brand Console, chain widget, loyalty and promos.
+                        {chains.length} chains · {chains.reduce((n, c) => n + c.hotels.length, 0)} hotels. One owner login manages every hotel of the chain from the Brand Console.
                     </p>
                 </div>
-                <Button className="rounded-xl gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold" onClick={() => setCreateOpen(true)}>
+                <Button className="rounded-xl gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold" onClick={() => setOnboarding('new')}>
                     <Plus className="w-4 h-4" /> New Chain
                 </Button>
             </div>
@@ -79,7 +72,7 @@ export function ChainsTab({ hotels, users }: { hotels: any[]; users: any[] }) {
             {isLoading && <p className="text-xs text-muted-foreground">Loading chains…</p>}
             {!isLoading && chains.length === 0 && (
                 <div className="border border-dashed border-border rounded-2xl p-10 text-center text-sm text-muted-foreground">
-                    No chains yet. Every hotel is currently a single property.
+                    No chains yet. Use New Chain to onboard a brand with all its hotels.
                 </div>
             )}
 
@@ -113,19 +106,28 @@ export function ChainsTab({ hotels, users }: { hotels: any[]; users: any[] }) {
                                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Properties ({chain.hotels.length})</p>
                                 {chain.hotels.map(h => (
                                     <div key={h.id} className="flex items-center justify-between p-2 rounded-lg bg-muted/30 text-sm">
-                                        <span className="flex items-center gap-2 font-semibold"><Building2 className="w-3.5 h-3.5 text-muted-foreground" />{h.name}</span>
+                                        <button
+                                            type="button"
+                                            className="flex items-center gap-2 font-semibold hover:text-indigo-600 text-left"
+                                            onClick={() => { const full = hotels.find((x: any) => x.id === h.id); if (full) onSelectHotel(full); }}
+                                        >
+                                            <Building2 className="w-3.5 h-3.5 text-muted-foreground" />{h.name}
+                                        </button>
                                         <Button variant="ghost" size="sm" className="h-7 text-xs text-red-600" onClick={() => setHotelChain.mutate({ hotelId: h.id, chainId: null })}>
                                             <X className="w-3 h-3 mr-1" /> Remove
                                         </Button>
                                     </div>
                                 ))}
+                                <Button variant="outline" size="sm" className="w-full rounded-xl gap-1.5 font-semibold" onClick={() => setOnboarding(chain)}>
+                                    <Plus className="w-3.5 h-3.5" /> Add hotels
+                                </Button>
                                 {singleHotels.length > 0 && (
                                     <select
                                         className="w-full h-9 rounded-xl border border-input bg-background px-3 text-sm"
                                         value=""
                                         onChange={e => e.target.value && setHotelChain.mutate({ hotelId: e.target.value, chainId: chain.id })}
                                     >
-                                        <option value="">+ Add a single property to this chain…</option>
+                                        <option value="">Move an existing single hotel here…</option>
                                         {singleHotels.map((h: any) => <option key={h.id} value={h.id}>{h.name}</option>)}
                                     </select>
                                 )}
@@ -159,27 +161,12 @@ export function ChainsTab({ hotels, users }: { hotels: any[]; users: any[] }) {
                 })}
             </div>
 
-            <Dialog open={createOpen} onOpenChange={setCreateOpen}>
-                <DialogContent className="max-w-md rounded-2xl">
-                    <DialogHeader><DialogTitle>New Chain</DialogTitle></DialogHeader>
-                    <div className="space-y-4 py-2">
-                        <div>
-                            <Label className="text-xs font-bold">Chain / Brand name</Label>
-                            <Input className="mt-1 rounded-xl" placeholder="e.g. Sea View Hotels" value={form.name} onChange={e => setForm(f => ({ ...f, name: e.target.value }))} />
-                        </div>
-                        <div>
-                            <Label className="text-xs font-bold">Brand color</Label>
-                            <Input className="mt-1 rounded-xl h-10" type="color" value={form.primary_color} onChange={e => setForm(f => ({ ...f, primary_color: e.target.value }))} />
-                        </div>
-                    </div>
-                    <DialogFooter>
-                        <Button variant="outline" className="rounded-xl" onClick={() => setCreateOpen(false)}>Cancel</Button>
-                        <Button className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold" disabled={!form.name.trim() || createChain.isPending} onClick={() => createChain.mutate()}>
-                            Create Chain
-                        </Button>
-                    </DialogFooter>
-                </DialogContent>
-            </Dialog>
+            {onboarding && (
+                <ChainOnboardingDialog
+                    chain={onboarding === 'new' ? undefined : onboarding}
+                    onClose={() => { setOnboarding(null); refresh(); }}
+                />
+            )}
         </div>
     );
 }

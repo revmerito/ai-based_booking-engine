@@ -1,181 +1,128 @@
 """
-Auth Endpoint Tests
-Covers:
-  - POST /auth/onboarding — unauthenticated rejected (401)
-  - POST /auth/onboarding — new user creates hotel, links user, returns shape
-  - POST /auth/onboarding — user with existing hotel_id updates hotel name
-  - POST /auth/onboarding — slug collision resolved with UUID suffix (no crash)
-  - POST /auth/onboarding — invalid payload rejected (422)
+Hotels, logins, chains and plan features are controlled only from the Super
+Admin console. Each test here is a way around it that must stay closed.
 """
 import uuid
 
 import pytest
-from httpx import AsyncClient, ASGITransport
+from fastapi import HTTPException
+from httpx import AsyncClient
+from sqlalchemy import func
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlmodel import select
 
+from app.bookings.links import UserHotelLink
 from app.brand_console.hotel import Hotel
+from app.core.auth import deps
 from app.guests.user import User, UserRole
 
 pytestmark = pytest.mark.asyncio
 
-_ONBOARDING_URL = "/api/v1/auth/onboarding"
+
+@pytest.fixture
+def db():
+    from tests.conftest import engine
+    return lambda: AsyncSession(engine, expire_on_commit=False)
 
 
 @pytest.fixture
-async def fresh_user(seeded_hotel: Hotel):
-    """A user with no hotel_id — simulates a newly registered user at onboarding."""
-    from tests.conftest import engine
-    user = User(
-        id=str(uuid.uuid4()),
-        supabase_id=str(uuid.uuid4()),
-        email=f"pytest-fresh-{uuid.uuid4().hex[:6]}@staybooker.ai",
-        name="Fresh User",
-        role=UserRole.OWNER,
-        hotel_id=None,
-        hashed_password="PYTEST_NO_AUTH",
-        is_active=True,
-    )
-    async with AsyncSession(engine) as session:
+def login(monkeypatch, db):
+    """Run the real login check for a Supabase token with these claims."""
+    async def _login(supabase_id: str, email: str):
+        async def verify(_token):
+            return {"sub": supabase_id, "email": email, "user_metadata": {"hotel_name": "Sneaky Inn"}}
+        monkeypatch.setattr(deps, "verify_supabase_token", verify)
+        async with db() as session:
+            return await deps.get_current_user(f"token-{uuid.uuid4()}", session)
+    return _login
+
+
+async def _count(db, model) -> int:
+    async with db() as session:
+        return (await session.execute(select(func.count()).select_from(model))).scalar_one()
+
+
+async def _user(db, hotel_id=None, **extra) -> User:
+    uid = str(uuid.uuid4())
+    user = User(id=uid, supabase_id=uid, email=f"pytest-{uid[:8]}@staybooker.ai", name="U",
+                role=UserRole.OWNER, hotel_id=hotel_id, hashed_password="x", **extra)
+    async with db() as session:
         session.add(user)
         await session.commit()
-        await session.refresh(user)
     return user
 
 
-@pytest.fixture
-async def onboarding_client(fresh_user: User):
-    """Client authenticated as a hotel-less user (uses get_current_user dep, not active)."""
-    from main import app
-    from app.core.auth.deps import get_current_user
-
-    app.dependency_overrides[get_current_user] = lambda: fresh_user
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        yield ac
-    app.dependency_overrides.pop(get_current_user, None)
+async def test_unknown_signup_gets_no_user_and_no_hotel(login, db):
+    before = await _count(db, Hotel), await _count(db, User)
+    with pytest.raises(HTTPException) as err:
+        await login(str(uuid.uuid4()), "stranger@example.com")
+    assert err.value.status_code == 403
+    assert (await _count(db, Hotel), await _count(db, User)) == before
 
 
-@pytest.fixture
-async def returning_client():
-    """Client authenticated as a user who already has a hotel_id (update path).
+async def test_signup_trigger_row_without_hotel_is_refused(login, db):
+    """The database trigger inserts an OWNER row for every Supabase signup."""
+    user = await _user(db)
+    before = await _count(db, Hotel)
+    with pytest.raises(HTTPException) as err:
+        await login(user.supabase_id, user.email)
+    assert err.value.status_code == 403
+    assert await _count(db, Hotel) == before
 
-    Uses a dedicated fresh hotel so seeded_hotel is not mutated by the onboarding update.
-    The override reloads the user from a fresh session on each request to avoid
-    DetachedInstanceError when the endpoint refreshes the user object.
-    """
-    from tests.conftest import engine
-    from main import app
-    from app.core.auth.deps import get_current_user
 
-    fresh_hotel_id = str(uuid.uuid4())
-    user_id = str(uuid.uuid4())
-    fresh_hotel = Hotel(
-        id=fresh_hotel_id,
-        name="Returning Test Hotel",
-        slug=f"returning-hotel-{uuid.uuid4().hex[:6]}",
-    )
-    user = User(
-        id=user_id,
-        supabase_id=str(uuid.uuid4()),
-        email=f"pytest-returning-{uuid.uuid4().hex[:6]}@staybooker.ai",
-        name="Returning User",
-        role=UserRole.OWNER,
-        hotel_id=fresh_hotel_id,
-        hashed_password="PYTEST_NO_AUTH",
-        is_active=True,
-    )
-    async with AsyncSession(engine) as session:
-        session.add(fresh_hotel)
-        session.add(user)
+async def test_provisioned_owner_can_log_in(login, db, seeded_hotel: Hotel):
+    user = await _user(db, hotel_id=seeded_hotel.id)
+    assert (await login(user.supabase_id, user.email)).id == user.id
+
+
+async def test_owner_without_current_hotel_uses_active_link_only(login, db, seeded_hotel: Hotel):
+    user = await _user(db)
+    async with db() as session:
+        session.add(UserHotelLink(user_id=user.id, hotel_id=seeded_hotel.id, role="OWNER", is_active=False))
         await session.commit()
-
-    async def _get_live_user():
-        async with AsyncSession(engine) as s:
-            return await s.get(User, user_id)
-
-    app.dependency_overrides[get_current_user] = _get_live_user
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
-        yield ac
-    app.dependency_overrides.pop(get_current_user, None)
-
-
-# ─── Unauthenticated ──────────────────────────────────────────────────────────
-
-class TestOnboardingAuth:
-    async def test_unauthenticated_request_rejected(self, client: AsyncClient):
-        """No auth token must yield 401, not 500 or 200."""
-        r = await client.post(_ONBOARDING_URL, json={
-            "name": "Test User",
-            "hotel_name": "Test Hotel",
-        })
-        assert r.status_code == 401
+    with pytest.raises(HTTPException):
+        await login(user.supabase_id, user.email)
+    async with db() as session:
+        link = (await session.execute(select(UserHotelLink).where(UserHotelLink.user_id == user.id))).scalar_one()
+        link.is_active = True
+        session.add(link)
+        await session.commit()
+    assert (await login(user.supabase_id, user.email)).hotel_id == seeded_hotel.id
 
 
-# ─── New user — creates hotel ─────────────────────────────────────────────────
-
-class TestOnboardingNewUser:
-    async def test_creates_hotel_and_returns_shape(self, onboarding_client: AsyncClient):
-        """Fresh user triggers hotel creation; response contains message + user + hotel."""
-        r = await onboarding_client.post(_ONBOARDING_URL, json={
-            "name": "Pytest Owner",
-            "hotel_name": f"Brand New Hotel {uuid.uuid4().hex[:4]}",
-        })
-        assert r.status_code == 200
-        data = r.json()
-        assert data["message"] == "Onboarding completed successfully"
-        assert "user" in data
-        assert "hotel" in data
-
-    async def test_returned_hotel_has_expected_fields(self, onboarding_client: AsyncClient):
-        r = await onboarding_client.post(_ONBOARDING_URL, json={
-            "name": "Pytest Owner",
-            "hotel_name": f"Shape Check Hotel {uuid.uuid4().hex[:4]}",
-        })
-        assert r.status_code == 200
-        hotel = r.json()["hotel"]
-        assert "id" in hotel
-        assert "name" in hotel
-        assert "slug" in hotel
-
-    async def test_slug_collision_handled_without_error(self, onboarding_client: AsyncClient):
-        """Posting the same hotel name twice must not crash — second gets a UUID suffix."""
-        hotel_name = f"Collision Hotel {uuid.uuid4().hex[:4]}"
-        # Create the hotel first via a direct DB seed so the slug already exists
-        from tests.conftest import engine
-        slug = hotel_name.lower().replace(" ", "-")
-        existing = Hotel(id=str(uuid.uuid4()), name=hotel_name, slug=slug)
-        async with AsyncSession(engine) as session:
-            session.add(existing)
-            await session.commit()
-
-        r = await onboarding_client.post(_ONBOARDING_URL, json={
-            "name": "Pytest Owner",
-            "hotel_name": hotel_name,
-        })
-        # Must succeed even though the slug already exists
-        assert r.status_code == 200
-        new_hotel = r.json()["hotel"]
-        # Slug must differ from the colliding one (UUID suffix appended)
-        assert new_hotel["slug"] != slug
-
-    async def test_invalid_payload_returns_422(self, onboarding_client: AsyncClient):
-        """Missing required fields must return 422, not 500."""
-        r = await onboarding_client.post(_ONBOARDING_URL, json={})
-        assert r.status_code == 422
+async def test_owner_cannot_create_a_hotel(auth_client: AsyncClient, db):
+    before = await _count(db, Hotel)
+    assert (await auth_client.post("/api/v1/properties", json={"name": "X", "slug": "x-inn"})).status_code == 405
+    assert (await auth_client.post("/api/v1/auth/onboarding", json={"name": "X", "hotel_name": "X"})).status_code == 404
+    assert await _count(db, Hotel) == before
 
 
-# ─── Returning user — updates hotel name ─────────────────────────────────────
+async def test_owner_cannot_create_a_super_admin(auth_client: AsyncClient, db, monkeypatch):
+    def no_supabase():
+        raise AssertionError("must be refused before any login is created")
+    monkeypatch.setattr("app.core.db.supabase.get_supabase", no_supabase)
+    email = f"pytest-{uuid.uuid4().hex[:8]}@staybooker.ai"
+    r = await auth_client.post("/api/v1/users", json={
+        "name": "Boss", "email": email, "password": "Welcome@123", "role": "SUPER_ADMIN"})
+    assert r.status_code == 400
+    async with db() as session:
+        assert (await session.execute(select(User).where(User.email == email))).first() is None
 
-class TestOnboardingReturningUser:
-    async def test_existing_hotel_id_triggers_update_path(
-        self, returning_client: AsyncClient
-    ):
-        """User with hotel_id updates hotel name; endpoint reaches the update branch."""
-        r = await returning_client.post(_ONBOARDING_URL, json={
-            "name": "Updated Owner",
-            "hotel_name": f"Updated Hotel Name {uuid.uuid4().hex[:4]}",
-        })
-        assert r.status_code == 200
-        body = r.json()
-        assert "message" in body
-        assert "user" in body
-        assert "hotel" in body
+
+async def test_owner_cannot_change_chain_plan_or_locks(auth_client: AsyncClient, db, seeded_hotel: Hotel):
+    async with db() as session:
+        before = await session.get(Hotel, seeded_hotel.id)
+    r = await auth_client.patch("/api/v1/hotels/me", json={
+        "description": "allowed", "chain_id": "someone-elses-chain",
+        "feature_google_ads": not before.feature_google_ads, "feature_ai_agent": not before.feature_ai_agent,
+        "ai_max_tokens": 999999,
+        "settings": {"locked_modules": ["pytest"], "role_permissions": {"STAFF": ["*"]}},
+    })
+    assert r.status_code == 200
+    async with db() as session:
+        after = await session.get(Hotel, seeded_hotel.id)
+    assert after.description == "allowed"
+    for field in ("chain_id", "feature_google_ads", "feature_ai_agent", "ai_max_tokens"):
+        assert getattr(after, field) == getattr(before, field), field
+    for key in ("locked_modules", "role_permissions"):
+        assert after.settings.get(key) == before.settings.get(key), key

@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, Menu, Search, HelpCircle, Mail, Phone, MessageSquare, Plus, Building2, ShieldCheck, Zap, Globe, Sparkles, User, Settings as SettingsIcon, LogOut, Moon, Sun, Loader2 } from 'lucide-react';
+import { Bell, ChevronDown, Menu, Search, HelpCircle, Mail, Phone, MessageSquare, Building2, ShieldCheck, Zap, Globe, Sparkles, User, Settings as SettingsIcon, LogOut, Moon, Sun, Loader2 } from 'lucide-react';
 import { useAuth } from '@/core/contexts/AuthContext';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -16,10 +16,8 @@ import {
   DialogContent,
   DialogHeader,
   DialogTitle,
-  DialogFooter,
   DialogDescription,
 } from '@/components/ui/dialog';
-import { Label } from '@/components/ui/label';
 import React, { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -43,12 +41,8 @@ export function AppHeader() {
   const { theme, toggleTheme } = useTheme();
   const queryClient = useQueryClient();
   const { toast } = useToast();
-  const [isAddPropertyOpen, setIsAddPropertyOpen] = React.useState(false);
   const [isHelpOpen, setIsHelpOpen] = React.useState(false);
   const [isChatOpen, setIsChatOpen] = React.useState(false);
-  const [newPropName, setNewPropName] = React.useState('');
-  const [newPropSlug, setNewPropSlug] = React.useState('');
-  const [isCreating, setIsCreating] = React.useState(false);
   const [switchingId, setSwitchingId] = React.useState<string | null>(null);
   const navigate = useNavigate();
 
@@ -81,28 +75,6 @@ export function AppHeader() {
       });
     } finally {
       setSwitchingId(null);
-    }
-  };
-
-  const handleAddProperty = async () => {
-    if (!newPropName || !newPropSlug) return;
-    setIsCreating(true);
-    try {
-      await apiClient.post('/properties', {
-        name: newPropName,
-        slug: newPropSlug
-      });
-      await refreshHotel();
-      await queryClient.invalidateQueries();
-      setIsAddPropertyOpen(false);
-      navigate('/dashboard');
-    } catch (error) {
-      setIsCreating(false);
-      toast({
-        variant: 'destructive',
-        title: 'Could not create property',
-        description: 'Please check the details and try again.',
-      });
     }
   };
 
@@ -199,15 +171,6 @@ export function AppHeader() {
             })}
           </div>
 
-          {isSuperAdmin && (
-            <>
-              <DropdownMenuSeparator className="bg-muted" />
-              <DropdownMenuItem className="p-2.5 rounded-lg text-blue-600 font-bold text-xs cursor-pointer hover:bg-blue-600 hover:text-white transition-all gap-2" onSelect={(e) => { e.preventDefault(); setIsAddPropertyOpen(true); }}>
-                <Plus className="h-4 w-4" />
-                Add New Property
-              </DropdownMenuItem>
-            </>
-          )}
         </DropdownMenuContent>
       </DropdownMenu>
       )}
@@ -284,34 +247,6 @@ export function AppHeader() {
       </div>
 
       {/* Dialogs */}
-      <Dialog open={isAddPropertyOpen} onOpenChange={setIsAddPropertyOpen}>
-        <DialogContent className="rounded-2xl p-0 overflow-hidden bg-background border-none shadow-2xl max-w-md">
-            <div className="bg-blue-600 p-8 text-white">
-                <DialogTitle className="text-xl font-bold mb-1">Add New Property</DialogTitle>
-                <DialogDescription className="text-blue-100 text-sm">Fill in the details below to add another hotel to your account.</DialogDescription>
-            </div>
-            <div className="p-8 space-y-6">
-                <div className="space-y-2">
-                    <Label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Property Name</Label>
-                    <Input className="h-11 rounded-lg border-border bg-muted/30/50 font-medium text-foreground" value={newPropName} onChange={(e) => {
-                        setNewPropName(e.target.value);
-                        setNewPropSlug(e.target.value.toLowerCase().replace(/[^a-z0-9]/g, '-'));
-                    }} placeholder="e.g. The Grand Plaza" />
-                </div>
-                <div className="space-y-2">
-                    <Label className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Property URL Slug</Label>
-                    <Input className="h-11 rounded-lg border-border bg-muted/30/50 font-medium text-muted-foreground" value={newPropSlug} onChange={(e) => setNewPropSlug(e.target.value)} placeholder="e.g. grand-plaza" />
-                </div>
-            </div>
-            <DialogFooter className="p-6 bg-muted/50 flex gap-3">
-                <Button variant="ghost" className="rounded-lg font-bold text-muted-foreground" onClick={() => setIsAddPropertyOpen(false)}>Cancel</Button>
-                <Button className="rounded-lg bg-blue-600 hover:bg-blue-700 h-11 px-8 font-bold text-sm shadow-sm" onClick={handleAddProperty} disabled={isCreating}>
-                    {isCreating ? 'Saving...' : 'Add Property'}
-                </Button>
-            </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
       <Dialog open={isHelpOpen} onOpenChange={setIsHelpOpen}>
         <DialogContent className="rounded-2xl p-0 overflow-hidden bg-background border-none shadow-2xl max-w-md">
             <div className="bg-slate-900 p-8 text-white">

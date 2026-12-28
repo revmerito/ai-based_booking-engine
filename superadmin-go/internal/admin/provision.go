@@ -80,6 +80,7 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 		PlanName    string  `json:"plan_name"`
 		RedirectURL *string `json:"redirect_url"`
 		ChainID     *string `json:"chain_id"`
+		City        string  `json:"city"`
 		// Password, when set, creates a ready-to-use login (team onboarding):
 		// no invite email is sent and the team shares the credentials.
 		Password string `json:"password"`
@@ -94,6 +95,13 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 	body.OwnerEmail = strings.TrimSpace(body.OwnerEmail)
 	body.HotelName = strings.TrimSpace(body.HotelName)
 	body.OwnerName = strings.TrimSpace(body.OwnerName)
+	city := strings.TrimSpace(htmlTags.ReplaceAllString(body.City, ""))
+	if len(city) > 100 {
+		return nil, errf(422, "City name is too long")
+	}
+	if city == "" {
+		city = "Unknown"
+	}
 	if body.HotelName == "" || (body.OwnerName == "" && !body.ExistingOwner) || !validEmail(body.OwnerEmail) {
 		return nil, errf(422, "hotel_name, owner_name and a valid owner_email are required")
 	}
@@ -131,7 +139,7 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 		}
 		body.OwnerName, body.Password = existingName, ""
 	} else if found {
-		return nil, errf(409, "This email already has a Staybooker login. To add this property to the same owner, choose 'Existing owner'.")
+		return nil, errf(409, "This email already has a Staybooker login. Add more hotels for the same owner under Onboarding > Chain Hotels.")
 	}
 	var hotelID string
 	if err := s.db.QueryRow(ctx, `SELECT gen_random_uuid()::text`).Scan(&hotelID); err != nil {
@@ -193,13 +201,19 @@ func (s *Server) provisionHotel(_ http.ResponseWriter, r *request) (any, error) 
 			return nil, errf(404, "Chain not found")
 		}
 		chainID = *body.ChainID
+		if err = tx.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE id=$1 AND chain_id IS NOT NULL AND chain_id<>$2)`, authID, chainID).Scan(&exists); err != nil {
+			return nil, err
+		}
+		if exists {
+			return nil, errf(409, "This owner already manages another chain. Use a different owner for this one.")
+		}
 	}
 	settings, err := json.Marshal(defaultHotelSettings)
 	if err != nil {
 		return nil, err
 	}
 	if _, err = tx.Exec(ctx, `INSERT INTO hotels(id,name,slug,primary_color,amenities,feature_ai_agent,feature_guest_bot,feature_ai_assistant,feature_new_booking,feature_color_palette,feature_custom_logo,feature_custom_widget,feature_google_ads,is_paused,address,contact,settings,photos,videos,is_active,created_at,updated_at,ai_provider,ai_model,chain_id)
-VALUES($5,$1,$2,'#d11026','[]',false,false,false,true,false,false,false,false,false,'{"city":"Unknown","country":"India"}','{}',$3,'[]','[]',true,timezone('utc',now()),timezone('utc',now()),NULL,NULL,$4)`, body.HotelName, slug, string(settings), chainID, hotelID); err != nil {
+VALUES($5,$1,$2,'#d11026','[]',false,false,false,true,false,false,false,false,false,jsonb_build_object('city',$6::text,'country','India'),'{}',$3,'[]','[]',true,timezone('utc',now()),timezone('utc',now()),NULL,NULL,$4)`, body.HotelName, slug, string(settings), chainID, hotelID, city); err != nil {
 		return nil, fmt.Errorf("insert hotel: %w", err)
 	}
 	// The auth trigger may already have created this row (id = auth id); claim it.

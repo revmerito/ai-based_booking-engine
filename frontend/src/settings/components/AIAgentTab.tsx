@@ -1,76 +1,15 @@
-import { useState, useEffect } from 'react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Label } from '@/components/ui/label';
-import { Switch } from '@/components/ui/switch';
-import { useToast } from '@/core/hooks/use-toast';
-import { apiClient } from '@/core/api/client';
-import { Loader2, Sparkles, ShieldCheck, AlertCircle, CheckCircle2 } from 'lucide-react';
+import { Sparkles, ShieldCheck, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { Hotel } from '@/core/types/api';
 
-interface AIAgentTabProps {
-  hotel: Hotel;
-  setHotel: (hotel: Hotel) => void;
-}
-
 /**
- * AI Agent tab — HOTELIER-FACING.
- *
- * Multi-tenant security: this tab is intentionally limited to the
- * feature on/off toggle. The actual AI provider credentials
- * (api_key, base_url, model) are configured by the super-admin in
- * their dashboard and never appear here. Hoteliers see a single
- * "configured by platform admin" status indicator.
+ * AI Agent status — HOTELIER-FACING, read-only. The feature and its provider
+ * credentials are managed by Staybooker in the Super Admin console.
  */
-export function AIAgentTab({ hotel, setHotel }: AIAgentTabProps) {
-  const { toast } = useToast();
-  const [isLoading, setIsLoading] = useState(true);
-  const [isSaving, setIsSaving] = useState(false);
-
-  const [isAIEnabled, setIsAIEnabled] = useState(hotel.feature_ai_agent || false);
-  const [hasAIKey, setHasAIKey] = useState(!!(hotel as any).has_ai_key);
-  const [aiProvider, setAiProvider] = useState((hotel as any).ai_provider || '');
-  const [aiModel, setAiModel] = useState((hotel as any).ai_model || '');
-
-  useEffect(() => {
-    // Re-sync from latest hotel prop
-    setIsAIEnabled(hotel.feature_ai_agent || false);
-    setHasAIKey(!!(hotel as any).has_ai_key);
-    setAiProvider((hotel as any).ai_provider || '');
-    setAiModel((hotel as any).ai_model || '');
-    setIsLoading(false);
-  }, [hotel]);
-
-  const handleToggle = async (enabled: boolean) => {
-    setIsAIEnabled(enabled);
-    try {
-      setIsSaving(true);
-      const updatedHotel = await apiClient.patch<Hotel>('/hotels/me', {
-        feature_ai_agent: enabled
-      });
-      setHotel(updatedHotel);
-      toast({
-        title: enabled ? 'AI Agent Enabled' : 'AI Agent Disabled',
-        description: enabled ? 'Your AI Agent is now active.' : 'Your AI Agent has been turned off.',
-      });
-    } catch (error: any) {
-      setIsAIEnabled(!enabled);
-      toast({
-        variant: 'destructive',
-        title: 'Error saving settings',
-        description: error?.response?.data?.detail || 'Something went wrong.',
-      });
-    } finally {
-      setIsSaving(false);
-    }
-  };
-
-  if (isLoading) {
-    return (
-      <div className="flex justify-center p-8">
-        <Loader2 className="h-6 w-6 animate-spin text-primary" />
-      </div>
-    );
-  }
+export function AIAgentTab({ hotel }: { hotel: Hotel }) {
+  const { feature_ai_agent: isAIEnabled, has_ai_key: hasAIKey, ai_provider: aiProvider, ai_model: aiModel } =
+    hotel as Hotel & { feature_ai_agent?: boolean; has_ai_key?: boolean; ai_provider?: string; ai_model?: string };
 
   return (
     <div className="space-y-6">
@@ -83,18 +22,12 @@ export function AIAgentTab({ hotel, setHotel }: AIAgentTabProps) {
                 WhatsApp AI Agent
               </CardTitle>
               <CardDescription>
-                Enable the AI agent to automatically chat with guests, answer questions, and generate booking links via WhatsApp.
+                The AI agent chats with guests, answers questions and sends booking links on WhatsApp. Staybooker turns it on or off for your property.
               </CardDescription>
             </div>
             <div className="flex items-center space-x-2">
-              <Switch
-                checked={isAIEnabled}
-                onCheckedChange={handleToggle}
-                disabled={isSaving}
-              />
               <Label className="font-semibold flex items-center gap-2">
                 {isAIEnabled ? "Active" : "Disabled"}
-                {isSaving && <Loader2 className="w-3 h-3 animate-spin text-muted-foreground" />}
               </Label>
             </div>
           </div>

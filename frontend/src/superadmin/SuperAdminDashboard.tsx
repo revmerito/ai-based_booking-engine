@@ -22,11 +22,16 @@ import { cn } from '@/core/lib/utils';
 
 const SUPERADMIN_ORIGINAL_TOKENS_KEY = 'superadmin_original_tokens';
 
-type NavSection = 'hotels' | 'chains' | 'users';
+type NavSection = 'hotels' | 'single' | 'chains' | 'users';
+
+// Onboarding opens into its two kinds of customer.
+const ONBOARDING_ITEMS: { id: NavSection; label: string; icon: any }[] = [
+    { id: 'single',      label: 'Single Hotels',   icon: Building2 },
+    { id: 'chains',      label: 'Chain Hotels',    icon: Network },
+];
 
 const NAV_ITEMS: { id: NavSection; label: string; icon: any; group?: string }[] = [
-    { id: 'hotels',      label: 'Properties',      icon: Building2,     group: 'main' },
-    { id: 'chains',      label: 'Chains',          icon: Network,       group: 'main' },
+    { id: 'hotels',      label: 'All Properties',  icon: LayoutGrid,    group: 'main' },
     { id: 'users',       label: 'Users',           icon: Users,         group: 'main' },
 ];
 
@@ -58,15 +63,18 @@ export default function SuperAdminDashboard() {
     const isOwnerAdmin = access?.is_owner ?? true;
     const allowedTabs = access?.allowed_tabs ?? [];
     const canView = (tab: string) =>
-        tab === 'overview' || isOwnerAdmin || allowedTabs.includes(tab);
+        tab === 'overview' || isOwnerAdmin || allowedTabs.includes(tab === 'single' ? 'hotels' : tab);
     const visibleNavItems = NAV_ITEMS.filter(n => canView(n.id));
+    const visibleOnboarding = ONBOARDING_ITEMS.filter(n => canView(n.id));
+    const inOnboarding = ONBOARDING_ITEMS.some(n => n.id === activeSection);
+    const [onboardingOpen, setOnboardingOpen] = useState(true);
 
     const { data: hotels = [], isLoading, refetch } = useQuery<any[]>({
         queryKey: ['superadmin-hotels'],
         queryFn: () => apiClient.get('/superadmin/hotels'),
         staleTime: 1000 * 60 * 2,
         enabled: !!user && user.role === 'SUPER_ADMIN' && 
-            ['overview', 'hotels', 'chains', 'brands', 'analytics', 'cache', 'commissions', 'payouts', 'tickets', 'platform'].includes(activeSection),
+            ['overview', 'hotels', 'single', 'chains', 'brands', 'analytics', 'cache', 'commissions', 'payouts', 'tickets', 'platform'].includes(activeSection),
     });
 
     const selectedHotel = hotels.find((h: any) => h.id === selectedHotelId) || null;
@@ -77,7 +85,7 @@ export default function SuperAdminDashboard() {
         queryFn: () => apiClient.get('/superadmin/users'),
         staleTime: 1000 * 60 * 2,
         enabled: !!user && user.role === 'SUPER_ADMIN' &&
-            ['overview', 'hotels', 'chains', 'brands', 'analytics', 'tickets', 'platform'].includes(activeSection),
+            ['overview', 'hotels', 'single', 'chains', 'brands', 'analytics', 'tickets', 'platform'].includes(activeSection),
     });
 
     const impersonateMutation = useMutation({
@@ -138,13 +146,14 @@ export default function SuperAdminDashboard() {
         </div>
     );
 
-    const filteredHotels = hotels.filter((h: any) =>
+    const filteredHotels = hotels.filter((h: any) => activeSection !== 'single' || !h.chain_id).filter((h: any) =>
         h.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
         h.slug?.toLowerCase().includes(searchQuery.toLowerCase()) ||
         h.owner_email?.toLowerCase().includes(searchQuery.toLowerCase())
     );
 
-    const activeHotels = hotels.filter((h: any) => h.is_active && !h.is_paused).length;
+    const listedHotels = activeSection === 'single' ? hotels.filter((h: any) => !h.chain_id) : hotels;
+    const activeHotels = listedHotels.filter((h: any) => h.is_active && !h.is_paused).length;
 
     return (
         <div className="flex h-screen bg-background overflow-hidden">
@@ -172,6 +181,42 @@ export default function SuperAdminDashboard() {
 
                         {/* Nav */}
                         <nav className="flex-1 overflow-y-auto py-3 px-3 space-y-4">
+                            {visibleOnboarding.length > 0 && (
+                                <div>
+                                    <button
+                                        type="button"
+                                        aria-expanded={onboardingOpen}
+                                        onClick={() => setOnboardingOpen(o => !o)}
+                                        className={cn(
+                                            "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold hover:bg-muted/60 transition-colors",
+                                            inOnboarding ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+                                        )}
+                                    >
+                                        <ClipboardList className="w-4 h-4 shrink-0" />
+                                        <span className="flex-1 text-left">Onboarding</span>
+                                        <ChevronRight className={cn("w-3.5 h-3.5 transition-transform", onboardingOpen && "rotate-90")} />
+                                    </button>
+                                    {onboardingOpen && (
+                                        <div className="mt-0.5 ml-5 pl-2 border-l border-border space-y-0.5">
+                                            {visibleOnboarding.map(item => (
+                                                <button
+                                                    key={item.id}
+                                                    onClick={() => { navigate(`/${item.id}`); setSelectedHotelId(null); }}
+                                                    className={cn(
+                                                        "w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold transition-colors",
+                                                        activeSection === item.id
+                                                            ? "bg-indigo-600 text-white shadow-sm"
+                                                            : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                                                    )}
+                                                >
+                                                    <item.icon className="w-4 h-4 shrink-0" />
+                                                    <span className="truncate">{item.label}</span>
+                                                </button>
+                                            ))}
+                                        </div>
+                                    )}
+                                </div>
+                            )}
                             {(['main', 'finance', 'support', 'insights', 'system'] as const).map(group => {
                                 const items = visibleNavItems.filter(n => n.group === group);
                                 if (items.length === 0) return null;
@@ -232,9 +277,7 @@ export default function SuperAdminDashboard() {
                         </Button>
                         <div className="flex items-center gap-1.5 text-sm text-muted-foreground">
                             <span className="font-semibold text-foreground">
-                                {selectedHotel
-                                    ? NAV_ITEMS.find(n => n.id === 'hotels')?.label
-                                    : NAV_ITEMS.find(n => n.id === activeSection)?.label}
+                                {[...ONBOARDING_ITEMS, ...NAV_ITEMS].find(n => n.id === activeSection)?.label}
                             </span>
                             {selectedHotel && (
                                 <>
@@ -286,12 +329,12 @@ export default function SuperAdminDashboard() {
                             />
                         ) : (
                             <>
-                                {activeSection === 'hotels' && (
+                                {(activeSection === 'hotels' || activeSection === 'single') && (
                                     <div className="space-y-5">
                                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                                             <div>
-                                                <h1 className="text-2xl font-black text-foreground">Properties</h1>
-                                                <p className="text-sm text-muted-foreground">{hotels.length} total · {activeHotels} active</p>
+                                                <h1 className="text-2xl font-black text-foreground">{activeSection === 'single' ? 'Single Hotels' : 'All Properties'}</h1>
+                                                <p className="text-sm text-muted-foreground">{listedHotels.length} total · {activeHotels} active</p>
                                             </div>
                                             <div className="flex items-center gap-3">
                                                 <div className="relative">
@@ -308,6 +351,8 @@ export default function SuperAdminDashboard() {
                                             </div>
                                         </div>
                                         <HotelsTab
+                                            key={activeSection}
+                                            canAdd={activeSection === 'single'}
                                             hotels={filteredHotels}
                                             users={users}
                                             onSelectHotel={handleSelectHotel}
@@ -317,7 +362,7 @@ export default function SuperAdminDashboard() {
                                     </div>
                                 )}
 
-                                {activeSection === 'chains' && <ChainsTab hotels={hotels} users={users} />}
+                                {activeSection === 'chains' && <ChainsTab hotels={hotels} users={users} onSelectHotel={handleSelectHotel} />}
                                 {activeSection === 'users' && <UsersTab />}
                             </>
                         )}

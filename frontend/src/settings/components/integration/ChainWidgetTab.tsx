@@ -5,10 +5,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
-import { Copy, Building2, ExternalLink, Globe, Lock, Code2, Info, Loader2, Save } from 'lucide-react';
+import { Copy, Building2, ExternalLink, Globe, Lock, Code2, Loader2, Save } from 'lucide-react';
 import { toast } from 'sonner';
 import { cn } from '@/core/lib/utils';
 import { apiClient } from '@/core/api/client';
+import { publicGet } from '@/core/api/publicBooking';
+import { useQuery } from '@tanstack/react-query';
 
 interface ChainWidgetTabProps {
     chainSlug: string;
@@ -56,7 +58,12 @@ export const ChainWidgetTab = ({
     primaryColor = '#4f46e5',
 }: ChainWidgetTabProps) => {
     const [previewHeight, setPreviewHeight] = useState(180);
-    const [activeCodeTab, setActiveCodeTab] = useState<'iframe' | 'script'>('iframe');
+
+    const { data: properties, isError: propertiesFailed } = useQuery({
+        queryKey: ['chain-widget-properties', chainSlug],
+        queryFn: async () => (await publicGet<{ properties: { hotel_id: string; name: string; city?: string | null }[] }>(`/chain/${chainSlug}`)).properties,
+        enabled: isChainOwner && !!chainSlug,
+    });
 
     // ── Chain widget appearance + features ──────────────────────────────────
     const [cfg, setCfg] = useState<ChainWidgetSettings>({ ...DEFAULT_CHAIN_SETTINGS, primary_color: primaryColor });
@@ -94,9 +101,8 @@ export const ChainWidgetTab = ({
     // sees their changes before they even save.
     const effectiveColor = cfg.primary_color || primaryColor;
 
-    const origin = window.location.origin
-        .replace('//app.', '//')
-        .replace('//superadmin.', '//');
+    // Booking pages live on the dashboard host; the bare domain is the marketing site.
+    const origin = window.location.origin.replace('//superadmin.', '//app.');
 
     const widgetUrl = `${origin}/book/chain/${chainSlug}/widget`;
 
@@ -118,20 +124,6 @@ export const ChainWidgetTab = ({
       document.getElementById('sb-chain-widget').height = e.data.height;
     }
   });
-</script>`;
-
-    const scriptCode = `<!-- StayBooker Chain Widget (Script Loader) -->
-<div id="sb-chain-widget-root"></div>
-<script>
-  (function() {
-    var s = document.createElement('script');
-    s.src = '${origin}/widget-loader.js';
-    s.setAttribute('data-chain', '${chainSlug}');
-    s.setAttribute('data-type', 'chain');
-    s.setAttribute('data-color', '${effectiveColor}');
-    s.async = true;
-    document.head.appendChild(s);
-  })();
 </script>`;
 
     const copyCode = (code: string, label: string) => {
@@ -188,6 +180,38 @@ export const ChainWidgetTab = ({
                 </Card>
             ) : (
                 <>
+                    {/* Exactly what guests can pick in the widget */}
+                    <Card>
+                        <CardHeader className="border-b px-6 py-4">
+                            <CardTitle className="text-sm font-bold flex items-center gap-2">
+                                <Building2 className="w-4 h-4 text-indigo-500" />
+                                Properties in this widget
+                                {properties && <Badge variant="outline">{properties.length}</Badge>}
+                            </CardTitle>
+                            <CardDescription className="text-xs">
+                                New hotels are added to your brand by the Staybooker team and appear here automatically.
+                            </CardDescription>
+                        </CardHeader>
+                        <CardContent className="p-5">
+                            {propertiesFailed ? (
+                                <p className="text-sm text-muted-foreground">Could not load the properties. Please refresh the page.</p>
+                            ) : !properties ? (
+                                <Loader2 className="w-4 h-4 animate-spin text-muted-foreground" />
+                            ) : properties.length === 0 ? (
+                                <p className="text-sm text-muted-foreground">No active hotels in this brand yet.</p>
+                            ) : (
+                                <ul className="flex flex-wrap gap-2">
+                                    {properties.map(p => (
+                                        <li key={p.hotel_id} className="px-3 py-2 border rounded-lg text-sm">
+                                            <span className="font-semibold">{p.name}</span>
+                                            {p.city && <span className="text-muted-foreground"> · {p.city}</span>}
+                                        </li>
+                                    ))}
+                                </ul>
+                            )}
+                        </CardContent>
+                    </Card>
+
                     {/* Direct link */}
                     <Card>
                         <CardHeader className="border-b px-6 py-4">
@@ -356,49 +380,19 @@ export const ChainWidgetTab = ({
                         </CardHeader>
                         <CardContent className="p-5 space-y-4">
 
-                            {/* Code type tabs */}
-                            <div className="flex bg-muted rounded-lg p-1 gap-1 w-fit">
-                                {(['iframe', 'script'] as const).map(tab => (
-                                    <button
-                                        key={tab}
-                                        onClick={() => setActiveCodeTab(tab)}
-                                        className={cn(
-                                            'px-4 py-1.5 text-xs font-semibold rounded-md transition-all capitalize',
-                                            activeCodeTab === tab
-                                                ? 'bg-white dark:bg-slate-800 text-indigo-600 shadow-sm'
-                                                : 'text-muted-foreground hover:text-foreground'
-                                        )}
-                                    >
-                                        {tab === 'iframe' ? 'iFrame (Recommended)' : 'Script Loader'}
-                                    </button>
-                                ))}
-                            </div>
-
                             <div className="relative">
                                 <pre className="p-4 bg-slate-950 text-slate-200 rounded-xl overflow-x-auto text-[11px] font-mono leading-relaxed max-h-64">
-                                    {activeCodeTab === 'iframe' ? iframeCode : scriptCode}
+                                    {iframeCode}
                                 </pre>
                                 <Button
                                     size="sm"
                                     variant="outline"
                                     className="absolute top-3 right-3 gap-1.5 bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800 hover:text-white"
-                                    onClick={() => copyCode(
-                                        activeCodeTab === 'iframe' ? iframeCode : scriptCode,
-                                        activeCodeTab === 'iframe' ? 'iFrame code' : 'Script code'
-                                    )}
+                                    onClick={() => copyCode(iframeCode, 'Embed code')}
                                 >
                                     <Copy className="w-3 h-3" /> Copy
                                 </Button>
                             </div>
-
-                            {activeCodeTab === 'iframe' && (
-                                <div className="flex items-start gap-2 p-3 bg-amber-50 dark:bg-amber-950/20 border border-amber-100 dark:border-amber-900/30 rounded-xl text-xs text-amber-800 dark:text-amber-400">
-                                    <Info className="w-3.5 h-3.5 shrink-0 mt-0.5" />
-                                    <span>
-                                        <strong>Recommended:</strong> iFrame method sabse simple hai. JavaScript snippet auto-resize handle karta hai jab calendar/guest picker open hota hai.
-                                    </span>
-                                </div>
-                            )}
                         </CardContent>
                     </Card>
 

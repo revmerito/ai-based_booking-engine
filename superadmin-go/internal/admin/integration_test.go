@@ -637,4 +637,43 @@ func TestChainsSingleAndChainProperties(t *testing.T) {
 	if code != 404 {
 		t.Fatalf("provision into missing chain %d %v", code, body)
 	}
+
+	// Onboarding a chain: first hotel creates the login, the rest join it.
+	_, body, _ = f.do("POST", "/api/v1/superadmin/chains", admin, map[string]any{"name": "Hill Group"})
+	hill := body["id"].(string)
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Hill One", "city": "Pune", "owner_name": "H", "owner_email": "h@hill.com", "password": "Welcome@123", "chain_id": hill}); code != 201 {
+		t.Fatalf("first chain hotel %d %v", code, body)
+	}
+	one := body["hotel_id"].(string)
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Hill Two", "owner_email": "h@hill.com", "existing_owner": true, "chain_id": hill}); code != 201 {
+		t.Fatalf("second chain hotel %d %v", code, body)
+	}
+	two := body["hotel_id"].(string)
+	if f.scalar(`SELECT address->>'city' FROM hotels WHERE id=$1`, one) != "Pune" || f.scalar(`SELECT chain_id FROM users WHERE email='h@hill.com'`) != hill {
+		t.Fatal("city or chain owner not saved")
+	}
+	_, _, list = f.do("GET", "/api/v1/superadmin/hotels", admin, nil)
+	for _, h := range list {
+		if h := h.(map[string]any); h["id"] == two && h["owner_email"] != "h@hill.com" {
+			t.Fatalf("owner missing on second hotel: %v", h["owner_email"])
+		}
+	}
+	_, body, _ = f.do("POST", "/api/v1/superadmin/chains", admin, map[string]any{"name": "Other Group"})
+	other := body["id"].(string)
+	if code, body, _ = f.do("POST", "/api/v1/superadmin/hotels/provision", admin, map[string]any{"hotel_name": "Other One", "owner_email": "h@hill.com", "existing_owner": true, "chain_id": other}); code != 409 {
+		t.Fatalf("owner of another chain accepted %d %v", code, body)
+	}
+	f.do("PUT", "/api/v1/superadmin/hotels/"+one+"/chain", admin, map[string]any{"chain_id": nil})
+	if f.scalar(`SELECT chain_id FROM users WHERE email='h@hill.com'`) != hill {
+		t.Fatal("chain owner lost access while the chain still has a hotel")
+	}
+	f.do("PUT", "/api/v1/superadmin/hotels/"+two+"/chain", admin, map[string]any{"chain_id": nil})
+	if f.scalar(`SELECT chain_id IS NULL FROM users WHERE email='h@hill.com'`) != true {
+		t.Fatal("single-hotel owner still has the Brand Console")
+	}
+	// Moving an existing single hotel into an empty chain promotes its owner.
+	f.do("PUT", "/api/v1/superadmin/hotels/"+two+"/chain", admin, map[string]any{"chain_id": other})
+	if f.scalar(`SELECT chain_id FROM users WHERE email='h@hill.com'`) != other {
+		t.Fatal("owner not promoted to chain admin")
+	}
 }
