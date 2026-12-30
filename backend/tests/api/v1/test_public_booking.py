@@ -589,6 +589,26 @@ class TestPublicCancellation:
         assert body["status"] == "cancelled"
         assert body["booking_number"] == info["booking_number"]
 
+    async def test_guest_routes_closed_without_email_proof(self, client: AsyncClient, seeded_hotel: Hotel, monkeypatch):
+        """Production setting: knowing the email is not enough to see or change anything."""
+        from app.guest_booking import bookings as routes
+        monkeypatch.setattr(routes.app_settings, "ALLOW_UNVERIFIED_GUEST_ROUTES", False)
+        monkeypatch.setattr(routes.limiter, "enabled", False)  # shared bucket, not under test
+        info = await self._create_confirmed_booking(seeded_hotel)
+
+        for path, body in (
+            ("bookings/cancel-request", info),
+            ("bookings/cancel-confirm", info),
+            ("loyalty-check", {"email": info["email"], "hotel_id": seeded_hotel.id}),
+        ):
+            r = await client.post(f"/api/v1/public/{path}", json=body)
+            assert r.status_code == 403, path
+            assert "verify your email" in r.json()["detail"]
+
+        monkeypatch.setattr(routes.app_settings, "ALLOW_UNVERIFIED_GUEST_ROUTES", True)
+        r = await client.post("/api/v1/public/bookings/cancel-request", json=info)
+        assert r.status_code == 200, "the booking must still be active"
+
     async def test_double_cancel_returns_already_cancelled(self, client: AsyncClient, seeded_hotel: Hotel):
         info = await self._create_confirmed_booking(seeded_hotel)
 

@@ -19,6 +19,8 @@ func (s *Service) Allow(ctx context.Context, bucket string, maximum int) (bool, 
 	return count <= maximum, err
 }
 
+const maxCodesPerHour = 10
+
 // RequestCode sends a short-lived email proof without exposing guest existence.
 func (s *Service) RequestCode(ctx context.Context, token, id, email string) error {
 	email = strings.ToLower(strings.TrimSpace(email))
@@ -36,6 +38,15 @@ func (s *Service) RequestCode(ctx context.Context, token, id, email string) erro
 	}
 	if !allowed {
 		return fault(429, "Wait a minute before requesting another code")
+	}
+	// Each code allows five guesses, so an hourly cap keeps a patient attacker
+	// from collecting enough codes to guess one.
+	var recent int
+	if err = s.pool.QueryRow(ctx, `SELECT COALESCE(sum(count),0) FROM public_booking_limits WHERE bucket=$1 AND window_start>now()-interval '1 hour'`, digest([]byte("email-proof:"+h.ID+":"+email))).Scan(&recent); err != nil {
+		return err
+	}
+	if recent > maxCodesPerHour {
+		return fault(429, "Too many codes requested. Please try again in an hour")
 	}
 	n, err := rand.Int(rand.Reader, big.NewInt(1000000))
 	if err != nil {

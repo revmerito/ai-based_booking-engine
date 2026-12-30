@@ -218,6 +218,13 @@ func TestPostgresBookingAndPayment(t *testing.T) {
 		if len(code) != 6 {
 			t.Fatal("verification code was not sent")
 		}
+		// Ten codes in earlier minutes of the hour use up a guest's allowance.
+		if _, e = s.pool.Exec(ctx, `INSERT INTO public_booking_limits(bucket,window_start,count) VALUES($1,now()-interval '20 minutes',10)`, digest([]byte("email-proof:hotel:busy@example.com"))); e != nil {
+			t.Fatal(e)
+		}
+		if e = s.RequestCode(ctx, other, "test-hotel", "busy@example.com"); e == nil || !strings.Contains(e.Error(), "Too many codes") {
+			t.Fatal("hourly code cap not enforced", e)
+		}
 		if e = s.VerifyCode(ctx, token, "test-hotel", req.Guest.Email, code); e == nil {
 			t.Fatal("code accepted from the wrong browser")
 		}

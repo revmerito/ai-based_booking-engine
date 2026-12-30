@@ -54,6 +54,19 @@ logger = logging.getLogger(__name__)
 app_settings = get_settings()
 
 
+def _require_verified_guest_route() -> None:
+    """These routes trust a typed email address as proof of identity.
+
+    The Go booking service asks for an emailed code first, so the same answers
+    must not be available here without one.
+    """
+    if not app_settings.ALLOW_UNVERIFIED_GUEST_ROUTES:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Please use the hotel's booking page and verify your email to continue.",
+        )
+
+
 def _mint_booking_token() -> str:
     """Short-lived HMAC token proving a booking request came from a freshly
     loaded widget/checkout (anti-automation defence in depth). Format: 'ts.sig'."""
@@ -98,6 +111,8 @@ async def create_public_booking(
     """
     if not booking_data.rooms:
         raise HTTPException(status_code=400, detail="At least one room is required")
+    if booking_data.redeem_points and booking_data.redeem_points > 0:
+        _require_verified_guest_route()  # spending a wallet needs proof of the email
 
     # Anti-automation token (defence in depth). Always logged when missing/invalid
     # so we can measure coverage; only hard-rejected once BOOKING_TOKEN_REQUIRED is
@@ -797,6 +812,7 @@ async def check_guest_loyalty(request: Request, data: LoyaltyCheckRequest, sessi
     Check guest loyalty status against the hotel's configured program.
     Returns reward coupon if milestone reached, or a nudge popup if close.
     """
+    _require_verified_guest_route()
     try:
         hotel_res = await session.execute(select(Hotel.chain_id).where(Hotel.id == data.hotel_id))
         chain_id = hotel_res.scalar_one_or_none()
@@ -979,6 +995,7 @@ async def public_cancel_request(request: Request, data: GuestCancelRequest, sess
     Look up a booking by number+email and compute cancellation fee details.
     PUB-01: rate-limited to throttle booking-number enumeration.
     """
+    _require_verified_guest_route()
     booking = (await session.execute(
         select(Booking).where(Booking.booking_number == data.booking_number)
     )).scalar_one_or_none()
@@ -1023,6 +1040,7 @@ async def public_cancel_confirm(request: Request, data: GuestCancelRequest, sess
     request-mode moves to CANCEL_REQUESTED for hotelier approval.
     PUB-01: rate-limited to throttle enumeration.
     """
+    _require_verified_guest_route()
     booking = (await session.execute(
         select(Booking).where(Booking.booking_number == data.booking_number).with_for_update()
     )).scalar_one_or_none()

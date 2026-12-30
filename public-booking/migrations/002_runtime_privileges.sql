@@ -36,6 +36,9 @@ BEGIN
     IF to_regclass('vault.decrypted_secrets') IS NOT NULL THEN
         GRANT USAGE ON SCHEMA vault TO staybooker_public_go;
         GRANT SELECT ON vault.decrypted_secrets TO staybooker_public_go;
+        -- The view decrypts as the caller, so SELECT alone is not enough.
+        GRANT EXECUTE ON FUNCTION vault._crypto_aead_det_decrypt(bytea,bytea,bigint,bytea,bytea)
+            TO staybooker_public_go;
     END IF;
 END $$;
 COMMIT;
