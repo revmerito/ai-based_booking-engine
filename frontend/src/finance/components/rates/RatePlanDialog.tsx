@@ -3,6 +3,7 @@ import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Loader2, TrendingUp, Info, Clock, Calendar, Package, DollarSign, HelpCircle, Check, Eye } from 'lucide-react';
+import { mealPlanCode } from '@/guest_booking/roomFilters';
 import { Button } from '@/components/ui/button';
 import {
     Dialog,
@@ -136,7 +137,7 @@ export function RatePlanDialog({ open, onOpenChange, initialData, onSuccess, def
             form.reset({
                 name: initialData.name,
                 description: initialData.description || '',
-                meal_plan: initialData.meal_plan || 'EP',
+                meal_plan: mealPlanCode(initialData.meal_plan),
                 price_adjustment: initialData.price_adjustment || 0,
                 is_refundable: initialData.is_refundable,
                 cancellation_hours: initialData.cancellation_hours ?? null,

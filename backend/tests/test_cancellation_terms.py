@@ -2,7 +2,11 @@
 from datetime import date, datetime, timedelta, timezone
 from types import SimpleNamespace
 
-from app.guest_booking.cancellation import calculate_cancellation_fee, cancellation_terms
+from app.guest_booking.cancellation import (
+    calculate_cancellation_fee,
+    cancellation_terms,
+    free_cancellation_open,
+)
 
 SETTINGS = {"timezone": "Asia/Kolkata", "check_in_time": "14:00", "currency": "INR"}
 # 2026-12-25 14:00 IST = 08:30 UTC; a 24h deadline is 2026-12-24 08:30 UTC.
@@ -75,3 +79,25 @@ def test_policy_text_is_built_from_settings():
     t = cancellation_terms(plan, {"late_cancel_charge_type": "fixed", "late_cancel_charge_value": 700},
                            {**SETTINGS, "free_cancellation_grace_minutes": 15}, date(2026, 12, 25), now=EARLY)
     assert t["cancellation_policy"].endswith("after that INR 700 is charged · Free cancellation within 15 minutes of booking")
+
+
+def test_free_cancellation_open():
+    day = date(2026, 12, 25)
+    for override, now, want in [
+        ({"cancellation_hours": 48}, EARLY, True),
+        ({"cancellation_hours": 48}, LATE, False),
+        ({"cancellation_hours": 48, "late_cancel_charge_type": "none"}, LATE, True),
+        ({}, LATE, True),
+        ({"is_refundable": False}, EARLY, False),
+    ]:
+        terms = cancellation_terms(None, override, SETTINGS, day, now=now)
+        assert free_cancellation_open(terms, SETTINGS, day, now=now) is want, (override, now)
+
+
+def test_meal_plan_saved_as_code():
+    import pytest
+    from app.rate_plans.rates_model import RatePlanCreate
+    assert RatePlanCreate(name="x", meal_plan="Room Only").meal_plan == "EP"
+    assert RatePlanCreate(name="x", meal_plan="cp").meal_plan == "CP"
+    with pytest.raises(ValueError):
+        RatePlanCreate(name="x", meal_plan="brunch")

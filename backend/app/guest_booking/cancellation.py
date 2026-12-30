@@ -97,6 +97,19 @@ def cancellation_terms(plan: Any, override: dict, settings: dict, check_in: date
     }
 
 
+def free_cancellation_open(terms: dict, settings: dict, check_in: date,
+                           now: Optional[datetime] = None) -> bool:
+    """Can a guest booking this rate now still cancel free? Depends on the
+    clock, so it is search-only and never frozen into a booking."""
+    if not terms["is_refundable"]:
+        return False
+    hours = terms["cancellation_hours"]
+    if hours is None or terms["late_cancel_charge_type"] == "none":
+        return True
+    ci = _check_in_dt(check_in, settings)
+    return ci is None or (ci - (now or datetime.now(timezone.utc))).total_seconds() / 3600 >= hours
+
+
 def late_charge(room: dict, total: float) -> float:
     kind = room.get("late_cancel_charge_type")
     value = _num(room.get("late_cancel_charge_value")) or 0.0

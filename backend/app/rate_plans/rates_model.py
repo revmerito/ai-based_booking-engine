@@ -72,8 +72,19 @@ class RatePlan(RatePlanBase, table=True):
     hotel: "Hotel" = Relationship(back_populates="rate_plans")
     rates: List["RoomRate"] = Relationship(back_populates="rate_plan")
 
+# Labels some callers send instead of the code; stored as the code.
+_MEAL_PLAN_CODES = {"": "EP", "ROOM ONLY": "EP", "WITH BREAKFAST": "CP", "BREAKFAST ONLY": "CP",
+                    "BREAKFAST INCLUDED": "CP", "HALF BOARD": "MAP", "FULL BOARD": "AP", "ALL MEALS": "AP"}
+
+
 class RatePlanCreate(RatePlanBase):
-    pass
+    @field_validator("meal_plan")
+    @classmethod
+    def meal_plan_code(cls, v):
+        code = _MEAL_PLAN_CODES.get(v.strip().upper(), v.strip().upper())
+        if code not in ("EP", "CP", "MAP", "AP"):
+            raise ValueError("meal_plan must be EP, CP, MAP or AP")
+        return code
 
 class RatePlanRead(RatePlanBase):
     id: str

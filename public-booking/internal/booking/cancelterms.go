@@ -102,6 +102,20 @@ func cancellationTerms(override, plan, settings object, checkIn, now time.Time) 
 	return terms
 }
 
+// freeCancellationOpen tells whether a guest booking this rate now can still
+// cancel free. It depends on the clock, so it is never frozen into a booking.
+func freeCancellationOpen(terms, settings object, checkIn, now time.Time) bool {
+	if !flag(terms, "is_refundable", true) {
+		return false
+	}
+	hours, hasHours := optNum(terms, "cancellation_hours")
+	if !hasHours || str(terms, "late_cancel_charge_type", "") == "none" {
+		return true
+	}
+	at, ok := checkInAt(checkIn, settings)
+	return !ok || at.Sub(now).Hours() >= hours
+}
+
 // lateCharge is what the hotel charges for a cancellation after the deadline,
 // from the booking's frozen terms; never more than the booking total.
 func lateCharge(r object, total Money) Money {

@@ -442,6 +442,8 @@ export interface RateOption {
   total_price: number;
   inclusions: string[];
   is_refundable: boolean;
+  /** False once the free-cancellation deadline has passed. */
+  free_cancellation?: boolean;
   cancellation_policy?: string;
   savings_text?: string;
   is_package?: boolean;

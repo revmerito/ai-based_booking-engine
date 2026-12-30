@@ -28,6 +28,7 @@ class RateOption(BaseModel):
     total_price: float
     inclusions: List[str]
     is_refundable: bool = True
+    free_cancellation: bool = True
     cancellation_policy: Optional[str] = None
     savings_text: Optional[str] = None    # e.g. "Save INR 2,000"
     is_package: bool = False
