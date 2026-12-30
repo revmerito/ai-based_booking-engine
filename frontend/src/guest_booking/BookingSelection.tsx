@@ -38,6 +38,7 @@ import { parseDay } from '@/guest_booking/dates';
 import { validatePromo, type PromoStatus } from '@/guest_booking/promo';
 import { filterOptions, filterRooms, priceCeilingFor, type RoomFilters } from '@/guest_booking/roomFilters';
 import { RoomFiltersSort } from '@/guest_booking/components/public/booking/RoomFiltersSort';
+import { guestsInRoom } from '@/guest_booking/occupancy';
 import { RoomCard, PackageCard } from '@/guest_booking/components/public/booking/RoomCard';
 import { BookingCartSheet } from '@/guest_booking/components/public/booking/BookingCartSheet';
 import { RateSelectDialog } from '@/guest_booking/components/public/booking/RateSelectDialog';
@@ -612,7 +613,7 @@ export default function BookingSelection() {
         };
         fetchDataRef.current = fetchData;
         fetchData();
-    }, [hotelSlug, checkIn, checkOut, paramGuests, paramAdults, paramChildren, urlPromo, location.state]);
+    }, [hotelSlug, checkIn, checkOut, paramGuests, paramAdults, paramChildren, paramRooms, urlPromo, location.state]);
 
     // Enforce hotel constraints on initial load (advance purchase and min nights)
     useEffect(() => {
@@ -851,13 +852,13 @@ export default function BookingSelection() {
         };
 
         if (hotel?.settings?.multi_room_cart !== false) {
-            const newItems = Array.from({ length: Math.max(1, roomsCount) }).map(() => ({
+            const newItems = Array.from({ length: roomShare }).map((_, i) => ({
                 id: Math.random().toString(36).substring(2, 9),
                 room: bookedRoom,
                 ratePlan: selectedRatePlan,
                 addons: selectedAddons,
-                adults,
-                children
+                adults: Math.max(1, guestsInRoom(adults, roomShare, i)),
+                children: Math.max(0, guestsInRoom(children, roomShare, i))
             }));
             setCart(prev => [...prev, ...newItems]);
             setIsAddonSheetOpen(false);
