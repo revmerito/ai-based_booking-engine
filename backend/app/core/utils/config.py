@@ -77,6 +77,11 @@ class Settings(BaseSettings):
     # the mechanism can ship + be verified in production before being gated on.
     BOOKING_TOKEN_REQUIRED: bool = False
     BOOKING_TOKEN_TTL_SECONDS: int = 1800
+
+    # Rewards, points spending and guest cancellation here accept a typed email
+    # as proof of identity. The Go service verifies it with a code, so these stay
+    # closed; turn on only for local work without the Go service.
+    ALLOW_UNVERIFIED_GUEST_ROUTES: bool = False
     
     # CORS - Parsed from JSON string in env
     CORS_ORIGINS: List[str] = [

@@ -22,6 +22,7 @@ os.environ["DEBUG"] = "False"
 os.environ.setdefault("SECRET_KEY", "TEST_SECRET_KEY_32_CHARS_MINIMUM_!")
 os.environ.setdefault("DATABASE_URL", "sqlite+aiosqlite:///:memory:")
 os.environ.setdefault("REDIS_URL", "")
+os.environ.setdefault("ALLOW_UNVERIFIED_GUEST_ROUTES", "true")
 
 backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 if backend_dir not in sys.path:
