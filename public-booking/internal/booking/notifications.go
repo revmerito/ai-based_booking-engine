@@ -5,8 +5,10 @@ import (
 	"context"
 	"crypto/rand"
 	"crypto/tls"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"net/http"
@@ -78,7 +80,11 @@ func (s *Service) sendEmail(ctx context.Context, h hotel, to string, message ema
 	}
 	defer closeResource(response.Body)
 	if response.StatusCode < 200 || response.StatusCode >= 300 {
-		return errors.New("transactional email provider rejected delivery")
+		// The provider's reason (bad key, unverified sender, blocked IP) is what
+		// makes this fixable; it goes to the log only, never to the guest.
+		var reason struct{ Code, Message string }
+		_ = json.NewDecoder(io.LimitReader(response.Body, 4096)).Decode(&reason)
+		return fmt.Errorf("transactional email provider rejected delivery: HTTP %d %s: %.200s", response.StatusCode, reason.Code, reason.Message)
 	}
 	return nil
 }
