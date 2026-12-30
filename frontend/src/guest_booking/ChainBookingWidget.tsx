@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useCallback } from 'react';
 import { useParams } from 'react-router-dom';
 import { format, addDays, addMonths, startOfMonth } from 'date-fns';
 import {
@@ -10,6 +10,11 @@ import { Calendar } from '@/components/ui/calendar';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { cn } from '@/core/lib/utils';
 import { publicGet } from '@/core/api/publicBooking';
+import { PARENT_ORIGIN } from '@/guest_booking/embed';
+import { nextStay } from '@/guest_booking/dates';
+
+// Below this many hotels a search box is just noise in the list.
+const SEARCHABLE_FROM = 6;
 
 interface ChainProperty {
     hotel_id: string;
@@ -45,21 +50,6 @@ function getApiUrl(): string {
     return 'https://ai-basedbooking-engine-production.up.railway.app/api/v1';
 }
 
-// Target the embedding parent's origin instead of a wildcard '*'. Prefers
-// ancestorOrigins (browser-provided, can't be spoofed) since some site-builders
-// nest our embed inside their own wrapper iframe, where document.referrer would
-// reflect the wrapper, not the top-level hotelier page. Falls back to referrer,
-// then '*', when ancestorOrigins is unavailable (non-Chromium browsers).
-const PARENT_ORIGIN: string = (() => {
-    try {
-        const ao = (window.location as any).ancestorOrigins;
-        if (ao && ao.length > 0 && ao[0]) return ao[0];
-        return document.referrer ? new URL(document.referrer).origin : '*';
-    } catch {
-        return '*';
-    }
-})();
-
 export default function ChainBookingWidget() {
     const { chainSlug } = useParams<{ chainSlug: string }>();
     const widgetRef = useRef<HTMLDivElement>(null);
@@ -74,7 +64,6 @@ export default function ChainBookingWidget() {
     const [adults, setAdults] = useState(2);
     const [children, setChildren] = useState(0);
     const [rooms, setRooms] = useState(1);
-    const [startingPrice, setStartingPrice] = useState<number>(0);
     // Per-day lowest rate + availability for the selected property.
     const [dayRates, setDayRates] = useState<Record<string, { min_price: number | null; available: boolean }>>({});
     const [calendarMonth, setCalendarMonth] = useState<Date>(startOfMonth(new Date()));
@@ -83,7 +72,10 @@ export default function ChainBookingWidget() {
     const [isPropertyOpen, setIsPropertyOpen] = useState(false);
     const [isCalendarOpen, setIsCalendarOpen] = useState(false);
     const [isGuestOpen, setIsGuestOpen] = useState(false);
-    const [isMobile, setIsMobile] = useState(false);
+    const [viewportWidth, setViewportWidth] = useState(() => window.innerWidth);
+    const isMobile = viewportWidth < 640;
+    // Two months only fit under the middle field of a wide bar.
+    const monthsShown = viewportWidth < 900 ? 1 : 2;
     const [propertySearch, setPropertySearch] = useState('');
 
     // ── URL preview params (for live preview in Integration page) ───────────
@@ -108,46 +100,20 @@ export default function ChainBookingWidget() {
     const hasCustomBg = !!bgColor && !['#ffffff', '#fff', ''].includes(bgColor.toLowerCase());
 
     // ── Fetch chain info ────────────────────────────────────────────────────
-    useEffect(() => {
+    const loadChain = useCallback(() => {
         if (!chainSlug) return;
         setIsLoading(true);
         fetch(`${getApiUrl()}/public/chain/${chainSlug}`)
             .then(res => res.ok ? res.json() : null)
-            .then(data => {
-                if (data) setChain(data);
+            .then((data: ChainInfo | null) => {
+                if (!data) return;
+                setChain(data);
+                if (data.properties?.length === 1) setSelectedProperty(data.properties[0]);
             })
             .catch(() => {})
             .finally(() => setIsLoading(false));
     }, [chainSlug]);
-
-    // ── Fetch room price when selected property changes ─────────────────────
-    useEffect(() => {
-        if (!selectedProperty) {
-            setStartingPrice(0);
-            return;
-        }
-        const checkInStr = format(new Date(), 'yyyy-MM-dd');
-        const checkOutStr = format(addDays(new Date(), 1), 'yyyy-MM-dd');
-        fetch(`${getApiUrl()}/public/hotels/${selectedProperty.slug}/rooms?check_in=${checkInStr}&check_out=${checkOutStr}`)
-            .then(res => res.ok ? res.json() : [])
-            .then((rooms: any[]) => {
-                if (rooms && rooms.length > 0) {
-                    let lowest = Infinity;
-                    rooms.forEach(r => {
-                        r.rate_options?.forEach((o: any) => {
-                            if (o.price_per_night < lowest) lowest = o.price_per_night;
-                        });
-                    });
-                    setStartingPrice(lowest !== Infinity && lowest > 0 ? lowest : 0);
-                } else {
-                    setStartingPrice(0);
-                }
-            })
-            .catch(err => {
-                console.error("Failed to fetch rooms for chain widget price:", err);
-                setStartingPrice(0);
-            });
-    }, [selectedProperty]);
+    useEffect(loadChain, [loadChain]);
 
     // ── Per-day rates for the visible months ───────────────────────────────
     useEffect(() => { setDayRates({}); }, [selectedProperty?.slug]);
@@ -176,7 +142,7 @@ export default function ChainBookingWidget() {
 
     // ── Responsive ─────────────────────────────────────────────────────────
     useEffect(() => {
-        const check = () => setIsMobile(window.innerWidth < 640);
+        const check = () => setViewportWidth(window.innerWidth);
         check();
         window.addEventListener('resize', check);
         return () => window.removeEventListener('resize', check);
@@ -188,6 +154,55 @@ export default function ChainBookingWidget() {
             const isOpen = isPropertyOpen || isCalendarOpen || isGuestOpen;
             window.parent.postMessage({ type: 'RESIZE_OVERLAY', open: isOpen }, PARENT_ORIGIN);
         }
+    }, [isPropertyOpen, isCalendarOpen, isGuestOpen]);
+
+    // ── Tell the host page how tall we are ──────────────────────────────────
+    // The embed snippet sets the iframe height from RESIZE_SEARCH_WIDGET, so it
+    // has to cover the bar plus whichever picker is open, or the picker is cut off.
+    useEffect(() => {
+        const root = widgetRef.current;
+        if (window.parent === window || isLoading || !root) return;
+        let sent = 0;
+        let shrinkTimer: ReturnType<typeof setTimeout> | undefined;
+        const measure = () => {
+            let height = root.getBoundingClientRect().height;
+            document.querySelectorAll('[data-radix-popper-content-wrapper]').forEach(el => {
+                height = Math.max(height, el.getBoundingClientRect().bottom + 24);
+            });
+            return Math.ceil(height);
+        };
+        const post = (height: number) => {
+            if (height <= 0 || height === sent) return;
+            sent = height;
+            window.parent.postMessage({ type: 'RESIZE_SEARCH_WIDGET', height }, PARENT_ORIGIN);
+        };
+        const update = () => {
+            clearTimeout(shrinkTimer);
+            const height = measure();
+            if (height >= sent) post(height);
+            // Going from one picker to the next must not make the page jump.
+            else shrinkTimer = setTimeout(() => post(measure()), 200);
+        };
+        update();
+        const resize = new ResizeObserver(update);
+        resize.observe(root);
+        const mutations = new MutationObserver(update);
+        mutations.observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['style'] });
+        return () => {
+            clearTimeout(shrinkTimer);
+            resize.disconnect();
+            mutations.disconnect();
+        };
+    }, [isLoading, chain]);
+
+    // A picker can open below the fold of the host page: bring it into view.
+    useEffect(() => {
+        if (window.parent === window || !(isPropertyOpen || isCalendarOpen || isGuestOpen)) return;
+        const timer = setTimeout(() => {
+            document.querySelector('[data-radix-popper-content-wrapper]')
+                ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        }, 250);
+        return () => clearTimeout(timer);
     }, [isPropertyOpen, isCalendarOpen, isGuestOpen]);
 
     // ── Search handler → redirect to hotel booking page ─────────────────────
@@ -218,7 +233,8 @@ export default function ChainBookingWidget() {
         }
     };
 
-    const primaryColor = previewColor || selectedProperty?.primary_color || chain?.primary_color || '#d11026';
+    // Always the brand colour: the bar must not change colour with the chosen hotel.
+    const primaryColor = previewColor || chain?.primary_color || '#d11026';
 
     const filteredProperties = (chain?.properties || []).filter(p =>
         p.name.toLowerCase().includes(propertySearch.toLowerCase()) ||
@@ -234,16 +250,21 @@ export default function ChainBookingWidget() {
         );
     }
 
-    // ── Fallback: chain not found (show generic UI for preview) ─────────────
-    const demoProperties: ChainProperty[] = chain?.properties?.length
-        ? chain.properties
-        : [
-            { hotel_id: '1', name: 'Grand Palace — Mumbai', slug: 'grand-palace-mumbai', city: 'Mumbai' },
-            { hotel_id: '2', name: 'Grand Palace — Delhi', slug: 'grand-palace-delhi', city: 'Delhi' },
-            { hotel_id: '3', name: 'Grand Palace — Goa', slug: 'grand-palace-goa', city: 'Goa' },
-        ];
-    const chainName = chain?.name || 'Your Hotel Chain';
-    const displayProperties = filteredProperties.length > 0 || chain ? filteredProperties : demoProperties;
+    if (!chain) {
+        return (
+            <div ref={widgetRef} className="w-full p-4">
+                <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-center gap-3 text-sm text-slate-600">
+                    Hotel search could not load.
+                    <button onClick={loadChain} className="font-semibold text-slate-900 underline underline-offset-4">
+                        Try again
+                    </button>
+                </div>
+            </div>
+        );
+    }
+
+    const chainName = chain.name;
+    const canSearch = chain.properties.length >= SEARCHABLE_FROM;
 
     // ── Layout style → card classes (same vocabulary as the single-hotel widget) ──
     let cardClass = 'overflow-visible ';
@@ -308,17 +329,6 @@ export default function ChainBookingWidget() {
                     color: white !important;
                 }
 
-                ${window.self !== window.parent ? `
-                html, body, #root {
-                    height: 100% !important;
-                    margin: 0 !important;
-                    padding: 0 !important;
-                    display: flex !important;
-                    flex-direction: column !important;
-                    justify-content: flex-end !important;
-                    background-color: transparent !important;
-                }
-                ` : ''}
             `}</style>
 
             {/* ── Chain branding header ────────────────────────────────── */}
@@ -378,8 +388,8 @@ export default function ChainBookingWidget() {
                                             Property
                                         </p>
                                         <p className={cn(
-                                            'text-sm font-bold truncate leading-none transition-colors',
-                                            selectedProperty ? 'text-slate-800' : 'text-slate-400'
+                                            'text-sm font-bold truncate leading-tight transition-colors',
+                                            selectedProperty ? 'text-slate-800' : 'text-slate-500'
                                         )}>
                                             {selectedProperty ? selectedProperty.name : 'Select a property'}
                                         </p>
@@ -388,22 +398,22 @@ export default function ChainBookingWidget() {
                                 </button>
                             </PopoverTrigger>
                             <PopoverContent
-                                className="w-80 p-0 rounded-2xl shadow-2xl border border-slate-100 overflow-hidden"
+                                className="w-80 max-w-[calc(100vw-1rem)] p-0 rounded-2xl shadow-2xl border border-slate-100 overflow-hidden"
                                 align="start"
                                 side="bottom"
                                 avoidCollisions={false}
                                 sideOffset={8}
                             >
-                                {/* Search input */}
+                                {canSearch && (
                                 <div className="p-3 border-b border-slate-100">
                                     <div className="flex items-center gap-2 bg-slate-50 rounded-xl px-3 py-2 border border-slate-100">
                                         <Search className="w-3.5 h-3.5 text-slate-400 shrink-0" />
                                         <input
-                                            autoFocus
+                                            autoFocus={!isMobile}
                                             placeholder="Search by hotel or city..."
                                             value={propertySearch}
                                             onChange={e => setPropertySearch(e.target.value)}
-                                            className="flex-1 bg-transparent text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none font-medium"
+                                            className="flex-1 bg-transparent text-base sm:text-xs text-slate-700 placeholder:text-slate-400 focus:outline-none font-medium"
                                         />
                                         {propertySearch && (
                                             <button onClick={() => setPropertySearch('')}>
@@ -412,15 +422,16 @@ export default function ChainBookingWidget() {
                                         )}
                                     </div>
                                 </div>
+                                )}
 
                                 {/* Property list */}
                                 <div className="max-h-64 overflow-y-auto py-1">
-                                    {displayProperties.length === 0 ? (
+                                    {filteredProperties.length === 0 ? (
                                         <div className="p-6 text-center text-xs text-slate-400">
                                             No properties found
                                         </div>
                                     ) : (
-                                        displayProperties.map(property => (
+                                        filteredProperties.map(property => (
                                             <button
                                                 key={property.hotel_id}
                                                 onClick={() => {
@@ -516,15 +527,13 @@ export default function ChainBookingWidget() {
                                         mode="range"
                                         showOutsideDays={false}
                                         onMonthChange={(m: Date) => setCalendarMonth(startOfMonth(m))}
-                                        numberOfMonths={isMobile ? 1 : 2}
+                                        numberOfMonths={monthsShown}
                                         selected={{ from: checkInDate, to: checkOutDate }}
-                                        onSelect={(range: any) => {
-                                            // Mirror the computed range exactly so a new
-                                            // check-in click clears the old check-out and
-                                            // starts a fresh range (see useBookingWidgetState).
-                                            setCheckInDate(range?.from);
-                                            setCheckOutDate(range?.to);
-                                            // Calendar stays open until guest explicitly hits X
+                                        onSelect={(_range: any, day: Date) => {
+                                            const stay = nextStay(checkInDate, checkOutDate, day);
+                                            setCheckInDate(stay.from);
+                                            setCheckOutDate(stay.to);
+                                            if (stay.to) setIsCalendarOpen(false);
                                         }}
                                         disabled={(date: Date) => date < new Date(new Date().setHours(0, 0, 0, 0))}
                                         className="p-0"
@@ -537,7 +546,7 @@ export default function ChainBookingWidget() {
                                             caption: 'flex justify-center pt-1 pb-3 relative items-center',
                                             caption_label: 'text-sm font-semibold text-slate-900',
                                             nav_button: 'h-8 w-8 text-slate-600 rounded-md hover:bg-slate-100 transition-colors flex items-center justify-center p-0',
-                                            months: 'flex flex-col md:flex-row space-y-3 md:space-x-4 md:space-y-0',
+                                            months: 'flex flex-col items-center md:items-start md:flex-row space-y-3 md:space-x-4 md:space-y-0',
                                         }}
                                         modifiersStyles={{
                                             selected: { backgroundColor: primaryColor, color: '#fff' },
@@ -606,7 +615,7 @@ export default function ChainBookingWidget() {
                                 </button>
                             </PopoverTrigger>
                             <PopoverContent
-                                className="w-80 p-6 bg-white text-slate-800 border-slate-100 shadow-2xl rounded-3xl"
+                                className="w-80 max-w-[calc(100vw-1rem)] p-6 bg-white text-slate-800 border-slate-100 shadow-2xl rounded-3xl"
                                 align="center"
                                 side="bottom"
                                 avoidCollisions={false}
@@ -664,7 +673,10 @@ export default function ChainBookingWidget() {
 
                 {/* Required field hint */}
                 {!selectedProperty && (
-                    <div className="px-4 pb-3 text-[10px] text-slate-400 font-medium flex items-center gap-1">
+                    <div className={cn(
+                        'px-4 py-2 text-xs font-medium flex items-center gap-1',
+                        layout === 'ota' ? 'text-white' : 'text-slate-600'
+                    )}>
                         <MapPin className="w-3 h-3" />
                         Please select a property to continue
                     </div>

@@ -428,6 +428,7 @@ async def get_public_chain(request: Request, chain_slug: str, session: DbSession
         select(Hotel).where(
             Hotel.chain_id == chain.id,
             Hotel.is_active == True,
+            Hotel.is_paused == False,  # a paused hotel has no booking page to open
         )
     )
     hotels = hotels_result.scalars().all()
@@ -510,7 +511,8 @@ async def get_chain_recommendations(
     # 2. Get active hotels in the chain, excluding exclude_hotel_id
     stmt = select(Hotel).where(
         Hotel.chain_id == chain.id,
-        Hotel.is_active == True
+        Hotel.is_active == True,
+        Hotel.is_paused == False,
     )
     if exclude_hotel_id:
         stmt = stmt.where(Hotel.id != exclude_hotel_id)

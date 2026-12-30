@@ -146,3 +146,21 @@ class TestPublicHotelPause:
                 db_hotel = await session.get(Hotel, seeded_hotel.id)
                 db_hotel.is_paused = False
                 await session.commit()
+
+
+async def test_chain_lists_only_hotels_guests_can_book(client: AsyncClient):
+    from app.core.db.database import engine
+    from app.superadmin.chains.chain import Chain
+
+    slug = f"chain-{uuid.uuid4().hex[:8]}"
+    async with AsyncSession(engine) as session:
+        chain = Chain(name="Grand", slug=slug)
+        session.add(chain)
+        await session.flush()
+        for name, paused in (("Open", False), ("Paused", True)):
+            session.add(Hotel(name=name, slug=f"{slug}-{name.lower()}", chain_id=chain.id, is_paused=paused))
+        await session.commit()
+
+    r = await client.get(f"/api/v1/public/chain/{slug}")
+    assert r.status_code == 200
+    assert [p["name"] for p in r.json()["properties"]] == ["Open"]
