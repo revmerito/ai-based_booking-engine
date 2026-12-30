@@ -157,10 +157,48 @@ async def test_chain_lists_only_hotels_guests_can_book(client: AsyncClient):
         chain = Chain(name="Grand", slug=slug)
         session.add(chain)
         await session.flush()
-        for name, paused in (("Open", False), ("Paused", True)):
-            session.add(Hotel(name=name, slug=f"{slug}-{name.lower()}", chain_id=chain.id, is_paused=paused))
+        for name, extra in (("Open", {}), ("Paused", {"is_paused": True}), ("Engine off", {"feature_new_booking": False})):
+            session.add(Hotel(name=name, slug=f"{slug}-{name[:4].lower()}", chain_id=chain.id, **extra))
         await session.commit()
 
     r = await client.get(f"/api/v1/public/chain/{slug}")
     assert r.status_code == 200
     assert [p["name"] for p in r.json()["properties"]] == ["Open"]
+
+
+async def test_chain_carries_each_hotels_rules_and_an_honest_members_badge(client: AsyncClient):
+    from app.core.cache.redis_client import redis_client
+    from app.core.db.database import engine
+    from app.integration.integration import IntegrationSettings
+    from app.loyalty.loyalty_model import LoyaltyProgram
+    from app.superadmin.chains.chain import Chain
+
+    slug = f"chain-{uuid.uuid4().hex[:8]}"
+    async with AsyncSession(engine) as session:
+        chain = Chain(name="Grand", slug=slug)
+        session.add(chain)
+        await session.flush()
+        chain_id = chain.id
+        one = Hotel(name="One", slug=f"{slug}-1", chain_id=chain_id, settings={"currency": "USD"}, feature_guest_bot=True)
+        two = Hotel(name="Two", slug=f"{slug}-2", chain_id=chain_id)
+        session.add_all([one, two])
+        await session.flush()
+        session.add(IntegrationSettings(hotel_id=one.id, widget_min_nights=3, widget_advance_purchase_days=2))
+        # A program at one hotel only is not a promise the whole brand can make.
+        session.add(LoyaltyProgram(hotel_id=one.id, is_active=True))
+        await session.commit()
+
+    async def load():
+        redis_client.delete_key(f"public:chain:{slug}")
+        return (await client.get(f"/api/v1/public/chain/{slug}")).json()
+
+    data = await load()
+    first, second = data["properties"]
+    assert (first["min_nights"], first["advance_purchase_days"], first["currency"], first["guest_bot_enabled"]) == (3, 2, "USD", True)
+    assert (second["min_nights"], second["advance_purchase_days"], second["currency"], second["guest_bot_enabled"]) == (1, 0, "INR", False)
+    assert data["loyalty_enabled"] is False
+
+    async with AsyncSession(engine) as session:
+        session.add(LoyaltyProgram(chain_id=chain_id, is_active=True))
+        await session.commit()
+    assert (await load())["loyalty_enabled"] is True

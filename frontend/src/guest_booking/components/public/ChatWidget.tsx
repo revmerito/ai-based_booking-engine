@@ -5,7 +5,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import {
     MessageCircle, X, Send,
     Coffee, MapPin, Clock,
-    Sparkles, CreditCard, ArrowRight
+    Sparkles, CreditCard, ArrowRight, ArrowLeft
 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -25,7 +25,20 @@ interface ChatWidgetProps {
     primaryColor?: string;
     bottomOffset?: string;
     isStaticPreview?: boolean;
+    /** Chain chat: one brand colour whichever hotel is chosen. */
+    brandColor?: string;
+    defaultOpen?: boolean;
+    /** Chain chat: back to the list of hotels. */
+    onBack?: () => void;
 }
+
+// Phones get a full-screen chat. Inside the embed the closed launcher iframe is
+// tiny, so its own width says nothing about the device: the loader, which knows
+// the host viewport, passes ?layout=phone instead.
+export const chatOnPhone = () => typeof window !== 'undefined' && (
+    new URLSearchParams(window.location.search).get('layout') === 'phone'
+    || (window.parent === window && window.innerWidth <= 768)
+);
 
 interface BookingData {
     checkInDate: string;
@@ -54,7 +67,7 @@ interface BookingData {
 }
 
 // Helper to determine text color based on background
-function getContrastText(hexcolor: string) {
+export function getContrastText(hexcolor: string) {
     if (!hexcolor || !hexcolor.startsWith('#')) return '#fff';
     try {
         const r = parseInt(hexcolor.substring(1, 3), 16);
@@ -99,8 +112,8 @@ const getApiUrl = () => {
     return 'https://ai-basedbooking-engine-production.up.railway.app/api/v1';
 };
 
-export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d11026', bottomOffset = 'bottom-4', isStaticPreview = false }: ChatWidgetProps) {
-    const [isOpen, setIsOpen] = useState(false);
+export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d11026', bottomOffset = 'bottom-4', isStaticPreview = false, brandColor, defaultOpen = false, onBack }: ChatWidgetProps) {
+    const [isOpen, setIsOpen] = useState(defaultOpen);
     const [logoFailed, setLogoFailed] = useState(false);
     const [hotelInfo, setHotelInfo] = useState<{ name: string, primary_color: string, logo_url?: string, currency?: string } | null>(null);
     const [messages, setMessages] = useState<Message[]>([]);
@@ -108,20 +121,13 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
     const [isLoading, setIsLoading] = useState(false);
     // 'loading' shows nothing, so guests never see a wrong colour first.
     const [status, setStatus] = useState<'loading' | 'ready' | 'off'>('loading');
-    // Phones get a full-screen chat. Inside the embed the closed launcher
-    // iframe is tiny, so its own width says nothing about the device — the
-    // loader passes ?layout=phone instead.
-    const isPhone = !isStaticPreview && typeof window !== 'undefined' && (
-        // Embedded: the loader knows the host viewport and says so.
-        new URLSearchParams(window.location.search).get('layout') === 'phone'
-        || (window.parent === window && window.innerWidth <= 768)
-    );
+    const isPhone = !isStaticPreview && chatOnPhone();
     const scrollRef = useRef<HTMLDivElement>(null);
 
     const getNormalizedColor = (col?: string | null) => {
         return col || '#d11026';
     };
-    const primaryColor = getNormalizedColor(hotelInfo?.primary_color || initialPrimaryColor);
+    const primaryColor = getNormalizedColor(brandColor || hotelInfo?.primary_color || initialPrimaryColor);
 
     // Fetch Hotel Config
     useEffect(() => {
@@ -280,6 +286,16 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                                 style={{ backgroundColor: primaryColor, color: getContrastText(primaryColor) }}
                             >
                                 <div className="flex items-center gap-3 min-w-0">
+                                    {onBack && (
+                                        <button
+                                            type="button"
+                                            className="h-9 w-9 -ml-2 -mr-1 shrink-0 rounded-full flex items-center justify-center hover:bg-white/15 active:bg-white/25 transition-colors"
+                                            aria-label="Choose another hotel"
+                                            onClick={onBack}
+                                        >
+                                            <ArrowLeft className="w-5 h-5" />
+                                        </button>
+                                    )}
                                     <div className="relative shrink-0">
                                         <div className="w-10 h-10 rounded-full bg-white flex items-center justify-center overflow-hidden ring-2 ring-white/30">
                                             {hotelInfo?.logo_url && !logoFailed ? (

@@ -107,24 +107,12 @@ export const ChainWidgetTab = ({
     const widgetUrl = `${origin}/book/chain/${chainSlug}/widget`;
 
     // ── Embed code options ────────────────────────────────────────────────
-    const iframeCode = `<!-- StayBooker Chain Widget -->
-<div id="sb-chain-widget-container" style="width:100%;overflow:hidden;">
-  <iframe
-    id="sb-chain-widget"
-    src="${widgetUrl}"
-    style="width:100%;border:none;display:block;"
-    height="130"
-    scrolling="no"
-    title="${chainName} Booking Widget"
-  ></iframe>
-</div>
-<script>
-  window.addEventListener('message', function(e) {
-    if (e.data && e.data.type === 'RESIZE_SEARCH_WIDGET') {
-      document.getElementById('sb-chain-widget').height = e.data.height;
-    }
-  });
-</script>`;
+    const embedCode = `<!-- Staybooker search bar and AI chat: ${chainName} -->
+<div id="hotelier-booking-widget"
+     data-chain-slug="${chainSlug}"
+     data-widget-layout="${cfg.widget_layout}"
+     data-color="${effectiveColor}"></div>
+<script src="${origin}/widget-v3.js" defer></script>`;
 
     const copyCode = (code: string, label: string) => {
         navigator.clipboard.writeText(code);
@@ -327,7 +315,7 @@ export const ChainWidgetTab = ({
                                     <div className="flex items-center justify-between p-4 border rounded-xl bg-white dark:bg-slate-950">
                                         <div className="pr-3">
                                             <Label className="text-sm font-semibold">Show Starting Price</Label>
-                                            <p className="text-xs text-slate-500">Display the selected property&apos;s &ldquo;from&rdquo; rate in the picker</p>
+                                            <p className="text-xs text-slate-500">&ldquo;From&rdquo; price of each hotel in the list and prices in the calendar</p>
                                         </div>
                                         <Switch
                                             checked={cfg.widget_show_price}
@@ -337,7 +325,7 @@ export const ChainWidgetTab = ({
                                     <div className="flex items-center justify-between p-4 border rounded-xl bg-white dark:bg-slate-950">
                                         <div className="pr-3">
                                             <Label className="text-sm font-semibold">Loyalty Badge</Label>
-                                            <p className="text-xs text-slate-500">&ldquo;Members save more&rdquo; brand badge to push direct sign-ups</p>
+                                            <p className="text-xs text-slate-500">&ldquo;Members save more&rdquo;, shown only while your loyalty program is active</p>
                                         </div>
                                         <Switch
                                             checked={cfg.widget_show_loyalty}
@@ -347,7 +335,7 @@ export const ChainWidgetTab = ({
                                     <div className="flex items-center justify-between p-4 border rounded-xl bg-white dark:bg-slate-950">
                                         <div className="pr-3">
                                             <Label className="text-sm font-semibold">Property Count Badge</Label>
-                                            <p className="text-xs text-slate-500">&ldquo;X properties across Y cities&rdquo; social proof for big chains</p>
+                                            <p className="text-xs text-slate-500">&ldquo;X hotels · Y cities&rdquo; next to your brand name</p>
                                         </div>
                                         <Switch
                                             checked={cfg.widget_show_property_count}
@@ -375,20 +363,20 @@ export const ChainWidgetTab = ({
                                 Embed Code
                             </CardTitle>
                             <CardDescription className="text-xs">
-                                Apni hotel brand website pe paste karo — widget automatically resize ho jaata hai
+                                Apni brand website pe jahan search bar chahiye wahan paste karo. Calendar page ke upar khulta hai, phone pe full screen, aur AI chat bhi saath aata hai. Purana embed code bhi chalta rahega.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="p-5 space-y-4">
 
                             <div className="relative">
                                 <pre className="p-4 bg-slate-950 text-slate-200 rounded-xl overflow-x-auto text-[11px] font-mono leading-relaxed max-h-64">
-                                    {iframeCode}
+                                    {embedCode}
                                 </pre>
                                 <Button
                                     size="sm"
                                     variant="outline"
                                     className="absolute top-3 right-3 gap-1.5 bg-slate-900 border-slate-700 text-slate-200 hover:bg-slate-800 hover:text-white"
-                                    onClick={() => copyCode(iframeCode, 'Embed code')}
+                                    onClick={() => copyCode(embedCode, 'Embed code')}
                                 >
                                     <Copy className="w-3 h-3" /> Copy
                                 </Button>
@@ -401,7 +389,7 @@ export const ChainWidgetTab = ({
                         <CardHeader className="border-b px-6 py-4">
                             <CardTitle className="text-sm font-bold">Live Preview</CardTitle>
                             <CardDescription className="text-xs">
-                                Exactly aisa dikhega website pe embedded hone ke baad
+                                Colours, style aur calendar aise dikhenge. Floating bar website pe screen ke neeche chipki rahegi.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="p-5">

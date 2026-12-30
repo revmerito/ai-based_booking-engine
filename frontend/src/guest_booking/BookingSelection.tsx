@@ -888,7 +888,9 @@ export default function BookingSelection() {
         setPendingRoom(room);
         setSelectedRatePlan(ratePlan);
         setSelectedAddons([]);
-        setIsAddonSheetOpen(true);
+        // Nothing to offer: don't make the guest click through an empty step.
+        if (addons.length === 0) proceedToCheckout(room, ratePlan, []);
+        else setIsAddonSheetOpen(true);
     };
 
     const toggleAddon = (addon: AddOn) => {
@@ -903,8 +905,10 @@ export default function BookingSelection() {
     };
 
     const handleProceedToCheckout = () => {
-        if (!pendingRoom || !selectedRatePlan) return;
+        if (pendingRoom && selectedRatePlan) proceedToCheckout(pendingRoom, selectedRatePlan, selectedAddons);
+    };
 
+    const proceedToCheckout = (pendingRoom: PublicRoomSearchResult, selectedRatePlan: RateOption, selectedAddons: AddOn[]) => {
         // Search prices each room for an even share of the party; book the same occupancy.
         const roomShare = Math.max(1, roomsCount);
         const bookedRoom = {

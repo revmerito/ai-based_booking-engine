@@ -1,32 +1,34 @@
-import { nextStay } from '@/guest_booking/dates';
 import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
-import { format, addDays, addMonths, startOfMonth } from 'date-fns';
-import { Minus, Plus, X } from 'lucide-react';
-import { Calendar } from '@/components/ui/calendar';
-import {
-    PopoverContent,
-} from '@/components/ui/popover';
-import { cn } from '@/core/lib/utils';
+import { format, addDays } from 'date-fns';
+import { useGuestPreferences, type CurrencyCode } from '@/core/contexts/GuestPreferencesContext';
 
 import { RoomSearchHeader } from '@/guest_booking/components/public/booking/RoomSearchHeader';
 import { FARWidget } from '@/guest_booking/components/public/FARWidget';
 import { PARENT_ORIGIN, embedAllowed } from '@/guest_booking/embed';
+import { calendarThemeCss, isLightColor } from '@/guest_booking/calendarTheme';
 
 
 const API_BASE_URL = window.location.hostname.includes('staybooker.ai')
     ? 'https://api.staybooker.ai/api/v1'
     : (import.meta.env.VITE_API_URL as string | undefined) || 'https://ai-basedbooking-engine-production.up.railway.app/api/v1';
 
+// A dropped request must not leave guests on the default colours: try twice.
+async function fetchConfig(url: string, retries = 1): Promise<any> {
+    try {
+        const res = await fetch(url);
+        if (res.ok) return await res.json();
+    } catch { /* retried below */ }
+    if (retries <= 0) return {};
+    await new Promise(resolve => setTimeout(resolve, 800));
+    return fetchConfig(url, retries - 1);
+}
+
 export default function BookingWidget() {
     const { hotelSlug } = useParams<{ hotelSlug: string }>();
     const [config, setConfig] = useState<any>(null);
     // 0 = abhi pata nahi; kabhi bhi fake placeholder price guest ko mat dikhao
     const [startingPrice, setStartingPrice] = useState<number>(0);
-    const [calendarData, setCalendarData] = useState<Record<string, any>>({});
-    const [displayMonth, setDisplayMonth] = useState<Date>(startOfMonth(new Date()));
-    const fetchedMonths = useRef<Set<string>>(new Set());
-    
     // Add refresh trigger for SSE updates
     const [refreshTrigger, setRefreshTrigger] = useState(0);
 
@@ -45,7 +47,6 @@ export default function BookingWidget() {
                             const data = JSON.parse(event.data);
                             if (data.type === 'hotel_update' || data.type === 'rate_update') {
                                 setRefreshTrigger(t => t + 1);
-                                fetchedMonths.current.clear();
                             }
                         } catch (_) {}
                     };
@@ -58,6 +59,12 @@ export default function BookingWidget() {
         };
     }, [hotelSlug]);
 
+    // Calendar prices are in the hotel's own currency.
+    const { setBaseCurrency } = useGuestPreferences();
+    useEffect(() => {
+        if (config?.currency) setBaseCurrency(config.currency as CurrencyCode);
+    }, [config?.currency]);  // eslint-disable-line react-hooks/exhaustive-deps
+
     // Fetch Widget Configuration and Starting Price
     useEffect(() => {
         if (!hotelSlug) return;
@@ -66,7 +73,7 @@ export default function BookingWidget() {
         const checkInStr = format(new Date(), 'yyyy-MM-dd');
         const checkOutStr = format(addDays(new Date(), 1), 'yyyy-MM-dd');
         Promise.all([
-            fetch(`${API_BASE_URL}/public/hotels/slug/${hotelSlug}/widget-config`).then(res => res.ok ? res.json() : {} as any),
+            fetchConfig(`${API_BASE_URL}/public/hotels/slug/${hotelSlug}/widget-config`),
             fetch(`${API_BASE_URL}/public/hotels/${hotelSlug}/rooms?check_in=${checkInStr}&check_out=${checkOutStr}`).then(res => res.ok ? res.json() : [])
         ]).then(([configData, rooms]) => {
             setConfig(configData);
@@ -125,35 +132,6 @@ export default function BookingWidget() {
         };
     }, []);
 
-    // Fetch calendar rates dynamically
-    useEffect(() => {
-        if (!hotelSlug) return;
-
-        const fetchMonth = async (monthStr: string) => {
-            try {
-                const res = await fetch(`${API_BASE_URL}/public/hotels/${hotelSlug}/calendar?month=${monthStr}`);
-                if (res.ok) {
-                    const data = await res.json();
-                    setCalendarData(prev => ({ ...prev, ...data }));
-                }
-            } catch (err) {
-                console.error("Failed to fetch calendar month:", err);
-            }
-        };
-
-        const months = [
-            format(displayMonth, 'yyyy-MM'),
-            format(addMonths(displayMonth, 1), 'yyyy-MM'),
-        ];
-
-        months.forEach(m => {
-            if (!fetchedMonths.current.has(m)) {
-                fetchedMonths.current.add(m);
-                fetchMonth(m);
-            }
-        });
-    }, [hotelSlug, displayMonth, refreshTrigger]);
-
     // State
     const [checkInDate, setCheckInDate] = useState<Date | undefined>(new Date());
     const [checkOutDate, setCheckOutDate] = useState<Date | undefined>(addDays(new Date(), 1));
@@ -185,9 +163,9 @@ export default function BookingWidget() {
     const [isCalendarOpen, setIsCalendarOpen] = useState(false);
     const [isGuestOpen, setIsGuestOpen] = useState(false);
     const [isMobile, setIsMobile] = useState(false);
-    // widgetWidth tracks the widget container's own width — used for
-    // responsive calendar sizing inside iframes (window.innerWidth = host page)
-    const [widgetWidth, setWidgetWidth] = useState(720);
+
+    const pickerOpenRef = useRef(false);
+    pickerOpenRef.current = isCalendarOpen || isGuestOpen;
 
     // Refs — declared before effects that use them
     const widgetRef = useRef<HTMLDivElement>(null);
@@ -199,14 +177,17 @@ export default function BookingWidget() {
         const el = widgetRef.current;
         if (!el) return;
         const ro = new ResizeObserver((entries) => {
+            // An open phone sheet widens the iframe to the whole screen: that is
+            // no reason to switch to the desktop pickers.
+            if (pickerOpenRef.current) return;
             const w = entries[0]?.contentRect.width ?? el.getBoundingClientRect().width;
-            setWidgetWidth(w);
+
             setIsMobile(w < 640);
         });
         ro.observe(el);
         // Initial measure
         const w = el.getBoundingClientRect().width;
-        if (w > 0) { setWidgetWidth(w); setIsMobile(w < 640); }
+        if (w > 0) { setIsMobile(w < 640); }
         return () => ro.disconnect();
         // The widget renders a skeleton until config arrives, so widgetRef is
         // null on first mount — re-run once the real container exists, or
@@ -387,165 +368,7 @@ export default function BookingWidget() {
     const primaryHex = getNormalizedColor(urlParams.get('preview_primary_color') || config?.primary_color);
     const bgColor = urlParams.get('preview_bg_color') || config?.widget_background_color || '#ffffff';
     const widgetTheme = urlParams.get('preview_theme') || config?.widget_theme || 'light';
-    const isBgLight = bgColor.toLowerCase() === '#ffffff' || bgColor.toLowerCase() === '#fff' || bgColor.toLowerCase() === '#f8fafc';
-
-    const currency = config?.currency || 'INR';
-    const formatPrice = (price: number) => {
-        if (currency === 'INR') return `₹${Math.round(price).toLocaleString('en-IN')}`;
-        return new Intl.NumberFormat('en-US', { style: 'currency', currency, maximumFractionDigits: 0 }).format(price);
-    };
-    // Compact form for tight calendar cells (e.g. ₹2.5k, $1.2k) — keeps the
-    // price-per-night line from overflowing the day cell on narrow screens,
-    // the way Booking.com/Airbnb abbreviate in-cell prices.
-    const symbol = currency === 'INR' ? '₹' : currency === 'USD' ? '$' : currency === 'EUR' ? '€' : currency === 'GBP' ? '£' : '';
-    const formatPriceCompact = (price: number) => {
-        const p = Math.round(price);
-        const body = p >= 100000
-            ? `${(p / 100000).toFixed(p % 100000 === 0 ? 0 : 1)}L`
-            : p >= 1000
-                ? `${(p / 1000).toFixed(p % 1000 === 0 ? 0 : 1)}k`
-                : `${p}`;
-        return symbol ? `${symbol}${body}` : formatPrice(price);
-    };
-
-    // Calendar popover — same design as public booking page
-    // Width is derived from the widget's own container so it fits inside any iframe
-    const calendarPopoverWidth = isMobile
-        ? Math.min(widgetWidth - 16, 400)
-        : Math.min(widgetWidth, 720);
-
-    const calendarPopoverContent = (
-        <PopoverContent
-            className="z-[2147483647] p-0 bg-white text-slate-800 rounded-2xl shadow-2xl border border-slate-100 calendar-container"
-            style={{ width: `${calendarPopoverWidth}px`, maxWidth: '720px', boxSizing: 'border-box', transform: 'translateZ(0)', willChange: 'transform, opacity' }}
-            align="center"
-            side="bottom"
-            avoidCollisions={true}
-            collisionPadding={isMobile ? 16 : 24}
-            sideOffset={10}
-        >
-            {/* Header */}
-            <div className="px-4 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between">
-                <div>
-                    <p className="text-sm font-semibold text-slate-800">Select dates</p>
-                    <p className="text-[11px] text-slate-400 mt-0.5">Tap check-in, then check-out</p>
-                </div>
-                <button onClick={() => setIsCalendarOpen(false)} className="p-1.5 rounded-lg hover:bg-slate-100 transition-colors">
-                    <X className="w-4 h-4 text-slate-500" />
-                </button>
-            </div>
-            {/* Bounded height with internal scroll so the calendar + legend can
-                never be clipped by the popover/iframe — the date grid stays fully
-                reachable on short screens instead of being cut off. */}
-            <div className="p-3 overflow-x-auto max-h-[75vh] overflow-y-auto">
-                <Calendar
-                    mode="range"
-                    numberOfMonths={isMobile ? 1 : 2}
-                    selected={{ from: checkInDate, to: checkOutDate }}
-                    onSelect={(_range: any, day: Date) => {
-                        const stay = nextStay(checkInDate, checkOutDate, day);
-                        setCheckInDate(stay.from);
-                        setCheckOutDate(stay.to);
-                    }}
-                    disabled={(date: Date) => date < new Date(new Date().setHours(0, 0, 0, 0))}
-                    className="p-0"
-                    classNames={{
-                        cell: "h-8 w-8 sm:h-10 sm:w-10 text-center text-[11px] p-0 relative [&:has([aria-selected].day-range-end)]:rounded-r-lg [&:has([aria-selected].day-outside)]:custom-theme-bg-light [&:has([aria-selected])]:custom-theme-bg-light first:[&:has([aria-selected])]:rounded-l-lg last:[&:has([aria-selected])]:rounded-r-lg focus-within:relative focus-within:z-20",
-                        day: "h-8 w-8 sm:h-10 sm:w-10 p-0 font-normal group aria-selected:opacity-100 hover:bg-slate-100 rounded-lg transition-all",
-                        day_selected: "custom-theme-btn font-semibold shadow-sm",
-                        day_today: "custom-theme-text font-semibold border border-slate-200 bg-slate-50",
-                        head_cell: "text-slate-400 font-semibold uppercase tracking-wide text-[9px] w-8 sm:w-10 pb-1 text-center",
-                        caption: "flex justify-center py-2 px-3 relative items-center custom-theme-btn rounded-xl mb-3",
-                        caption_label: "text-xs font-semibold tracking-wide",
-                        nav_button: "h-7 w-7 bg-white/20 text-white rounded-lg hover:bg-white/30 transition-colors flex items-center justify-center p-0",
-                        // Drive the 1-vs-2-month layout from the widget's actual
-                        // width (isMobile), NOT the Tailwind md: breakpoint — the
-                        // iframe is often <768px on desktop, which previously left
-                        // the second month half-visible.
-                        months: isMobile ? "flex flex-col space-y-3" : "flex flex-row space-x-4"
-                    }}
-                    modifiersStyles={{
-                        selected: { backgroundColor: primaryHex, color: '#fff' }
-                    }}
-                    onMonthChange={(month: Date) => setDisplayMonth(startOfMonth(month))}
-                    components={{
-                        DayContent: ({ date }: any) => {
-                            const todayObj = new Date(new Date().setHours(0, 0, 0, 0));
-                            const isPast = date < todayObj;
-                            const key = format(date, 'yyyy-MM-dd');
-                            const dayData = calendarData[key];
-                            const isSoldOut = dayData ? !dayData.available : false;
-                            const price = dayData?.min_price ?? null;
-
-                            return (
-                                <div className="flex flex-col items-center justify-center h-full w-full p-0.5">
-                                    <span className={cn(
-                                        "text-[12px] font-extrabold leading-none",
-                                        isPast ? "text-slate-400" : "text-slate-800 group-aria-selected:text-white"
-                                    )}>
-                                        {date.getDate()}
-                                    </span>
-                                    {!isPast && (
-                                        <span className={cn(
-                                            "text-[8px] font-extrabold leading-none mt-0.5",
-                                            isSoldOut
-                                                ? "text-red-500"
-                                                : price !== null
-                                                    ? "text-slate-700 group-aria-selected:text-white group-hover:text-slate-900"
-                                                    : "text-slate-300"
-                                        )}>
-                                            {isSoldOut ? "Sold" : price !== null ? formatPriceCompact(price) : ''}
-                                        </span>
-                                    )}
-                                </div>
-                            );
-                        }
-                    }}
-                />
-                <div className="border-t border-slate-100 pt-3 mt-2 text-center text-[11px] text-slate-400 flex items-center justify-center gap-1.5">
-                    <span className="text-red-400 font-semibold">Sold</span> = No rooms &nbsp;·&nbsp; From-price per night · taxes &amp; extra guests may apply
-                </div>
-            </div>
-        </PopoverContent>
-    );
-
-
-    const guestPopoverContent = (
-        <PopoverContent className="z-[2147483647] w-80 p-5 bg-white text-slate-800 border border-slate-200 shadow-xl rounded-2xl" style={{ transform: 'translateZ(0)', willChange: 'transform, opacity' }} align="center" side="bottom" avoidCollisions={false} collisionPadding={0} sideOffset={10}>
-            <div className="space-y-1">
-                {([['Rooms', roomsCount, setRoomsCount, 1, 5, 'Total rooms'],
-                   ['Adults', adults, setAdults, 1, 10, 'Ages 13+'],
-                   ['Children', children, setChildren, 0, 6, 'Ages 0–12']] as const).map(([label, val, setter, min, max, hint], idx) => (
-                    <div key={label}>
-                        {idx > 0 && <div className="h-px bg-slate-100" />}
-                        <div className="flex items-center justify-between py-3">
-                            <div className="text-left">
-                                <p className="font-medium text-sm text-slate-800">{label}</p>
-                                <p className="text-[11px] text-slate-400">{hint}</p>
-                            </div>
-                            <div className="flex items-center gap-3">
-                                <button
-                                    className="h-9 w-9 rounded-full border border-slate-200 flex items-center justify-center text-slate-600 hover:border-slate-400 transition-colors disabled:opacity-40 disabled:hover:border-slate-200"
-                                    onClick={() => (setter as any)(Math.max(min, val - 1))}
-                                    disabled={val <= min}
-                                >
-                                    <Minus className="h-3.5 w-3.5" />
-                                </button>
-                                <span className="w-5 text-center text-sm font-semibold text-slate-900">{val}</span>
-                                <button
-                                    className="h-9 w-9 rounded-full border border-slate-200 flex items-center justify-center text-slate-600 hover:border-slate-400 transition-colors disabled:opacity-40 disabled:hover:border-slate-200"
-                                    onClick={() => (setter as any)(Math.min(max, val + 1))}
-                                    disabled={val >= max}
-                                >
-                                    <Plus className="h-3.5 w-3.5" />
-                                </button>
-                            </div>
-                        </div>
-                    </div>
-                ))}
-            </div>
-        </PopoverContent>
-    );
+    const isBgLight = isLightColor(bgColor);
 
     const layoutStyle = urlParams.get('preview_layout') || config?.widget_layout || 'modern';
 
@@ -568,12 +391,7 @@ export default function BookingWidget() {
         checkOutDate, setCheckOutDate, roomsCount, setRoomsCount, adults, setAdults,
         children, setChildren, promoCode, setPromoCode, isCalendarOpen, setIsCalendarOpen,
         isGuestOpen, setIsGuestOpen, isMobile, setIsMobile, handleSearch,
-        primaryHex, bgColor, isBgLight, widgetTheme, layout: layoutStyle,
-        widgetRef, calendarPopoverContent, guestPopoverContent,
-        roomTypes, selectedRoomTypeId, setSelectedRoomTypeId,
-        // Per-date calendar data + formatter — passed so mobile layouts can show
-        // real prices per date instead of a static starting price
-        calendarData, formatPrice,
+        primaryHex, bgColor,
     };
 
     // Until the hotel's widget config loads, paint a NEUTRAL skeleton — not the
@@ -641,59 +459,7 @@ export default function BookingWidget() {
                 }
                 ` : ''}
 
-                /* Calendar Theme Overrides */
-                ${widgetTheme === 'dark' ? `
-                    .calendar-container {
-                        background-color: #0f172a !important;
-                        color: #f8fafc !important;
-                        border-color: #1e293b !important;
-                    }
-                    .rdp-months {
-                        background-color: #0f172a !important;
-                        color: #f8fafc !important;
-                    }
-                    .rdp-caption_label, .rdp-head_cell {
-                        color: #cbd5e1 !important;
-                    }
-                    .rdp-day {
-                        color: #cbd5e1 !important;
-                    }
-                    .rdp-day:hover {
-                        background-color: #1e293b !important;
-                        color: #ffffff !important;
-                    }
-                    .rdp-day_today {
-                        background-color: #1e293b !important;
-                        color: ${primaryHex} !important;
-                    }
-                    .rdp-day_disabled span {
-                        color: #475569 !important;
-                    }
-                    .rdp-day_selected {
-                        background-color: ${primaryHex} !important;
-                        color: white !important;
-                    }
-                ` : widgetTheme === 'theme' ? `
-                    .calendar-container {
-                        background-color: ${bgColor} !important;
-                        color: ${isBgLight ? '#0f172a' : '#f8fafc'} !important;
-                        border-color: ${primaryHex}30 !important;
-                    }
-                    .rdp-day {
-                        color: ${isBgLight ? '#334155' : '#e2e8f0'} !important;
-                    }
-                    .rdp-day:hover {
-                        background-color: ${primaryHex}20 !important;
-                    }
-                    .rdp-day_today {
-                        border-color: ${primaryHex}80 !important;
-                        color: ${primaryHex} !important;
-                    }
-                    .rdp-day_selected {
-                        background-color: ${primaryHex} !important;
-                        color: white !important;
-                    }
-                ` : ''}
+                ${calendarThemeCss(widgetTheme, primaryHex, bgColor)}
 
                 /* Fix checkin/checkout date text color conflict */
                 .rdp-day_selected,
@@ -744,6 +510,7 @@ export default function BookingWidget() {
                     startingPrice={startingPrice}
                     handleSearch={handleSearch}
                     hotelSlug={hotelSlug}
+                    calendarRefreshTrigger={refreshTrigger}
                     currency={config?.currency || 'INR'}
                     hideAdvancedOptions={true}
                     layoutStyle={layoutStyle}

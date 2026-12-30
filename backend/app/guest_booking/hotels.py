@@ -429,9 +429,31 @@ async def get_public_chain(request: Request, chain_slug: str, session: DbSession
             Hotel.chain_id == chain.id,
             Hotel.is_active == True,
             Hotel.is_paused == False,  # a paused hotel has no booking page to open
-        )
+            Hotel.feature_new_booking.is_not(False),  # same for the Booking Engine switch
+        ).order_by(Hotel.name)
     )
     hotels = hotels_result.scalars().all()
+    hotel_ids = [h.id for h in hotels]
+
+    # Each hotel's own booking rules and chat switch, as on its own widget.
+    from app.integration.integration import IntegrationSettings
+    from app.loyalty.loyalty_model import LoyaltyProgram
+    rules = {
+        s.hotel_id: s for s in (await session.execute(
+            select(IntegrationSettings).where(IntegrationSettings.hotel_id.in_(hotel_ids))
+        )).scalars().all()
+    }
+    # The members badge is a promise: the program must run at every listed hotel.
+    programs = (await session.execute(
+        select(LoyaltyProgram.hotel_id, LoyaltyProgram.chain_id).where(
+            LoyaltyProgram.is_active == True,
+            or_(LoyaltyProgram.chain_id == chain.id, LoyaltyProgram.hotel_id.in_(hotel_ids)),
+        )
+    )).all()
+    loyalty_enabled = bool(hotels) and (
+        any(chain_id == chain.id for _, chain_id in programs)
+        or set(hotel_ids) <= {hotel_id for hotel_id, _ in programs}
+    )
 
     properties = [
         {
@@ -442,6 +464,11 @@ async def get_public_chain(request: Request, chain_slug: str, session: DbSession
             "logo_url": h.logo_url,
             "star_rating": getattr(h, "star_rating", None),
             "primary_color": h.primary_color or "#d11026",
+            "currency": (h.settings or {}).get("currency") or "INR",
+            "min_nights": getattr(rules.get(h.id), "widget_min_nights", None) or 1,
+            "advance_purchase_days": getattr(rules.get(h.id), "widget_advance_purchase_days", None) or 0,
+            "guest_bot_enabled": bool(h.feature_guest_bot),
+            "allowed_domains": getattr(rules.get(h.id), "allowed_domains", None) or "",
         }
         for h in hotels
     ]
@@ -461,6 +488,7 @@ async def get_public_chain(request: Request, chain_slug: str, session: DbSession
         "primary_color": getattr(chain, "primary_color", None) or "#4f46e5",
         "properties": properties,
         "city_count": len(cities),
+        "loyalty_enabled": loyalty_enabled,
         # Chain widget appearance + feature toggles (parity with single-hotel widget)
         "widget_layout": getattr(chain, "widget_layout", "modern"),
         "widget_bg_color": getattr(chain, "widget_bg_color", "#FFFFFF"),

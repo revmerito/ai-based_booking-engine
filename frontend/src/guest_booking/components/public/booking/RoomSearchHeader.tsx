@@ -1,5 +1,5 @@
 import { format, addMonths, startOfMonth, differenceInCalendarDays } from 'date-fns';
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar as CalendarIcon, Search, User, ChevronDown, Plus, Minus, X, ArrowRight, Hotel as HotelIcon, Sparkles } from 'lucide-react';
 import { Popover, PopoverContent, PopoverTrigger, PopoverAnchor } from '@/components/ui/popover';
@@ -54,6 +54,16 @@ interface RoomSearchHeaderProps {
     showFlexibleDates?: boolean;
     bgColor?: string;
     isBgLight?: boolean;
+    /** First field of the bar, e.g. the chain widget's hotel picker. */
+    leading?: ReactNode;
+    /** Short message under the fields, e.g. why these dates can't be booked. */
+    note?: string | null;
+    /** Off hides the calendar's prices; sold-out days still show. */
+    showPrices?: boolean;
+    /** Months in the desktop calendar. */
+    monthsShown?: 1 | 2;
+    /** Off in a plain iframe, which grows downwards to fit the open picker. */
+    avoidCollisions?: boolean;
 }
 
 export function RoomSearchHeader({
@@ -93,7 +103,12 @@ export function RoomSearchHeader({
     showPackages = true,
     showFlexibleDates = true,
     bgColor,
-    isBgLight = true
+    isBgLight = true,
+    leading,
+    note,
+    showPrices = true,
+    monthsShown = 2,
+    avoidCollisions = true,
 }: RoomSearchHeaderProps) {
     const [calendarData, setCalendarData] = useState<Record<string, CalendarDay>>({});
     const [displayMonth, setDisplayMonth] = useState<Date>(startOfMonth(new Date()));
@@ -127,6 +142,16 @@ export function RoomSearchHeader({
         return _symbol ? `${_symbol}${body}` : `${p}`;
     };
 
+    // Another hotel picked in the chain widget: its dates start without prices,
+    // and a late answer for the previous hotel is dropped.
+    const currentSlug = useRef(hotelSlug);
+    useEffect(() => {
+        if (currentSlug.current === hotelSlug) return;
+        currentSlug.current = hotelSlug;
+        fetchedMonths.current.clear();
+        setCalendarData({});
+    }, [hotelSlug]);
+
     // Fetch calendar data for a month string "YYYY-MM"
     const fetchMonth = async (monthStr: string) => {
         if (!hotelSlug) return;
@@ -135,7 +160,7 @@ export function RoomSearchHeader({
             const data = await publicGet<Record<string, CalendarDay>>(
                 `/hotels/${hotelSlug}/calendar?month=${encodeURIComponent(monthStr)}`
             );
-            setCalendarData(prev => ({ ...prev, ...data }));
+            if (currentSlug.current === hotelSlug) setCalendarData(prev => ({ ...prev, ...data }));
         } catch {
             // silent — calendar will just show no prices
         } finally {
@@ -219,7 +244,7 @@ export function RoomSearchHeader({
                 <Calendar
                     mode="range"
                     showOutsideDays={false}
-                    numberOfMonths={isMobile ? MOBILE_MONTHS : 2}
+                    numberOfMonths={isMobile ? MOBILE_MONTHS : monthsShown}
                     // Phones: months stacked vertically and scrolled — no arrows.
                     {...(isMobile ? { month: displayMonth, disableNavigation: true } : {})}
                     selected={{ from: checkInDate, to: checkOutDate }}
@@ -248,6 +273,8 @@ export function RoomSearchHeader({
                                 setActiveDateType('checkOut');
                             } else {
                                 setCheckOutDate(selectedDay);
+                                // The stay is complete. Phones confirm with Done.
+                                if (!isMobile) setIsCalendarOpen(false);
                             }
                         }
                     }}
@@ -316,7 +343,7 @@ export function RoomSearchHeader({
                             const key = format(date, 'yyyy-MM-dd');
                             const dayData = calendarData[key];
                             const isSoldOut = dayData ? !dayData.available : false;
-                            const price = dayData?.min_price ?? null;
+                            const price = showPrices ? dayData?.min_price ?? null : null;
                             // Show a shimmer in the price line while this date's month
                             // is still being fetched (data not yet arrived).
                             // Nights inside the range get a light tint, so keep their text dark.
@@ -352,9 +379,9 @@ export function RoomSearchHeader({
                         }
                     }}
                 />
-                <div className="border-t border-slate-100 pt-3 mt-2 text-center text-xs text-slate-500">
-                    Lowest nightly rate shown under each date · <span className="text-slate-400">✕</span> sold out
-                </div>
+                {hotelSlug && <div className="border-t border-slate-100 pt-3 mt-2 text-center text-xs text-slate-500">
+                    {showPrices && 'Lowest nightly rate shown under each date · '}<span className="text-slate-400">✕</span> sold out
+                </div>}
             </div>
         </>
     );
@@ -411,7 +438,7 @@ export function RoomSearchHeader({
                         </div>
     );
 
-    let containerClasses = "w-full mb-6 sm:mb-10 max-w-6xl mx-auto transition-all duration-500 ease-out ";
+    let containerClasses = "w-full max-w-6xl mx-auto transition-all duration-500 ease-out " + (leading ? "mb-3 " : "mb-6 sm:mb-10 ");
     let containerStyle: React.CSSProperties = {};
     
     if (layoutStyle === 'minimal') {
@@ -419,7 +446,7 @@ export function RoomSearchHeader({
     } else if (layoutStyle === 'classic') {
         containerClasses += "bg-white p-6 sm:p-8 rounded-2xl shadow-[0_8px_30px_rgb(0,0,0,0.08)] border border-slate-100 max-w-4xl";
     } else if (layoutStyle === 'floating') {
-        containerClasses = "fixed bottom-6 left-6 right-6 z-50 bg-white/90 backdrop-blur-2xl p-4 sm:p-5 rounded-[28px] shadow-[0_30px_60px_-15px_rgba(0,0,0,0.2)] border border-white max-w-4xl mx-auto ring-1 ring-slate-900/5";
+        containerClasses = "fixed bottom-6 left-6 right-6 z-50 bg-white/90 backdrop-blur-2xl p-4 sm:p-5 rounded-[28px] shadow-[0_30px_60px_-15px_rgba(0,0,0,0.2)] border border-white mx-auto ring-1 ring-slate-900/5 " + (leading ? "max-w-6xl" : "max-w-4xl");
     } else if (layoutStyle === 'ota') {
         // Classic hotel-site search bar: a thin brand-coloured frame around
         // plain white fields, one quiet type scale, a solid Search button.
@@ -438,6 +465,8 @@ export function RoomSearchHeader({
     }
 
     const isOta = layoutStyle === 'ota';
+    // The year only fits when the date fields are wide.
+    const otaDate = isMobile || leading ? 'EEE, d MMM' : 'EEE, d MMM yyyy';
 
     return (
         <div id="hotelier-search-widget" className={containerClasses} style={containerStyle}>
@@ -470,7 +499,8 @@ export function RoomSearchHeader({
                 </div>
             )}
 
-            <div className={cn("flex flex-col sm:flex-row items-stretch", !hideAdvancedOptions && "sm:flex-wrap lg:flex-nowrap", isOta ? "gap-1.5" : "gap-3 sm:gap-4")}>
+            <div className={cn("flex flex-col sm:flex-row items-stretch", (!hideAdvancedOptions || leading) && "sm:flex-wrap lg:flex-nowrap", isOta ? "gap-1.5" : "gap-3 sm:gap-4")}>
+                {leading && <div className="min-w-0 sm:basis-full lg:basis-0 lg:flex-[1.2]">{leading}</div>}
                 {/* Date Selector Popover (Check-In & Check-Out) */}
                 <Popover open={isCalendarOpen} onOpenChange={setIsCalendarOpen}>
                     <PopoverAnchor asChild>
@@ -479,10 +509,10 @@ export function RoomSearchHeader({
                             We split the hit areas into two buttons inside the PopoverTrigger so we can set activeDateType on click, 
                             using e.stopPropagation() so Radix doesn't accidentally auto-close it when we manually open it.
                         */}
-                        <div className={cn("flex-[2] flex flex-row items-stretch", isOta ? "gap-1.5" : "gap-2 sm:gap-3")}>
+                        <div className={cn("sm:flex-[2] min-w-0 flex flex-row items-stretch", isOta ? "gap-1.5" : "gap-2 sm:gap-3")}>
                             <button 
                                 className={isOta 
-                                    ? "flex-1 flex items-center px-4 h-[64px] bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
+                                    ? "flex-1 min-w-0 flex items-center px-3 sm:px-4 h-[64px] bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
                                     : "flex-1 min-w-0 flex items-center gap-2 sm:gap-3 px-2.5 py-3 sm:p-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
                                 }
                                 style={isOta ? {} : { 
@@ -499,12 +529,12 @@ export function RoomSearchHeader({
                                 }}
                             >
                                 {isOta ? (
-                                    <div className="flex items-center gap-3 w-full min-w-0">
+                                    <div className="flex items-center gap-2 sm:gap-3 w-full min-w-0">
                                         <CalendarIcon className="w-5 h-5 text-slate-400 shrink-0" />
                                         <div className="min-w-0">
                                             <span className="block text-[11px] font-medium text-slate-500 leading-4">Check-in</span>
                                             <span className="block text-[15px] font-semibold text-slate-900 leading-5 truncate">
-                                                {checkInDate ? format(checkInDate, 'EEE, d MMM yyyy') : 'Add date'}
+                                                {checkInDate ? format(checkInDate, otaDate) : 'Add date'}
                                             </span>
                                         </div>
                                     </div>
@@ -529,7 +559,7 @@ export function RoomSearchHeader({
                             
                             <button
                                 className={isOta
-                                    ? "flex-1 flex items-center px-4 h-[64px] bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
+                                    ? "flex-1 min-w-0 flex items-center px-3 sm:px-4 h-[64px] bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
                                     : "flex-1 min-w-0 flex items-center gap-2 sm:gap-3 px-2.5 py-3 sm:p-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
                                 }
                                 style={isOta ? {} : { 
@@ -547,12 +577,12 @@ export function RoomSearchHeader({
                                 }}
                             >
                                 {isOta ? (
-                                    <div className="flex items-center gap-3 w-full min-w-0">
+                                    <div className="flex items-center gap-2 sm:gap-3 w-full min-w-0">
                                         <CalendarIcon className="w-5 h-5 text-slate-400 shrink-0" />
                                         <div className="min-w-0">
                                             <span className="block text-[11px] font-medium text-slate-500 leading-4">Check-out</span>
                                             <span className="block text-[15px] font-semibold text-slate-900 leading-5 truncate">
-                                                {checkOutDate ? format(checkOutDate, 'EEE, d MMM yyyy') : 'Add date'}
+                                                {checkOutDate ? format(checkOutDate, otaDate) : 'Add date'}
                                             </span>
                                         </div>
                                     </div>
@@ -580,11 +610,11 @@ export function RoomSearchHeader({
                     {/* Desktop: anchored popover. Mobile: full-screen bottom sheet (below). */}
                     {!isMobile && (
                     <PopoverContent
-                        className="p-0 bg-white rounded-2xl shadow-2xl border border-slate-100 flex flex-col"
+                        className="calendar-container p-0 bg-white rounded-2xl shadow-2xl border border-slate-100 flex flex-col"
                         style={{ width: 'auto', maxWidth: '720px', boxSizing: 'border-box' }}
                         align="center"
                         sideOffset={8}
-                        avoidCollisions={true}
+                        avoidCollisions={avoidCollisions}
                         collisionPadding={24}
                     >
                         {calendarPanel}
@@ -603,7 +633,7 @@ export function RoomSearchHeader({
                     >
                         <div
                             ref={mobileSheetRef}
-                            className="bg-white rounded-t-3xl shadow-2xl flex flex-col w-full h-[92dvh] animate-in slide-in-from-bottom duration-200"
+                            className="calendar-container bg-white rounded-t-3xl shadow-2xl flex flex-col w-full max-w-lg mx-auto h-[92dvh] animate-in slide-in-from-bottom duration-200"
                             onClick={(e) => e.stopPropagation()}
                         >
                             {calendarPanel}
@@ -645,8 +675,8 @@ export function RoomSearchHeader({
                     <PopoverTrigger asChild>
                         <button
                             className={isOta
-                                ? "flex-1 flex items-center px-4 h-[64px] bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
-                                : "flex-1 flex items-center gap-3 px-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
+                                ? "sm:flex-1 min-w-0 flex items-center px-3 sm:px-4 h-[64px] shrink-0 sm:shrink bg-white rounded-lg text-left hover:bg-slate-50 transition-colors relative"
+                                : "sm:flex-1 min-w-0 shrink-0 sm:shrink flex items-center gap-3 px-4 rounded-[20px] border transition-all duration-300 text-left cursor-pointer hover:shadow-[0_8px_20px_rgba(0,0,0,0.06)] hover:-translate-y-0.5 h-[68px]"
                             }
                             style={isOta ? {} : { 
                                 borderColor: isGuestOpen ? themeColor : 'rgba(226, 232, 240, 0.6)', 
@@ -689,7 +719,7 @@ export function RoomSearchHeader({
                         </button>
                     </PopoverTrigger>
                     {!isMobile && (
-                    <PopoverContent className="w-80 p-6 bg-white border-slate-100 shadow-2xl rounded-3xl" align="center">
+                    <PopoverContent className="w-80 p-6 bg-white border-slate-100 shadow-2xl rounded-3xl" align="center" avoidCollisions={avoidCollisions}>
                         {guestPanel}
                     </PopoverContent>
                     )}
@@ -704,7 +734,7 @@ export function RoomSearchHeader({
                         onClick={() => setIsGuestOpen(false)}
                     >
                         <div
-                            className="bg-white rounded-t-3xl shadow-2xl flex flex-col w-full max-h-[92dvh] animate-in slide-in-from-bottom duration-200"
+                            className="bg-white rounded-t-3xl shadow-2xl flex flex-col w-full max-w-lg mx-auto max-h-[92dvh] animate-in slide-in-from-bottom duration-200"
                             onClick={(e) => e.stopPropagation()}
                         >
                             <div className="px-4 pt-4 pb-3 border-b border-slate-100 flex items-center justify-between shrink-0">
@@ -761,6 +791,10 @@ export function RoomSearchHeader({
                     Search
                 </button>
             </div>
+
+            {note && (
+                <p role="status" className={cn("px-3 pt-2.5 pb-1 text-sm font-medium", isOta ? "text-white" : "text-red-700")}>{note}</p>
+            )}
 
             {promoStatus && (showPromoCode || promoStatus.valid) && (
                 <p role="status" className={cn("mt-3 text-center text-xs font-semibold", promoStatus.valid ? "text-emerald-700" : "text-red-600")}>
