@@ -1,3 +1,4 @@
+import { nextStay } from '@/guest_booking/dates';
 import { useState, useEffect, useRef } from 'react';
 import { useParams } from 'react-router-dom';
 import { format, addDays, addMonths, startOfMonth } from 'date-fns';
@@ -441,9 +442,10 @@ export default function BookingWidget() {
                     mode="range"
                     numberOfMonths={isMobile ? 1 : 2}
                     selected={{ from: checkInDate, to: checkOutDate }}
-                    onSelect={(range: any) => {
-                        setCheckInDate(range?.from);
-                        setCheckOutDate(range?.to);
+                    onSelect={(_range: any, day: Date) => {
+                        const stay = nextStay(checkInDate, checkOutDate, day);
+                        setCheckInDate(stay.from);
+                        setCheckOutDate(stay.to);
                     }}
                     disabled={(date: Date) => date < new Date(new Date().setHours(0, 0, 0, 0))}
                     className="p-0"
