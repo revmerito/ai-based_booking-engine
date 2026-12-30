@@ -1,5 +1,6 @@
 // Bookings Page - Real API Integration
 import { useState, useMemo, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient, keepPreviousData } from '@tanstack/react-query';
 import { useHotelWebSocket } from '@/core/hooks/useHotelWebSocket';
 import {
@@ -34,6 +35,7 @@ import { apiClient } from '@/core/api/client';
 import { PageShell } from '@/components/layout/PageShell';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMoney } from '@/core/hooks/useMoney';
+import { balanceDue } from '@/bookings/balance';
 
 const PAGE_SIZE = 20;
 
@@ -54,6 +56,8 @@ interface BookingData {
   check_out: string;
   status: string;
   total_amount: number;
+  paid_amount?: number;
+  refund_status?: string;
   source: string;
   special_requests?: string;
 }
@@ -129,7 +133,11 @@ function exportToCSV(data: Record<string, unknown>[], filename: string) {
 
 export function BookingsPage() {
   const { currency, money } = useMoney();
-  const [statusFilter, setStatusFilter] = useState('all');
+  const [searchParams] = useSearchParams();
+  const [statusFilter, setStatusFilter] = useState(() => {
+    const wanted = searchParams.get('status') ?? '';
+    return wanted in statusConfig ? wanted : 'all';
+  });
   const [sourceFilter, setSourceFilter] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
   const [leadsSearch, setLeadsSearch] = useState('');
@@ -263,6 +271,7 @@ export function BookingsPage() {
       'Status': b.status,
       'Source': sourceLabels[b.source]?.label || b.source,
       [`Total (${currency})`]: b.total_amount,
+      [`Paid (${currency})`]: b.paid_amount ?? 0,
     }));
     exportToCSV(rows, `bookings_${new Date().toISOString().slice(0,10)}.csv`);
     toast({ title: '✅ Export Successful', description: `${rows.length} bookings exported to CSV.` });
@@ -307,7 +316,7 @@ export function BookingsPage() {
 
         <Tabs defaultValue="bookings" className="w-full">
           <TabsList className="grid w-full max-w-md grid-cols-2 mb-4">
-            <TabsTrigger value="bookings">Confirmed Bookings</TabsTrigger>
+            <TabsTrigger value="bookings">Bookings</TabsTrigger>
             <TabsTrigger value="leads" className="relative">
               AI Enquiries (Leads)
               {leads.length > 0 && (
@@ -397,7 +406,7 @@ export function BookingsPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        {['Booking ID','Guest','Room','Check In','Check Out','Source','Status','Total',''].map(h => (
+                        {['Booking ID','Guest','Room','Check In','Check Out','Source','Status','Total','Balance',''].map(h => (
                           <TableHead key={h}><Skeleton className="h-4 w-16" /></TableHead>
                         ))}
                       </TableRow>
@@ -412,6 +421,7 @@ export function BookingsPage() {
                           <TableCell><Skeleton className="h-4 w-20" /></TableCell>
                           <TableCell><Skeleton className="h-4 w-16" /></TableCell>
                           <TableCell><Skeleton className="h-5 w-20 rounded-full" /></TableCell>
+                          <TableCell><Skeleton className="h-4 w-16" /></TableCell>
                           <TableCell><Skeleton className="h-4 w-16" /></TableCell>
                           <TableCell><Skeleton className="h-7 w-7 rounded" /></TableCell>
                         </TableRow>
@@ -447,6 +457,7 @@ export function BookingsPage() {
                           <TableHead>Source</TableHead>
                           <TableHead>Status</TableHead>
                           <TableHead className="text-right">Total</TableHead>
+                          <TableHead className="text-right">Balance</TableHead>
                           <TableHead className="w-[50px]"></TableHead>
                         </TableRow>
                       </TableHeader>
@@ -463,7 +474,7 @@ export function BookingsPage() {
                                 )}
                               </div>
                             </TableCell>
-                            <TableCell>{booking.rooms?.[0]?.room_type_name || 'N/A'}</TableCell>
+                            <TableCell>{(booking.rooms?.length ?? 0) > 1 && `${booking.rooms.length} × `}{booking.rooms?.[0]?.room_type_name || 'N/A'}</TableCell>
                             <TableCell className="text-sm">{booking.check_in}</TableCell>
                             <TableCell className="text-sm">{booking.check_out}</TableCell>
                             <TableCell>
@@ -477,11 +488,18 @@ export function BookingsPage() {
                                 variant={statusConfig[booking.status]?.variant || 'default'}
                                 className={statusConfig[booking.status]?.className}
                               >
-                                {statusConfig[booking.status]?.label || booking.status}
+                                {booking.status === 'cancelled' && booking.refund_status === 'expired'
+                                  ? 'Payment not completed'
+                                  : statusConfig[booking.status]?.label || booking.status}
                               </Badge>
                             </TableCell>
                             <TableCell className="text-right font-medium">
                               {formatCurrency(booking.total_amount)}
+                            </TableCell>
+                            <TableCell className="text-right">
+                              {booking.status === 'cancelled' ? '–' : balanceDue(booking) > 0 ? (
+                                <span className="font-medium text-amber-700 dark:text-amber-400">{formatCurrency(balanceDue(booking))}</span>
+                              ) : <span className="text-muted-foreground">Paid</span>}
                             </TableCell>
                             <TableCell>
                               <DropdownMenu>

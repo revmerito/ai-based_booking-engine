@@ -235,3 +235,77 @@ class TestDashboardRecentBookings:
         assert other_booking_id not in booking_ids, (
             "Booking from another hotel leaked into recent-bookings response"
         )
+
+
+class TestToday:
+    """The front desk's day, on the hotel's own clock."""
+
+    @pytest.fixture
+    async def desk(self):
+        from tests.api.v1.test_analytics_break import save
+        from app.rooms.room import RoomType
+
+        h = Hotel(id=str(uuid.uuid4()), name="Desk", slug=f"desk-{uuid.uuid4().hex[:8]}", settings={"timezone": "Asia/Kolkata"})
+        await save(
+            h, Guest(id=f"g-{h.id}", hotel_id=h.id, first_name="Asha", last_name="Rao", email="a@example.com", phone="9000000009"),
+            RoomType(hotel_id=h.id, name="Deluxe", base_price=4000, total_inventory=10, base_occupancy=2, max_occupancy=3),
+        )
+        return h
+
+    async def today_for(self, hotel):
+        from types import SimpleNamespace
+        from app.dashboard.dashboard import get_today
+        from tests.conftest import engine
+
+        async with AsyncSession(engine) as s:
+            return await get_today(SimpleNamespace(hotel_id=hotel.id), s)
+
+    async def test_requires_auth(self, client: AsyncClient):
+        assert (await client.get("/api/v1/dashboard/today")).status_code == 401
+
+    async def test_answers_the_signed_in_hotel(self, auth_client: AsyncClient):
+        r = await auth_client.get("/api/v1/dashboard/today")
+        assert r.status_code == 200
+        assert isinstance(r.json()["arrivals"], list)
+
+    async def test_quiet_day(self, desk):
+        d = await self.today_for(desk)
+        assert (d["rooms_free"], d["arrivals"], d["departures"], d["collected_today"]) == (10, [], [], 0)
+
+    async def test_arrivals_departures_rooms_and_balance(self, desk):
+        from datetime import timedelta
+        from tests.api.v1.test_analytics_break import booking, save, today
+
+        t = today()
+        two = [{"room_type_name": "Deluxe"}, {"room_type_name": "Deluxe"}]
+        await save(
+            booking(desk, t, 2, 9000, paid_amount=2000, rooms=two),
+            booking(desk, t, 1, status=BookingStatus.CHECKED_IN),
+            booking(desk, t, 1, status=BookingStatus.CANCELLED),
+            booking(desk, t - timedelta(days=1), 1, 4000, paid_amount=4000, status=BookingStatus.CHECKED_IN),
+            booking(desk, t - timedelta(days=1), 3, status=BookingStatus.CHECKED_OUT),  # left early
+            booking(desk, t + timedelta(days=1), 1),
+        )
+        d = await self.today_for(desk)
+        assert (d["date"], d["total_rooms"], d["rooms_booked"], d["rooms_free"]) == (t.isoformat(), 10, 3, 7)
+        assert [(a["guest_name"], a["rooms"], a["balance"]) for a in d["arrivals"]] == [("Asha Rao", 2, 7000)]
+        assert [x["balance"] for x in d["departures"]] == [0]
+        assert len(d["arrivals_tomorrow"]) == 1
+
+    async def test_the_day_starts_at_the_hotels_midnight(self, desk):
+        from datetime import timedelta
+        from unittest.mock import patch
+        from app.payments.payment import Payment
+        from tests.api.v1.test_analytics_break import booking, ist, save, today
+
+        t = today()
+        b = booking(desk, t)
+        await save(b, *[
+            Payment(hotel_id=desk.id, booking_id=b.id, amount=amount, status=status, created_at=at)
+            for amount, status, at in (
+                (100, "completed", ist(t, 0, 5)), (30, "completed", ist(t - timedelta(days=1), 23, 55)), (7, "pending", ist(t, 0, 5)),
+            )
+        ])
+        with patch("app.dashboard.dashboard.utcnow", return_value=ist(t, 2)):  # still yesterday in UTC
+            d = await self.today_for(desk)
+        assert (d["date"], len(d["arrivals"]), d["collected_today"], d["collected_yesterday"]) == (t.isoformat(), 1, 100, 30)

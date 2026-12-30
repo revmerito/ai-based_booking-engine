@@ -95,9 +95,9 @@ export default function RateShopper() {
         setTimeout(refetchCompetitors, 500);
       }),
       {
-        loading: 'Triggering competitor rate refresh...',
-        success: 'Scraper task launched successfully in background!',
-        error: (err: any) => err.response?.data?.detail || 'Failed to initiate scraper refresh.'
+        loading: 'Starting...',
+        success: 'Checking prices. This can take a few minutes.',
+        error: (err: any) => err.response?.data?.detail || 'Could not check prices. Please try again.'
       }
     );
   };
@@ -171,7 +171,7 @@ export default function RateShopper() {
           </Button>
           <Button size="sm" onClick={handleManualScrape} disabled={hasRunningScrape} className="h-9 bg-indigo-600 hover:bg-indigo-700">
             <Sparkles className="w-4 h-4 mr-2" />
-            {hasRunningScrape ? 'Scraping Live...' : 'Scrape MMT Now'}
+            {hasRunningScrape ? 'Checking prices...' : 'Check MakeMyTrip prices'}
           </Button>
         </div>
       }
@@ -293,7 +293,7 @@ export default function RateShopper() {
                 <TableRow>
                   <TableHead className="text-xs font-bold w-1/3">Hotel Name</TableHead>
                   <TableHead className="text-xs font-bold">Scraping Status</TableHead>
-                  <TableHead className="text-xs font-bold">Last Scraped At</TableHead>
+                  <TableHead className="text-xs font-bold">Last checked</TableHead>
                   <TableHead className="text-xs font-bold text-right">Actions</TableHead>
                 </TableRow>
               </TableHeader>
@@ -313,7 +313,7 @@ export default function RateShopper() {
                       {comp.last_scrape_status === 'Running' ? (
                         <div className="flex items-center gap-2">
                           <RefreshCw className="w-3.5 h-3.5 text-indigo-600 animate-spin" />
-                          <span className="text-xs font-bold text-indigo-600">Scraping Live...</span>
+                          <span className="text-xs font-bold text-indigo-600">Checking prices...</span>
                         </div>
                       ) : comp.last_scrape_status === 'Completed' ? (
                         <Badge variant="outline" className="bg-emerald-50 text-emerald-700 border-emerald-100 text-[10px] font-bold">
@@ -325,7 +325,7 @@ export default function RateShopper() {
                         </Badge>
                       ) : (
                         <Badge variant="outline" className="bg-slate-50 text-slate-700 border-slate-100 text-[10px] font-bold">
-                          Pending First Scrape
+                          Not checked yet
                         </Badge>
                       )}
                     </TableCell>
@@ -397,7 +397,7 @@ export default function RateShopper() {
           <Building2 className="w-12 h-12 text-muted-foreground mx-auto mb-4 animate-bounce" />
           <CardTitle className="text-lg font-bold">No Rate Data Found</CardTitle>
           <CardDescription className="max-w-md mx-auto mt-2 text-sm">
-            Competitor rate shoppings haven't been completed yet. Click on <strong>Scrape MMT Now</strong> to launch the crawler.
+            No prices yet. Click <strong>Check MakeMyTrip prices</strong> to see what nearby hotels charge.
           </CardDescription>
         </Card>
       ) : (
@@ -424,7 +424,7 @@ export default function RateShopper() {
                   </div>
                   <Badge variant="outline" className="bg-emerald-50 text-emerald-700 dark:bg-emerald-950/30 dark:text-emerald-400 border-emerald-100">
                     <CheckCircle className="w-3.5 h-3.5 mr-1" />
-                    Scraped Clean
+                    Prices found
                   </Badge>
                 </div>
 

@@ -5,9 +5,10 @@
  *   - PublicReport (no-login /r/:token page, full-screen)
  * so the hotelier and the shared-link viewer see an identical report.
  */
+import { countryName } from '@/core/utils/country';
 import { currencySymbol, formatMoney } from '@/core/utils/money';
 import React, { useMemo } from 'react';
-import {
+import { LabelList,
   AreaChart, Area, BarChart, Bar, PieChart, Pie, Cell,
   XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend,
   TooltipProps
@@ -51,7 +52,7 @@ const THEMES = {
   forest:  ['#10b981', '#84cc16', '#22c55e', '#a3e635', '#059669', '#4ade80'],
 };
 
-const axisMoney = (n: number, currency?: string) => `${currencySymbol(currency)}${(n / 1000).toFixed(0)}k`;
+const axisMoney = (n: number, currency?: string) => `${currencySymbol(currency)}${n < 1000 ? n : `${Math.round(n / 100) / 10}k`}`;
 
 // Premium Custom Tooltip
 const PremiumTooltip = ({ active, payload, label, currency }: TooltipProps<number, string> & { currency?: string }) => {
@@ -111,7 +112,7 @@ const Panel: React.FC<{ title: string; children: React.ReactNode }> = ({ title, 
 const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ data: d, config = DEFAULT_DASHBOARD_CONFIG }) => {
   const money = (n: number) => formatMoney(n, d.currency, 0);
   const cityChart = useMemo(
-    () => (d.city_stats || []).slice(0, 8).map((c) => ({ name: c.city, visitors: c.visitors })),
+    () => (d.city_stats || []).slice(0, 8).map((c) => ({ name: countryName(c.city), visitors: c.visitors })),
     [d],
   );
 
@@ -178,11 +179,12 @@ const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ 
         {/* Booking funnel */}
         <Panel title="Booking Funnel">
           <ResponsiveContainer width="100%" height={280}>
-            <BarChart data={d.funnel_data} layout="vertical" margin={{ left: 20, right: 20 }}>
+            <BarChart data={d.funnel_data} layout="vertical" margin={{ left: 20, right: 40 }}>
               <XAxis type="number" hide />
               <YAxis type="category" dataKey="stage" tick={{ fontSize: 12, fill: '#475569', fontWeight: 500 }} axisLine={false} tickLine={false} width={100} />
               <Tooltip cursor={{ fill: '#f8fafc' }} content={<PremiumTooltip currency={d.currency} />} />
               <Bar dataKey="count" fill={primaryColor} radius={[0, 8, 8, 0]} barSize={32}>
+                <LabelList dataKey="count" position="right" fontSize={12} />
                 {d.funnel_data?.map((_, i) => <Cell key={i} fill={colors[i % colors.length]} />)}
               </Bar>
             </BarChart>
@@ -198,7 +200,7 @@ const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ 
           ) : (
             <ResponsiveContainer width="100%" height={280}>
               <PieChart>
-                <Pie data={d.channel_mix} dataKey="revenue" nameKey="channel" cx="50%" cy="50%" innerRadius={70} outerRadius={100} paddingAngle={4} stroke="none" label={(e: any) => e.channel}>
+                <Pie data={d.channel_mix} dataKey="revenue" nameKey="channel" cx="50%" cy="50%" innerRadius={70} outerRadius={100} paddingAngle={4} stroke="none" label={(e: any) => `${e.channel}: ${money(e.revenue)}`}>
                   {d.channel_mix.map((_, i) => <Cell key={i} fill={colors[i % colors.length]} />)}
                 </Pie>
                 <Tooltip content={<PremiumTooltip currency={d.currency} />} />
@@ -210,19 +212,20 @@ const ReportView: React.FC<{ data: ReportData, config?: DashboardConfig }> = ({ 
       </section>
 
       <section className="grid lg:grid-cols-2 gap-8">
-        {/* Top cities */}
-        <Panel title="Top Visitor Cities">
+        {/* City, or country when the city is unknown */}
+        <Panel title="Where Visitors Are From">
           {cityChart.length === 0 ? (
             <div className="flex items-center justify-center h-[280px]">
               <p className="text-sm text-muted-foreground bg-secondary/50 px-4 py-2 rounded-lg">No location data yet.</p>
             </div>
           ) : (
             <ResponsiveContainer width="100%" height={280}>
-              <BarChart data={cityChart} layout="vertical" margin={{ left: 20, right: 20 }}>
+              <BarChart data={cityChart} layout="vertical" margin={{ left: 20, right: 40 }}>
                 <XAxis type="number" hide />
                 <YAxis type="category" dataKey="name" tick={{ fontSize: 12, fill: '#475569', fontWeight: 500 }} axisLine={false} tickLine={false} width={100} />
                 <Tooltip cursor={{ fill: '#f8fafc' }} content={<PremiumTooltip currency={d.currency} />} />
                 <Bar dataKey="visitors" fill={secondaryColor} radius={[0, 8, 8, 0]} barSize={24}>
+                  <LabelList dataKey="visitors" position="right" fontSize={12} />
                   {cityChart.map((_, i) => <Cell key={i} fill={colors[(i + 1) % colors.length]} />)}
                 </Bar>
               </BarChart>

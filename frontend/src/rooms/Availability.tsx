@@ -99,6 +99,7 @@ export function AvailabilityPage() {
   const {
     data: availabilityData = [],
     isLoading,
+    isError,
     isFetching: isRefreshing,
     refetch,
   } = useQuery<RoomAvailability[]>({
@@ -269,8 +270,14 @@ export function AvailabilityPage() {
                 <Icon className={cn('h-4 w-4', color)} />
               </CardHeader>
               <CardContent className="px-4 pb-4">
-                <div className="text-2xl font-bold tracking-tight text-foreground">{value}</div>
-                <p className="text-[10px] text-muted-foreground mt-0.5">{sub}</p>
+                {availabilityData.length === 0 && (isLoading || isError) ? (
+                  isLoading ? <Skeleton className="h-8 w-20" /> : <p className="text-sm text-destructive">Could not load</p>
+                ) : (
+                  <>
+                    <div className="text-2xl font-bold tracking-tight text-foreground">{value}</div>
+                    <p className="text-[10px] text-muted-foreground mt-0.5">{sub}</p>
+                  </>
+                )}
               </CardContent>
             </Card>
           ))}

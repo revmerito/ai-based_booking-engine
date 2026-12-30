@@ -145,18 +145,20 @@ export default function ChannelSettings() {
                                 </li>
                             ))}
                         </ul>
-                        <Button
-                            size="lg" disabled={busy || !status.available || !isOwner}
-                            onClick={() => run(() => apiClient.post<ChannelStatus>('/channel-manager/enable'), 'Setting up your channel manager')}
-                        >
-                            {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                            Enable channel manager
-                        </Button>
-                        {(!status.available || !isOwner) && (
-                            <p className="text-sm text-muted-foreground">
-                                {status.available
-                                    ? 'Only the property owner can enable this.'
-                                    : 'The channel manager is not available yet. Please contact Staybooker support.'}
+                        {status.available ? (
+                            <>
+                                <Button
+                                    size="lg" disabled={busy || !isOwner}
+                                    onClick={() => run(() => apiClient.post<ChannelStatus>('/channel-manager/enable'), 'Setting up your channel manager')}
+                                >
+                                    {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                                    Enable channel manager
+                                </Button>
+                                {!isOwner && <p className="text-sm text-muted-foreground">Only the property owner can enable this.</p>}
+                            </>
+                        ) : (
+                            <p className="rounded-lg bg-muted px-4 py-3 text-sm text-foreground">
+                                <b>Coming soon.</b> Until then, update rooms and prices on MakeMyTrip, Booking.com and other sites yourself, so you are not double-booked.
                             </p>
                         )}
                     </CardContent>

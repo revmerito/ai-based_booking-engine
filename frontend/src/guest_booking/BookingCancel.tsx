@@ -476,7 +476,7 @@ export default function BookingCancel() {
                                         : "bg-slate-200 text-slate-800"
                                 )}>
                                     {cancelResult?.status === 'cancel_requested' ? 'Pending Approval'
-                                        : ({ pending: 'Refund pending', retained: 'No refund', none: 'No refund due' } as Record<string, string>)[cancelResult?.refund_status] || cancelResult?.refund_status}
+                                        : ({ pending: 'Refund pending', retained: 'No refund', none: 'No refund due', expired: 'No refund due' } as Record<string, string>)[cancelResult?.refund_status] || cancelResult?.refund_status}
                                 </span>
                             </div>
                         </div>

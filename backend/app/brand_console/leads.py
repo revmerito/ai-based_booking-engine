@@ -1,4 +1,4 @@
-from typing import List, Optional
+from typing import List, Literal
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import select, desc
 from app.core.auth.deps import DbSession, CurrentUser
@@ -30,7 +30,7 @@ async def list_leads(
 @router.patch("/{lead_id}", response_model=Lead)
 async def update_lead_status(
     lead_id: str,
-    status: str,
+    status: Literal["new", "contacted", "converted", "lost"],
     session: DbSession,
     current_user: CurrentUser
 ):

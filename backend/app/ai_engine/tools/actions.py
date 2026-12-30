@@ -3,6 +3,7 @@ from app.rooms.room import RoomType
 from app.rate_plans.promo import PromoCode
 from app.rate_plans.promo_usage import release_promo
 from app.core.db.database import engine
+from app.core.utils.time import utcnow
 from sqlalchemy.orm import sessionmaker
 import logging
 
@@ -83,6 +84,7 @@ async def logic_cancel_booking(session, user, booking_number: str) -> str:
 
         old_status = booking.status
         booking.status = BookingStatus.CANCELLED
+        booking.updated_at = utcnow()
         await release_promo(session, booking)
         session.add(booking)
         session.add(BookingTimeline(
@@ -95,6 +97,10 @@ async def logic_cancel_booking(session, user, booking_number: str) -> str:
         ))
         await session.commit()
         await session.refresh(booking)
+        from app.bookings.bookings import _clear_booking_caches
+        from app.calendar import clear_availability_cache
+        clear_availability_cache(user.hotel_id)
+        _clear_booking_caches(user.hotel_id)
 
         logger.info(f"Booking {booking_number} cancelled via AI assistant by user {user.id}")
         return f"SUCCESS: Booking {booking_number} has been cancelled."

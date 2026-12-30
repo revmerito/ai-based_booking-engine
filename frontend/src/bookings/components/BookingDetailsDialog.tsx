@@ -14,6 +14,7 @@ import { format } from 'date-fns';
 import { apiClient } from '@/core/api/client';
 import { useToast } from '@/core/hooks/use-toast';
 import { useMoney } from '@/core/hooks/useMoney';
+import { RecordPayment } from '@/bookings/components/RecordPayment';
 
 interface BookingDetailsDialogProps {
     open: boolean;
@@ -38,7 +39,9 @@ export function BookingDetailsDialog({ open, onOpenChange, booking, onStatusChan
 
     const formatCurrency = money;
 
-    const status = statusConfig[booking.status] || { label: booking.status, variant: 'outline' };
+    const status = booking.refund_status === 'expired' && booking.status === 'cancelled'
+        ? { label: 'Payment not completed', variant: 'outline' as const }
+        : statusConfig[booking.status] || { label: booking.status, variant: 'outline' };
 
     const handleStatusUpdate = async (newStatus: string) => {
         try {
@@ -53,7 +56,7 @@ export function BookingDetailsDialog({ open, onOpenChange, booking, onStatusChan
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
-            <DialogContent className="max-w-2xl">
+            <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
                 <DialogHeader>
                     <div className="flex items-center justify-between mr-8">
                         <DialogTitle>Booking Details</DialogTitle>
@@ -179,7 +182,7 @@ export function BookingDetailsDialog({ open, onOpenChange, booking, onStatusChan
                                                 <td className="p-2 text-right">{formatCurrency(booking.cancellation_fee || 0)}</td>
                                             </tr>
                                             <tr className="bg-green-50/50 dark:bg-green-950/20 text-green-600 dark:text-green-400 font-bold">
-                                                <td className="p-2">{booking.status === 'cancel_requested' ? 'Estimated Refund Amount' : `Refund Amount (${booking.refund_status})`}</td>
+                                                <td className="p-2">{booking.status === 'cancel_requested' ? 'Estimated Refund Amount' : `Refund Amount${booking.refund_status === 'expired' ? '' : ` (${booking.refund_status})`}`}</td>
                                                 <td className="p-2 text-right">{formatCurrency(booking.refund_amount || 0)}</td>
                                             </tr>
                                         </>
@@ -188,6 +191,7 @@ export function BookingDetailsDialog({ open, onOpenChange, booking, onStatusChan
                             </table>
                         </div>
                     </div>
+                    <RecordPayment key={booking.id} booking={booking} onRecorded={() => { onOpenChange(false); onStatusChange?.(); }} />
                     <Separator />
 
                     {/* Experiences & Activities */}
@@ -249,7 +253,7 @@ export function BookingDetailsDialog({ open, onOpenChange, booking, onStatusChan
 
                     {booking.status === 'checked_in' && (
                         <div className="flex w-full justify-end">
-                            <Button onClick={() => handleStatusUpdate('checked_out')}>Check Out Quote</Button>
+                            <Button onClick={() => handleStatusUpdate('checked_out')}>Check Out Guest</Button>
                         </div>
                     )}
 

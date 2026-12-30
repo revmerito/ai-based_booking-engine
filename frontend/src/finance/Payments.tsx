@@ -50,6 +50,7 @@ interface PaymentWithDetails extends Payment {
 export function PaymentsPage() {
   const { money } = useMoney();
   const [payments, setPayments] = useState<PaymentWithDetails[]>([]);
+  const [summary, setSummary] = useState<{ received: number; due: number; due_bookings: number; refunded: number } | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -63,8 +64,12 @@ export function PaymentsPage() {
     const fetchPayments = async () => {
       try {
         setIsLoading(true);
-        const data = await apiClient.get<PaymentWithDetails[]>('/payments');
-        setPayments(data);
+        const [list, totals] = await Promise.all([
+          apiClient.get<PaymentWithDetails[]>('/payments'),
+          apiClient.get<NonNullable<typeof summary>>('/payments/summary'),
+        ]);
+        setPayments(list);
+        setSummary(totals);
       } catch (error) {
         console.error('Failed to fetch payments:', error);
         toast({
@@ -98,18 +103,6 @@ export function PaymentsPage() {
     return matchesSearch && matchesStatus;
   });
 
-  const totalRevenue = payments
-    .filter(p => p.status === 'completed')
-    .reduce((sum, p) => sum + p.amount, 0);
-
-  const pendingAmount = payments
-    .filter(p => p.status === 'pending')
-    .reduce((sum, p) => sum + p.amount, 0);
-
-  const refundedAmount = payments
-    .filter(p => p.status === 'refunded' || p.status === 'partial_refund')
-    .reduce((sum, p) => sum + p.amount, 0);
-
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-64">
@@ -134,26 +127,23 @@ export function PaymentsPage() {
       <div className="grid gap-4 md:grid-cols-3">
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Total Revenue</CardTitle>
+            <CardTitle className="text-sm font-medium">Money received</CardTitle>
             <IndianRupee className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-success">{formatCurrency(totalRevenue)}</div>
-            <div className="flex items-center text-xs text-muted-foreground">
-              <span className="text-success">Live</span>
-              <span className="ml-1">from {payments.length} transactions</span>
-            </div>
+            <div className="text-2xl font-bold text-success">{summary ? formatCurrency(summary.received) : '–'}</div>
+            <p className="text-xs text-muted-foreground">Online payments and money recorded at the desk</p>
           </CardContent>
         </Card>
 
         <Card>
           <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-sm font-medium">Pending Payments</CardTitle>
+            <CardTitle className="text-sm font-medium">Still to collect</CardTitle>
             <CreditCard className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-warning">{formatCurrency(pendingAmount)}</div>
-            <p className="text-xs text-muted-foreground">Awaiting confirmation</p>
+            <div className="text-2xl font-bold text-warning">{summary ? formatCurrency(summary.due) : '–'}</div>
+            <p className="text-xs text-muted-foreground">{summary?.due_bookings ? `On ${summary.due_bookings} booking${summary.due_bookings === 1 ? '' : 's'}` : 'Nothing is due'}</p>
           </CardContent>
         </Card>
 
@@ -163,7 +153,7 @@ export function PaymentsPage() {
             <ArrowDownRight className="h-4 w-4 text-muted-foreground" />
           </CardHeader>
           <CardContent>
-            <div className="text-2xl font-bold text-destructive">{formatCurrency(refundedAmount)}</div>
+            <div className="text-2xl font-bold text-destructive">{summary ? formatCurrency(summary.refunded) : '–'}</div>
             <p className="text-xs text-muted-foreground">Total refunded</p>
           </CardContent>
         </Card>
@@ -199,7 +189,7 @@ export function PaymentsPage() {
         <CardContent className="p-0">
           {filteredPayments.length === 0 ? (
             <div className="text-center py-8 text-muted-foreground">
-              No payments found.
+              {payments.length ? 'No payment matches your search.' : 'No payments yet. To record cash, UPI or card, open the booking and choose Record payment.'}
             </div>
           ) : (
             <Table>
@@ -219,7 +209,7 @@ export function PaymentsPage() {
                   <TableRow key={payment.id}>
                     <TableCell className="font-medium text-primary">{payment.booking_number}</TableCell>
                     <TableCell>{payment.guest_name}</TableCell>
-                    <TableCell className="capitalize">{payment.payment_method || 'N/A'}</TableCell>
+                    <TableCell className="capitalize">{payment.payment_method === 'upi' ? 'UPI' : payment.payment_method?.replace('_', ' ') || 'N/A'}</TableCell>
                     <TableCell>{new Date(payment.created_at).toLocaleDateString('en-GB')}</TableCell>
                     <TableCell>
                       <Badge
