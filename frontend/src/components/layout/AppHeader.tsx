@@ -237,7 +237,7 @@ export function AppHeader() {
             <DropdownMenuItem className="p-2.5 rounded-lg cursor-pointer hover:bg-muted/30 text-foreground font-semibold text-sm gap-2.5" onSelect={() => navigate('/settings/profile')}>
               <User className="h-4 w-4 text-muted-foreground" /> My Profile
             </DropdownMenuItem>
-            <DropdownMenuItem className="p-2.5 rounded-lg cursor-pointer hover:bg-muted/30 text-foreground font-semibold text-sm gap-2.5" onSelect={() => navigate('/settings?tab=notifications')}>
+            <DropdownMenuItem className="p-2.5 rounded-lg cursor-pointer hover:bg-muted/30 text-foreground font-semibold text-sm gap-2.5" onSelect={() => navigate('/settings/notifications')}>
               <Bell className="h-4 w-4 text-muted-foreground" /> Notifications
             </DropdownMenuItem>
             <DropdownMenuItem className="p-2.5 rounded-lg cursor-pointer hover:bg-muted/30 text-foreground font-semibold text-sm gap-2.5" onSelect={() => setIsHelpOpen(true)}>

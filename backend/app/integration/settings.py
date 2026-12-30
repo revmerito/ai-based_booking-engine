@@ -44,10 +44,24 @@ def generate_api_key() -> tuple[str, str, str]:
 # Settings
 # ---------------------------------------------------------------------------
 
-@router.get("/settings", response_model=IntegrationSettingsRead)
-async def get_integration_settings(current_user: CurrentUser, session: DbSession):
+def _settings_response(settings: IntegrationSettings, hotel: Optional[Hotel], current_user) -> IntegrationSettingsRead:
     from app.guests.user import UserRole
 
+    response = IntegrationSettingsRead.model_validate(settings, from_attributes=True)
+    # One brand colour: Settings > Branding and Integration edit the same value.
+    if hotel and hotel.primary_color:
+        response.widget_primary_color = hotel.primary_color
+
+    if current_user.role != UserRole.SUPER_ADMIN:
+        response.ai_api_key = None
+        response.google_business_access_token = None
+        response.google_business_refresh_token = None
+
+    return response
+
+
+@router.get("/settings", response_model=IntegrationSettingsRead)
+async def get_integration_settings(current_user: CurrentUser, session: DbSession):
     query = select(IntegrationSettings).where(IntegrationSettings.hotel_id == current_user.hotel_id)
     result = await session.execute(query)
     settings = result.scalar_one_or_none()
@@ -58,14 +72,8 @@ async def get_integration_settings(current_user: CurrentUser, session: DbSession
         await session.commit()
         await session.refresh(settings)
 
-    response = IntegrationSettingsRead.model_validate(settings, from_attributes=True)
-
-    if current_user.role != UserRole.SUPER_ADMIN:
-        response.ai_api_key = None
-        response.google_business_access_token = None
-        response.google_business_refresh_token = None
-
-    return response
+    hotel = await session.get(Hotel, current_user.hotel_id)
+    return _settings_response(settings, hotel, current_user)
 
 
 _AI_ONLY_FIELDS = frozenset({"ai_provider", "ai_api_key", "ai_model", "ai_base_url", "ai_max_tokens"})
@@ -135,7 +143,7 @@ async def update_integration_settings(
     from app.revenue.rate_signals import bump_hotel_version
     bump_hotel_version(current_user.hotel_id)
 
-    return settings
+    return _settings_response(settings, hotel, current_user)
 
 
 # ---------------------------------------------------------------------------

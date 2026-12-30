@@ -129,6 +129,8 @@ const handleResponse = async <T>(response: Response, retryRequest?: () => Promis
           .map((err: any) => {
             if (typeof err === 'string') return err;
             if (err && typeof err === 'object') {
+              // Our own validators write a full sentence; show it as it is.
+              if (err.msg?.startsWith('Value error, ')) return err.msg.slice('Value error, '.length);
               const locStr = err.loc ? `${err.loc.join('.')}: ` : '';
               return `${locStr}${err.msg || JSON.stringify(err)}`;
             }

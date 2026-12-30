@@ -58,7 +58,7 @@ function AccessDeniedView({ userRole, onRedirect, fallbackLabel }: { userRole: s
         </div>
         <h2 className="text-xl font-extrabold text-foreground dark:text-white tracking-tight mb-2">Permission Required</h2>
         <p className="text-muted-foreground text-xs leading-relaxed mb-6 font-medium">
-          Aapke system profile (<strong className="text-indigo-600 dark:text-indigo-400">{userRole}</strong>) ke paas is section ko view karne ke rights nahi hain. Kripya apne hotel administrator se permission allow karne ke liye contact karein.
+          Your role (<strong className="text-indigo-600 dark:text-indigo-400">{userRole}</strong>) cannot open this section. Ask your hotel owner to give you access.
         </p>
         <Button 
           className="w-full h-11 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold transition-all shadow-md shadow-indigo-100 dark:shadow-none"

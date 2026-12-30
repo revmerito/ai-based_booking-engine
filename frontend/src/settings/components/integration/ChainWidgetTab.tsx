@@ -147,7 +147,7 @@ export const ChainWidgetTab = ({
                             </Badge>
                         </div>
                         <p className="text-xs text-muted-foreground leading-relaxed">
-                            Ek widget embed karo apni brand website pe — guest kisi bhi property ka naam ya city type karke search kar sakta hai. Search pe directly us hotel ke booking page pe redirect hoga.
+                            Add one widget to your brand website. Guests search by hotel name or city, then continue on that hotel&apos;s booking page.
                         </p>
                     </div>
                 </CardContent>
@@ -162,7 +162,7 @@ export const ChainWidgetTab = ({
                         </div>
                         <p className="font-bold text-foreground">Chain Account Required</p>
                         <p className="text-sm text-muted-foreground max-w-xs">
-                            Chain widget sirf multi-property brands ke liye available hai. Contact support to set up your brand group.
+                            The chain widget is only for brands with several hotels. Contact support to set up your brand group.
                         </p>
                     </CardContent>
                 </Card>
@@ -208,7 +208,7 @@ export const ChainWidgetTab = ({
                                 Direct Booking Link
                             </CardTitle>
                             <CardDescription className="text-xs">
-                                Yeh link share karo — koi bhi directly chain booking page pe ja sakta hai
+                                Share this link to take guests straight to your brand&apos;s booking search
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="p-5">
@@ -239,7 +239,7 @@ export const ChainWidgetTab = ({
                         <CardHeader className="border-b px-6 py-4">
                             <CardTitle className="text-sm font-bold">Widget Appearance & Brand Features</CardTitle>
                             <CardDescription className="text-xs">
-                                Apne brand widget ka look aur features customize karo — bilkul property widget jaisa
+                                Choose the look and features of your brand widget, just like a single hotel&apos;s widget
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="p-5 space-y-6">
@@ -363,7 +363,7 @@ export const ChainWidgetTab = ({
                                 Embed Code
                             </CardTitle>
                             <CardDescription className="text-xs">
-                                Apni brand website pe jahan search bar chahiye wahan paste karo. Calendar page ke upar khulta hai, phone pe full screen, aur AI chat bhi saath aata hai. Purana embed code bhi chalta rahega.
+                                Paste this where you want the search bar on your brand website. The calendar opens over the page, or full screen on phones, and the AI chat is included. Older embed codes keep working.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="p-5 space-y-4">
@@ -389,7 +389,7 @@ export const ChainWidgetTab = ({
                         <CardHeader className="border-b px-6 py-4">
                             <CardTitle className="text-sm font-bold">Live Preview</CardTitle>
                             <CardDescription className="text-xs">
-                                Colours, style aur calendar aise dikhenge. Floating bar website pe screen ke neeche chipki rahegi.
+                                This is how the colours, style and calendar will look. On your website, the floating bar stays at the bottom of the screen.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="p-5">

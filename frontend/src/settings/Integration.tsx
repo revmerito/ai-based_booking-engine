@@ -46,12 +46,15 @@ interface WidgetCode {
     instructions: string;
 }
 
+const TABS = ['widget', 'search-widget', 'chat-widget', 'api-keys', 'settings'];
+
 const IntegrationPage = () => {
-    const { hotel, user } = useAuth();
+    const { hotel, user, refreshHotel } = useAuth();
     const { tab } = useParams<{ tab?: string }>();
     const navigate = useNavigate();
     
-    const activeTab = tab || 'widget';
+    // An old or mistyped link opens the first tab, not an empty page.
+    const activeTab = tab && TABS.includes(tab) ? tab : 'widget';
 
     const [settings, setSettings] = useState<IntegrationSettings | null>(null);
     const [activeHotelSlug, setActiveHotelSlug] = useState<string>('');
@@ -64,7 +67,9 @@ const IntegrationPage = () => {
     const [loadingKeys, setLoadingKeys] = useState(false);
 
     const [isSavingSettings, setIsSavingSettings] = useState(false);
-    const [isDirty, setIsDirty] = useState(false);
+    // Only what the user edited is saved, so an open tab never writes back old values.
+    const [changes, setChanges] = useState<Partial<IntegrationSettings>>({});
+    const isDirty = Object.keys(changes).length > 0;
     
     // Chain info — populated only if user belongs to a chain
     const [chainSlug, setChainSlug] = useState<string>('');
@@ -87,7 +92,7 @@ const IntegrationPage = () => {
         if (activeTab === 'widget' || activeTab === 'search-widget') {
             loadWidgetData();
         }
-        if (activeTab === 'widget' || activeTab === 'search-widget' || activeTab === 'chat-widget' || activeTab === 'settings') {
+        if (activeTab === 'search-widget' || activeTab === 'chat-widget' || activeTab === 'settings') {
             loadSettingsData();
         }
         if (activeTab === 'api-keys') {
@@ -156,7 +161,7 @@ const IntegrationPage = () => {
     const updateSettings = (updates: Partial<IntegrationSettings>) => {
         if (settings) {
             setSettings({ ...settings, ...updates });
-            setIsDirty(true);
+            setChanges(prev => ({ ...prev, ...updates }));
         }
     };
 
@@ -164,9 +169,11 @@ const IntegrationPage = () => {
         if (!settings || isSavingSettings) return;
         setIsSavingSettings(true);
         try {
-            const data = await apiClient.put<IntegrationSettings>('/integration/settings', settings);
+            const data = await apiClient.put<IntegrationSettings>('/integration/settings', changes);
             setSettings(data);
-            setIsDirty(false);
+            setChanges({});
+            // The brand colour is shared with Settings, which works from this copy.
+            refreshHotel();
             toast.success('Integration settings saved successfully');
         } catch (error) {
             // Surface the backend's actual reason (e.g. "webhook_url: Webhook URL
@@ -220,8 +227,6 @@ const IntegrationPage = () => {
         toast.success('Copied to clipboard');
     };
 
-    const isSuperAdmin = user?.role === 'SUPER_ADMIN';
-
     return (
         <PageShell
             title="Integration"
@@ -229,33 +234,23 @@ const IntegrationPage = () => {
         >
             <Tabs value={activeTab} onValueChange={(val) => navigate(`/integration/${val}`)} className="space-y-6">
                 {/* On phones the 5 tabs overflow the viewport. Allow horizontal
-                    scroll and left-align so no tab (API Keys / External Services)
+                    scroll and left-align so no tab (API Keys / Allowed Websites)
                     gets clipped and unreachable. */}
                 <TabsList className="bg-muted/50 p-1 w-full max-w-full justify-start overflow-x-auto">
                     <TabsTrigger value="widget" className="gap-2"><Code className="w-4 h-4" />Full Page Link</TabsTrigger>
                     <TabsTrigger value="search-widget" className="gap-2"><Search className="w-4 h-4" />Search Widget</TabsTrigger>
                     <TabsTrigger value="chat-widget" className="gap-2"><MessageCircle className="w-4 h-4" />Chat Widget</TabsTrigger>
                     <TabsTrigger value="api-keys" className="gap-2"><Key className="w-4 h-4" />API Keys</TabsTrigger>
-                    {isSuperAdmin && <TabsTrigger value="settings" className="gap-2"><Globe className="w-4 h-4" />External Services</TabsTrigger>}
+                    <TabsTrigger value="settings" className="gap-2"><Globe className="w-4 h-4" />Allowed Websites</TabsTrigger>
                 </TabsList>
 
                 <TabsContent value="widget" className="mt-0">
-                    {loadingWidget || (loadingSettings && !settings) ? (
+                    {loadingWidget ? (
                         <div className="flex items-center justify-center h-48">
                             <Loader2 className="w-8 h-8 animate-spin text-primary" />
                         </div>
                     ) : (
-                        <BookingWidgetTab 
-                            widgetCode={widgetCode} 
-                            hotel={hotel} 
-                            activeHotelSlug={activeHotelSlug} 
-                            copyToClipboard={copyToClipboard}
-                            settings={settings}
-                            isDirty={isDirty}
-                            isSavingSettings={isSavingSettings}
-                            onUpdateSettings={updateSettings}
-                            onSaveSettings={handleSaveSettings}
-                        />
+                        <BookingWidgetTab slug={activeHotelSlug || hotel?.slug || ''} copyToClipboard={copyToClipboard} />
                     )}
                 </TabsContent>
 
@@ -305,17 +300,15 @@ const IntegrationPage = () => {
                     )}
                 </TabsContent>
 
-                {isSuperAdmin && (
-                    <TabsContent value="settings" className="mt-0">
-                        {loadingSettings ? (
-                            <div className="flex items-center justify-center h-48">
-                                <Loader2 className="w-8 h-8 animate-spin text-primary" />
-                            </div>
-                        ) : (
-                            <ExternalServicesTab settings={settings} isDirty={isDirty} isSavingSettings={isSavingSettings} onUpdateSettings={updateSettings} onSaveSettings={handleSaveSettings} />
-                        )}
-                    </TabsContent>
-                )}
+                <TabsContent value="settings" className="mt-0">
+                    {loadingSettings ? (
+                        <div className="flex items-center justify-center h-48">
+                            <Loader2 className="w-8 h-8 animate-spin text-primary" />
+                        </div>
+                    ) : (
+                        <ExternalServicesTab settings={settings} isDirty={isDirty} isSavingSettings={isSavingSettings} onUpdateSettings={updateSettings} onSaveSettings={handleSaveSettings} />
+                    )}
+                </TabsContent>
 
             </Tabs>
         </PageShell>

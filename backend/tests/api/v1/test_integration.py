@@ -3,6 +3,11 @@ Integration API tests — settings CRUD, API key lifecycle, security.
 """
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.db.database import engine
+from app.integration.integration import IntegrationSettings
 
 
 # ---------------------------------------------------------------------------
@@ -223,3 +228,61 @@ async def test_widget_code_contains_hotel_slug(auth_client: AsyncClient, seeded_
     res = await auth_client.get("/api/v1/integration/widget-code")
     assert res.status_code == 200
     assert seeded_hotel.slug in res.json()["html_code"]
+
+
+# ---------------------------------------------------------------------------
+# Brand colour, allowed websites, secrets
+# ---------------------------------------------------------------------------
+
+async def test_branding_and_integration_share_one_colour(auth_client: AsyncClient, seeded_hotel):
+    async def public_colour():
+        return (await auth_client.get(f"/api/v1/public/hotels/{seeded_hotel.slug}")).json()["primary_color"]
+
+    await auth_client.put("/api/v1/integration/settings", json={"widget_primary_color": "#111111"})
+    assert await public_colour() == "#111111"
+
+    res = await auth_client.patch("/api/v1/hotels/me", json={"primary_color": "#222222"})
+    assert res.status_code == 200
+    assert await public_colour() == "#222222"
+    widget = await auth_client.get(f"/api/v1/public/hotels/slug/{seeded_hotel.slug}/widget-config")
+    assert widget.json()["primary_color"] == "#222222"
+    settings = (await auth_client.get("/api/v1/integration/settings")).json()
+    assert settings["widget_primary_color"] == "#222222"
+
+    # Saving the Integration page unchanged must not bring the old colour back.
+    await auth_client.put("/api/v1/integration/settings", json=settings)
+    assert await public_colour() == "#222222"
+
+
+@pytest.mark.parametrize("typed,stored", [
+    ("https://MyHotel.com/rooms?x=1, www.other.com", "myhotel.com, www.other.com"),
+    ("*.myhotel.com localhost:3000", "*.myhotel.com, localhost"),
+    ("a.com,,a.com,", "a.com"),
+    ("hôtel.com 192.168.1.5", "xn--htel-vqa.com, 192.168.1.5"),
+    ("", ""),
+    (None, ""),
+])
+async def test_allowed_domains_are_stored_as_hosts(auth_client: AsyncClient, typed, stored):
+    res = await auth_client.put("/api/v1/integration/settings", json={"allowed_domains": typed})
+    assert res.status_code == 200
+    assert res.json()["allowed_domains"] == stored
+
+
+@pytest.mark.parametrize("typed", ["https://", "myhotel", "<script>", ".com", "a..com"])
+async def test_allowed_domains_refuses_non_websites(auth_client: AsyncClient, typed):
+    res = await auth_client.put("/api/v1/integration/settings", json={"allowed_domains": typed})
+    assert res.status_code == 422
+
+
+async def test_put_settings_hides_secrets_from_owner(auth_client: AsyncClient, seeded_hotel):
+    await auth_client.get("/api/v1/integration/settings")  # creates the row
+    async with AsyncSession(engine) as session:
+        await session.execute(
+            update(IntegrationSettings).where(IntegrationSettings.hotel_id == seeded_hotel.id)
+            .values(ai_api_key="sk-hidden", google_business_access_token="tok")
+        )
+        await session.commit()
+    res = await auth_client.put("/api/v1/integration/settings", json={"widget_theme": "dark"})
+    assert res.status_code == 200
+    assert res.json()["ai_api_key"] is None
+    assert res.json()["google_business_access_token"] is None
