@@ -255,7 +255,7 @@ export function BookingCartSheet({
                                     <div className="grid grid-cols-2 gap-2 bg-slate-50 p-2.5 rounded-xl text-xs">
                                         <div>
                                             <span className="text-slate-400 block font-medium">Guests</span>
-                                            <span className="font-bold text-slate-700">{item.adults} Adults{item.children > 0 ? `, ${item.children} Children` : ''}</span>
+                                            <span className="font-bold text-slate-700">{item.adults} {item.adults === 1 ? 'Adult' : 'Adults'}{item.children > 0 ? `, ${item.children} ${item.children === 1 ? 'Child' : 'Children'}` : ''}</span>
                                         </div>
                                         <div className="text-right">
                                             <span className="text-slate-400 block font-medium">Room Total</span>

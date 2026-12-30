@@ -86,7 +86,9 @@ export function filterRooms(rooms: PublicRoomSearchResult[], f: RoomFilters, sor
  * Choices worth offering for these rooms. A ticked choice always stays listed,
  * so a new search can never leave a filter on that the guest cannot see.
  */
-export function filterOptions(rooms: PublicRoomSearchResult[], f: RoomFilters) {
+export function filterOptions(allRooms: PublicRoomSearchResult[], f: RoomFilters) {
+    // Only rooms sold on this tab: a view no package has would always give zero results.
+    const rooms = allRooms.filter(r => ratesOfType(r, f.searchType).length > 0);
     const rates = rooms.flatMap(r => ratesOfType(r, f.searchType));
     const options = (values: (string | null | undefined)[], selected: string[]) =>
         Array.from(new Set([...values, ...selected].filter((v): v is string => !!v))).sort();

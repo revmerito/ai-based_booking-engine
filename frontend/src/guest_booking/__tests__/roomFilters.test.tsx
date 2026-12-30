@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { filterOptions, filterRooms, mealPlanCode, priceCeilingFor, type RoomFilters } from '@/guest_booking/roomFilters';
+import { guestsInRoom } from '@/guest_booking/occupancy';
 import { RoomFiltersSort } from '@/guest_booking/components/public/booking/RoomFiltersSort';
 
 const rate = (id: string, meal: string, price: number, extra = {}) =>
@@ -46,8 +47,18 @@ describe('room filters', () => {
   it('offers only what is on sale, plus anything still ticked', () => {
     expect(filterOptions(rooms, none).mealPlans).toEqual(['EP', 'CP']);
     expect(filterOptions(rooms, { ...none, mealPlans: ['AP'] }).mealPlans).toEqual(['EP', 'CP', 'AP']);
+    const pkg = filterOptions(rooms, { ...none, searchType: 'package' });
+    expect([pkg.bedTypes, pkg.amenities, pkg.policies]).toEqual([['Double'], ['WiFi'], ['Smoking Allowed', 'Pet Friendly']]);
     expect(filterOptions([], { ...none, bedTypes: ['King'] }).bedTypes).toEqual(['King']);
   });
+});
+
+it('spreads the party across the rooms', () => {
+  const split = (n: number, rooms: number) => Array.from({ length: rooms }, (_, i) => guestsInRoom(n, rooms, i));
+  expect(split(3, 2)).toEqual([2, 1]);
+  expect(split(4, 2)).toEqual([2, 2]);
+  expect(split(5, 3)).toEqual([2, 2, 1]);
+  expect(split(4, 1)).toEqual([4]);
 });
 
 it('the slider can always return to any price', () => {
