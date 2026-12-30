@@ -36,6 +36,7 @@ import { RoomSearchHeader } from '@/guest_booking/components/public/booking/Room
 import { FlexibleDatesStrip } from '@/guest_booking/components/public/booking/FlexibleDatesStrip';
 import { parseDay } from '@/guest_booking/dates';
 import { validatePromo, type PromoStatus } from '@/guest_booking/promo';
+import { filterOptions, filterRooms, priceCeilingFor, type RoomFilters } from '@/guest_booking/roomFilters';
 import { RoomFiltersSort } from '@/guest_booking/components/public/booking/RoomFiltersSort';
 import { RoomCard, PackageCard } from '@/guest_booking/components/public/booking/RoomCard';
 import { BookingCartSheet } from '@/guest_booking/components/public/booking/BookingCartSheet';
@@ -425,101 +426,33 @@ export default function BookingSelection() {
     const [selectedViews, setSelectedViews] = useState<string[]>([]);
     const [selectedCancellation, setSelectedCancellation] = useState<string[]>([]);
 
-    const availableAmenities = useMemo(() => {
-        const set = new Set<string>();
-        rooms.forEach(r => r.amenities?.forEach((a: any) => set.add(a.name)));
-        return Array.from(set).sort();
-    }, [rooms]);
-
-    const availableBedTypes = useMemo(() => {
-        const set = new Set<string>();
-        rooms.forEach(r => { if (r.bed_type) set.add(r.bed_type); });
-        return Array.from(set).sort();
-    }, [rooms]);
-
-    const availablePolicies = useMemo(() => {
-        const policies = [];
-        if (rooms.some(r => r.smoking_allowed)) policies.push('Smoking Allowed');
-        if (rooms.some(r => r.is_pet_friendly)) policies.push('Pet Friendly');
-        if (rooms.some(r => r.extra_bed_allowed)) policies.push('Extra Bed Allowed');
-        return policies;
-    }, [rooms]);
-
-    const availableViews = useMemo(() => {
-        const set = new Set<string>();
-        rooms.forEach(r => { if (r.view) set.add(r.view); });
-        return Array.from(set).sort();
-    }, [rooms]);
-
-    const availableCancellationTypes = useMemo(() => {
-        const set = new Set<string>();
-        rooms.forEach(r => {
-            (r.rate_options || []).forEach(o => {
-                if (o.is_refundable) set.add('Free Cancellation');
-                else set.add('Non-Refundable');
-            });
-        });
-        return Array.from(set).sort();
-    }, [rooms]);
-
-    // Price slider max comes from this search's actual prices (multi-tenant:
-    // no fixed currency amount), rounded up to a tidy number.
-    const priceCeiling = useMemo(() => {
-        const prices = rooms.flatMap(r => (r.rate_options || []).map(o => o.total_price || 0));
-        const top = Math.max(0, ...prices);
-        if (top <= 0) return 1000;
-        const unit = Math.pow(10, Math.max(0, Math.floor(Math.log10(top)) - 1));
-        return Math.ceil(top / unit) * unit;
-    }, [rooms]);
-
-    // Filtered rooms logic
-    const filteredRooms = rooms
-        .filter(room => {
-            const displayRates = (room.rate_options || []).filter(o => {
-                if ((searchType as string) === 'package') return !!o.is_package;
-                return !o.is_package;
-            });
-            if (displayRates.length === 0) return false;
-
-            const minPrice = Math.min(...displayRates.map(o => o.total_price || 0));
-            const matchesPrice = minPrice <= priceRange[1];
-            const matchesMeal = selectedMealPlans.length === 0 || displayRates.some(o => selectedMealPlans.includes(o.meal_plan_code || ''));
-            
-            const matchesAmenities = selectedAmenities.length === 0 || selectedAmenities.every(sa => room.amenities?.some((a: any) => a.name === sa));
-            const matchesBedType = selectedBedTypes.length === 0 || selectedBedTypes.includes(room.bed_type || '');
-            const matchesView = selectedViews.length === 0 || selectedViews.includes(room.view || '');
-            const matchesCancellation = selectedCancellation.length === 0 || selectedCancellation.some(sc => {
-                if (sc === 'Free Cancellation') return displayRates.some(o => o.is_refundable);
-                if (sc === 'Non-Refundable') return displayRates.some(o => !o.is_refundable);
-                return true;
-            });
-            const matchesPolicies = selectedPolicies.length === 0 || selectedPolicies.every(sp => {
-                if (sp === 'Smoking Allowed') return room.smoking_allowed;
-                if (sp === 'Pet Friendly') return room.is_pet_friendly;
-                if (sp === 'Extra Bed Allowed') return room.extra_bed_allowed;
-                return true;
-            });
-
-            return matchesPrice && matchesMeal && matchesAmenities && matchesBedType && matchesView && matchesCancellation && matchesPolicies;
-        })
-        .sort((a, b) => {
-            const getMinPrice = (r: any) => {
-                const rates = (r.rate_options || []).filter(o => {
-                    if ((searchType as string) === 'package') return !!o.is_package;
-                    return !o.is_package;
-                });
-                return rates.length > 0 ? Math.min(...rates.map((o: any) => o.total_price || 0)) : 0;
-            };
-            return sortBy === 'price_asc' ? getMinPrice(a) - getMinPrice(b) : getMinPrice(b) - getMinPrice(a);
-        });
+    const filters: RoomFilters = {
+        searchType,
+        maxPrice: priceRange[1],
+        mealPlans: selectedMealPlans,
+        cancellation: selectedCancellation,
+        amenities: selectedAmenities,
+        bedTypes: selectedBedTypes,
+        views: selectedViews,
+        policies: selectedPolicies,
+    };
+    const available = filterOptions(rooms, filters);
+    const priceCeiling = priceCeilingFor(rooms, searchType);
+    const filteredRooms = filterRooms(rooms, filters, sortBy);
+    const clearFilters = () => {
+        setPriceRange([0, Infinity]);
+        setSelectedMealPlans([]);
+        setSelectedAmenities([]);
+        setSelectedBedTypes([]);
+        setSelectedPolicies([]);
+        setSelectedViews([]);
+        setSelectedCancellation([]);
+    };
 
     // One card per room and package, so every room sold in a package can be booked.
-    const packageOffers = filteredRooms.flatMap(room =>
-        (room.rate_options || [])
-            .filter(o => o.is_package
-                && (o.total_price || 0) <= priceRange[1]
-                && (selectedMealPlans.length === 0 || selectedMealPlans.includes(o.meal_plan_code || '')))
-            .map(plan => ({ room, plan })));
+    const packageOffers = searchType === 'package'
+        ? filteredRooms.flatMap(({ room, rates }) => rates.map(plan => ({ room, plan })))
+        : [];
 
     // Carousel State
     const [currentImageIndex, setCurrentImageIndex] = useState(0);
@@ -1268,11 +1201,13 @@ export default function BookingSelection() {
                             setSelectedViews={setSelectedViews}
                             selectedCancellation={selectedCancellation}
                             setSelectedCancellation={setSelectedCancellation}
-                            availableAmenities={availableAmenities}
-                            availableBedTypes={availableBedTypes}
-                            availablePolicies={availablePolicies}
-                            availableViews={availableViews}
-                            availableCancellationTypes={availableCancellationTypes}
+                            availableMealPlans={available.mealPlans}
+                            availableAmenities={available.amenities}
+                            availableBedTypes={available.bedTypes}
+                            availablePolicies={available.policies}
+                            availableViews={available.views}
+                            availableCancellationTypes={available.cancellation}
+                            onReset={clearFilters}
                             sortBy={sortBy}
                             setSortBy={setSortBy}
                             searchType={searchType}
@@ -1333,7 +1268,7 @@ export default function BookingSelection() {
                                     <button 
                                         className="px-6 py-2 text-white rounded-xl font-bold transition-all active:scale-95 shadow-md" 
                                         style={{ backgroundColor: themeColor }}
-                                        onClick={() => { setPriceRange([0, Infinity]); setSelectedMealPlans([]); }}
+                                        onClick={clearFilters}
                                     >
                                         Clear Filters
                                     </button>
@@ -1452,19 +1387,12 @@ export default function BookingSelection() {
                                         />
                                     ))
                                 ) : (
-                                    filteredRooms.map((room) => {
-                                        const roomFilteredRates = (room.rate_options || []).filter(o => {
-                                            if (o.is_package) return false;
-                                            const matchesPrice = (o.total_price || 0) <= priceRange[1];
-                                            const matchesMeal = selectedMealPlans.length === 0 || selectedMealPlans.includes(o.meal_plan_code || '');
-                                            return matchesPrice && matchesMeal;
-                                        });
-
+                                    filteredRooms.map(({ room, rates }) => {
                                         return (
                                             <RoomCard
                                                 key={room.id}
                                                 room={room}
-                                                filteredRates={roomFilteredRates}
+                                                filteredRates={rates}
                                                 formatCurrency={formatCurrency}
                                                 themeColor={themeColor}
                                                 handleSelectRate={handleSelectRate}

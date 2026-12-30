@@ -362,7 +362,7 @@ func (snap snapshot) price(room, plan object, adults, children int) (object, err
 	if inclusions == nil {
 		inclusions = []any{}
 	}
-	return object{"id": pid, "name": str(plan, "name", "Standard Rate"), "meal_plan_code": str(plan, "meal_plan", "EP"), "price_per_night": money(total.amount() / float64(nights)).amount(), "total_price": total.amount(), "inclusions": inclusions, "is_refundable": terms["is_refundable"], "cancellation_hours": terms["cancellation_hours"], "late_cancel_charge_type": terms["late_cancel_charge_type"], "late_cancel_charge_value": terms["late_cancel_charge_value"], "cancellation_policy": terms["cancellation_policy"], "is_package": flag(plan, "is_package", false), "image_url": plan["image_url"], "available_rooms": available}, nil
+	return object{"id": pid, "name": str(plan, "name", "Standard Rate"), "meal_plan_code": str(plan, "meal_plan", "EP"), "price_per_night": money(total.amount() / float64(nights)).amount(), "total_price": total.amount(), "inclusions": inclusions, "is_refundable": terms["is_refundable"], "free_cancellation": freeCancellationOpen(terms, snap.hotel.Settings, snap.in, snap.now), "cancellation_hours": terms["cancellation_hours"], "late_cancel_charge_type": terms["late_cancel_charge_type"], "late_cancel_charge_value": terms["late_cancel_charge_value"], "cancellation_policy": terms["cancellation_policy"], "is_package": flag(plan, "is_package", false), "image_url": plan["image_url"], "available_rooms": available}, nil
 }
 
 // Search prices every option through the same engine used by checkout.

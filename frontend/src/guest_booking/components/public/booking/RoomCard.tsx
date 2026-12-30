@@ -1,3 +1,4 @@
+import { isFreeCancellation } from '@/guest_booking/roomFilters';
 import { useState } from 'react';
 import { Bed, BedDouble, User, Maximize, Wifi, Check, Sparkles, Gift, Info, X, BadgePercent, CalendarPlus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -238,7 +239,7 @@ export function RoomCard({
                                         <div className="flex gap-3 mt-0.5">
                                             <span className="text-[10px] text-slate-400 font-medium uppercase tracking-wider">{plan.meal_plan_code}</span>
                                             {plan.is_refundable ? (
-                                                <span className="text-[10px] text-emerald-600 font-medium">
+                                                <span className={`text-[10px] font-medium ${isFreeCancellation(plan) ? 'text-emerald-600' : 'text-amber-600'}`}>
                                                     {plan.cancellation_policy || 'Free Cancellation'}
                                                 </span>
                                             ) : (

@@ -2,6 +2,13 @@ import { SlidersHorizontal, Search, Hotel as HotelIcon, Sparkles } from 'lucide-
 import { Card } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 
+const MEAL_PLAN_LABELS: Record<string, string> = {
+    EP: 'Room Only (EP)',
+    CP: 'With Breakfast (CP)',
+    MAP: 'Half Board (MAP)',
+    AP: 'Full Board (AP)',
+};
+
 interface RoomFiltersSortProps {
     priceRange: [number, number];
     setPriceRange: (range: [number, number]) => void;
@@ -23,11 +30,13 @@ interface RoomFiltersSortProps {
     setSelectedViews: (views: string[]) => void;
     selectedCancellation: string[];
     setSelectedCancellation: (cancels: string[]) => void;
+    availableMealPlans: string[];
     availableAmenities: string[];
     availableBedTypes: string[];
     availablePolicies: string[];
     availableViews: string[];
     availableCancellationTypes: string[];
+    onReset: () => void;
     themeColor: string;
     /** Highest room price for this search — slider max (derived, never hardcoded). */
     priceCeiling: number;
@@ -55,11 +64,13 @@ export function RoomFiltersSort({
     setSelectedViews,
     selectedCancellation,
     setSelectedCancellation,
+    availableMealPlans,
     availableAmenities,
     availableBedTypes,
     availablePolicies,
     availableViews,
     availableCancellationTypes,
+    onReset,
     themeColor,
     priceCeiling,
     formatCurrency,
@@ -99,10 +110,10 @@ export function RoomFiltersSort({
                                     type="range" 
                                     min="0" 
                                     max={priceCeiling}
-                                    step={Math.max(1, Math.round(priceCeiling / 40))}
+                                    step={priceCeiling / 40}
                                     value={Math.min(priceRange[1], priceCeiling)}
                                     onChange={(e) => {
-                                        const v = parseInt(e.target.value);
+                                        const v = parseFloat(e.target.value);
                                         setPriceRange([0, v >= priceCeiling ? Infinity : v]);
                                     }}
                                     className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer"
@@ -115,11 +126,11 @@ export function RoomFiltersSort({
                             </div>
                         </div>
 
-                        {/* Meal Plan Filter */}
-                        <div>
+                        {/* Meal plans this search actually sells */}
+                        {availableMealPlans.length > 0 && <div>
                             <label className="text-xs font-bold text-slate-500 uppercase mb-3 block">Meal Plan</label>
                             <div className="space-y-2">
-                                {['EP', 'CP', 'MAP', 'AP'].map(plan => (
+                                {availableMealPlans.map(plan => (
                                     <label key={plan} className="flex items-center gap-3 cursor-pointer group">
                                         <input 
                                             type="checkbox" 
@@ -132,14 +143,12 @@ export function RoomFiltersSort({
                                             style={{ accentColor: themeColor }}
                                         />
                                         <span className="text-sm font-medium text-slate-600 group-hover:text-slate-800 transition-colors">
-                                            {plan === 'EP' ? 'Room Only (EP)' : 
-                                             plan === 'CP' ? 'With Breakfast (CP)' :
-                                             plan === 'MAP' ? 'Half Board (MAP)' : 'Full Board (AP)'}
+                                            {MEAL_PLAN_LABELS[plan] || plan}
                                         </span>
                                     </label>
                                 ))}
                             </div>
-                        </div>
+                        </div>}
 
                         {/* Dynamic Cancellation Policy Filter */}
                         {availableCancellationTypes.length > 0 && (
@@ -275,15 +284,7 @@ export function RoomFiltersSort({
                     <Button 
                         variant="ghost" 
                         className="w-full mt-6 text-xs font-bold text-slate-400 hover:text-red-500"
-                        onClick={() => {
-                            setPriceRange([0, Infinity]);
-                            setSelectedMealPlans([]);
-                            setSelectedAmenities([]);
-                            setSelectedBedTypes([]);
-                            setSelectedPolicies([]);
-                            setSelectedViews([]);
-                            setSelectedCancellation([]);
-                        }}
+                        onClick={onReset}
                     >
                         Reset All Filters
                     </Button>

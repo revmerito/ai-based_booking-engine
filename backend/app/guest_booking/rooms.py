@@ -32,6 +32,7 @@ class RateOption(BaseModel):
     total_price: float
     inclusions: List[str]
     is_refundable: bool = True
+    free_cancellation: bool = True  # False once the free deadline has passed
     cancellation_policy: Optional[str] = None
     savings_text: Optional[str] = None # e.g. "Save INR 2,000"
     is_package: bool = False
@@ -170,7 +171,7 @@ async def search_public_rooms(
     def addDays(d, num):
         return d + timedelta(days=num)
 
-    from app.guest_booking.cancellation import cancellation_terms
+    from app.guest_booking.cancellation import cancellation_terms, free_cancellation_open
     hotel_settings = hotel.settings or {}
     hotel_currency = (hotel.settings or {}).get("currency") or "INR"
 
@@ -385,6 +386,7 @@ async def search_public_rooms(
                             total_price=plan_total,
                             inclusions=inclusions,
                             is_refundable=is_refundable,
+                            free_cancellation=free_cancellation_open(terms, hotel_settings, check_in),
                             cancellation_policy=specific_policy,
                             savings_text=savings_text,
                             is_package=getattr(plan, 'is_package', False),

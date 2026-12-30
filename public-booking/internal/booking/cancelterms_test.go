@@ -32,6 +32,27 @@ func TestNoDeadlineConfiguredIsFree(t *testing.T) {
 	}
 }
 
+func TestFreeCancellationOpen(t *testing.T) {
+	in, _ := time.Parse(time.DateOnly, "2026-12-25")
+	early, late := cancelAt("2026-12-20T09:00:00Z"), cancelAt("2026-12-24T09:00:00Z")
+	for _, tc := range []struct {
+		plan object
+		now  time.Time
+		want bool
+	}{
+		{object{"cancellation_hours": 48.0}, early, true},
+		{object{"cancellation_hours": 48.0}, late, false},
+		{object{"cancellation_hours": 48.0, "late_cancel_charge_type": "none"}, late, true},
+		{object{}, late, true},
+		{object{"is_refundable": false}, early, false},
+	} {
+		terms := cancellationTerms(object{}, tc.plan, cancelSettings, in, tc.now)
+		if got := freeCancellationOpen(terms, cancelSettings, in, tc.now); got != tc.want {
+			t.Fatalf("%v at %v: got %v", tc.plan, tc.now, got)
+		}
+	}
+}
+
 func TestCancellationTermsText(t *testing.T) {
 	in, _ := time.Parse(time.DateOnly, "2026-12-25")
 	plan := object{"is_refundable": true, "cancellation_hours": 48.0, "late_cancel_charge_type": "percent", "late_cancel_charge_value": 50.0}
