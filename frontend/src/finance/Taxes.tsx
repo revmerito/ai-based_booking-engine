@@ -1,6 +1,8 @@
 // Taxes Management Page — Modern Premium Design
 import { useState, useEffect } from 'react';
-import { Percent, Save, Loader2, Info, Sparkles, ShieldCheck, HelpCircle, Trash2 } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { AlertTriangle, Percent, Save, Loader2, Info, Sparkles, HelpCircle, Trash2 } from 'lucide-react';
+import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
@@ -124,7 +126,11 @@ export default function Taxes() {
   };
 
   // Live Calculator variables
-  const sampleRoomPrice = 5000;
+  const { data: rooms = [] } = useQuery<{ name: string; base_price: number; is_active: boolean }[]>({
+    queryKey: ['taxes', 'rooms'], queryFn: () => apiClient.get('/rooms'), staleTime: 1000 * 60 * 5,
+  });
+  const sampleRoom = rooms.find(r => r.is_active && r.base_price > 0);
+  const sampleRoomPrice = sampleRoom?.base_price ?? 5000;
   const sampleAddonPrice = 1000;
   
   const getRoomTaxRate = (price: number) => {
@@ -202,6 +208,16 @@ export default function Taxes() {
       subtitle="Configure room bookings & experiences / activities tax rules to build trust with guests."
       actions={pageActions}
     >
+
+      {calculatedRoomTaxRate === 0 && (
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>No {formData.tax_name || 'tax'} on a {formatCurrency(sampleRoomPrice)} room</AlertTitle>
+          <AlertDescription>
+            Bookings and invoices will show zero tax. If your hotel is registered for tax, set your rate below. Ask your accountant if you are not sure.
+          </AlertDescription>
+        </Alert>
+      )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         {/* Left Side: Tax Config Inputs */}
@@ -492,7 +508,7 @@ export default function Taxes() {
               <div className="bg-white/80 dark:bg-slate-900/60 backdrop-blur-sm p-4 rounded-2xl border border-slate-100 dark:border-slate-800 space-y-2.5 text-xs shadow-sm">
                 <div className="flex justify-between font-bold text-slate-800 dark:text-slate-200">
                   <span className="text-slate-400 uppercase tracking-wider text-[10px]">Room Selected</span>
-                  <span className="font-extrabold text-right max-w-[200px] truncate">Executive Club Room (1 Room x 1 Night)</span>
+                  <span className="font-extrabold text-right max-w-[200px] truncate">{sampleRoom?.name ?? 'Example room'} (1 room, 1 night)</span>
                 </div>
                 <div className="flex justify-between text-slate-500 dark:text-slate-400 pl-2">
                   <span>Room Price</span>
@@ -501,7 +517,7 @@ export default function Taxes() {
                 <div className="h-px bg-slate-100 dark:bg-slate-800 my-1" />
                 <div className="flex justify-between font-bold text-slate-800 dark:text-slate-200">
                   <span className="text-slate-400 uppercase tracking-wider text-[10px]">Experience Package</span>
-                  <span className="font-extrabold text-right max-w-[200px] truncate">Adventure Park & Dinner Combo</span>
+                  <span className="font-extrabold text-right max-w-[200px] truncate">Example add-on</span>
                 </div>
                 <div className="flex justify-between text-slate-500 dark:text-slate-400 pl-2">
                   <span>Experience Price</span>
@@ -568,15 +584,11 @@ export default function Taxes() {
                     if (exclusiveTax > 0) {
                       return `+ Taxes Extra (${formatCurrency(exclusiveTax)} exclusive taxes)`;
                     }
-                    return 'Inclusive of all taxes & fees';
+                    return calculatedTax > 0 ? 'Inclusive of all taxes & fees' : 'No tax is being added';
                   })()}
                 </p>
               </div>
 
-              {/* Security/Trust note */}
-              <div className="pt-4 border-t border-slate-100 dark:border-slate-800 flex items-center gap-2 text-[10px] text-slate-500 font-black uppercase tracking-wider">
-                <ShieldCheck className="h-4.5 w-4.5 text-green-500" /> Guest Trust and Integrity Check Passed
-              </div>
             </CardContent>
           </Card>
         </div>

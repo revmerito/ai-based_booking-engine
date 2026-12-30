@@ -499,6 +499,12 @@ INSERT INTO hotel_social_proof_settings(id,hotel_id,is_enabled,show_last_booked,
 				if str(state, "status", "") != want {
 					t.Fatalf("mode %s status=%v want %s", mode, state["status"], want)
 				}
+				if want == "cancelled" {
+					var mark string
+					if e = s.pool.QueryRow(ctx, `SELECT refund_status FROM bookings WHERE id=$1`, bid).Scan(&mark); e != nil || mark != "expired" {
+						t.Fatalf("unpaid hold must be told apart from a cancellation: %q %v", mark, e)
+					}
+				}
 				rooms, e := s.Search(ctx, "test-hotel", r.CheckIn, r.CheckOut, 2, 0, 1)
 				if e != nil {
 					t.Fatal(e)

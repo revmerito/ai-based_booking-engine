@@ -75,8 +75,8 @@ export function AppHeader() {
       await apiClient.post(`/properties/switch/${hotelId}`, {});
       // Refresh user + hotel context without a full page reload
       await refreshHotel();
-      // Invalidate all queries so fresh data loads for the new property
-      await queryClient.invalidateQueries();
+      // Drop the old property's data (not just mark it stale) and load the new one's
+      await queryClient.resetQueries();
       navigate('/dashboard');
     } catch (error) {
       setSwitchingId(null);

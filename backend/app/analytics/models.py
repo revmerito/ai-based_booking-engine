@@ -3,9 +3,9 @@ Analytics Models
 Tracks widget visits, page views, time spent, and booking conversions for each hotel.
 """
 from datetime import datetime
-from typing import Optional, List
+from typing import Annotated, Optional, List
 from sqlmodel import SQLModel, Field, Relationship
-from pydantic import BaseModel
+from pydantic import BaseModel, BeforeValidator
 import secrets
 
 class AnalyticsSession(SQLModel, table=True):
@@ -105,19 +105,28 @@ class ShareLinkCreate(BaseModel):
 
 
 
+def _clean(limit: int):
+    """Public input: cut to size rather than refused, and without the NUL bytes PostgreSQL rejects."""
+    return BeforeValidator(lambda v: v.replace("\x00", "")[:limit] if isinstance(v, str) else v)
+
+
+ShortText = Annotated[Optional[str], _clean(512)]
+LongText = Annotated[Optional[str], _clean(2048)]
+
+
 class SessionStartRequest(BaseModel):
-    user_agent: Optional[str] = None
-    referrer: Optional[str] = None
-    page_url: Optional[str] = None
+    user_agent: ShortText = None
+    referrer: LongText = None
+    page_url: LongText = None
 
 class SessionPingRequest(BaseModel):
-    session_id: str
+    session_id: Annotated[str, _clean(128)]
     time_spent_seconds: int # Incremental time spent since last ping
 
 class EventTrackRequest(BaseModel):
-    session_id: str
-    event_type: str
-    page_url: Optional[str] = None
-    room_type_id: Optional[str] = None
+    session_id: Annotated[str, _clean(128)]
+    event_type: Annotated[str, _clean(64)]
+    page_url: LongText = None
+    room_type_id: ShortText = None
     time_spent_seconds: Optional[int] = 0
-    metadata_json: Optional[str] = None
+    metadata_json: LongText = None

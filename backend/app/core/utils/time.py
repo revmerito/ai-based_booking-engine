@@ -21,7 +21,9 @@ When we eventually migrate the schema to `TIMESTAMP WITH TIME ZONE`, switch
 this helper to return tz-aware datetimes and the rest of the codebase
 won't need to change.
 """
-from datetime import datetime, timezone
+from datetime import date, datetime, time, timezone
+from typing import Optional
+from zoneinfo import ZoneInfo
 
 
 def utcnow() -> datetime:
@@ -37,3 +39,30 @@ def utcnow() -> datetime:
 def now_utc() -> datetime:
     """Alias for `utcnow()`. Preferred name in new code."""
     return utcnow()
+
+
+def hotel_zone(settings: Optional[dict]) -> ZoneInfo:
+    """The hotel's own timezone (Settings → Hotel Profile); India when unset or invalid."""
+    try:
+        return ZoneInfo((settings or {}).get("timezone") or "Asia/Kolkata")
+    except (KeyError, ValueError, TypeError, AttributeError, OSError):  # ZoneInfoNotFoundError is a KeyError
+        return ZoneInfo("Asia/Kolkata")
+
+
+def to_local(moment: datetime, zone: ZoneInfo) -> datetime:
+    """A stored naive-UTC time on the hotel's clock."""
+    return moment.replace(tzinfo=timezone.utc).astimezone(zone)
+
+
+def local_date(moment: datetime, zone: ZoneInfo) -> date:
+    return to_local(moment, zone).date()
+
+
+def midnight_utc(day: date, zone: ZoneInfo) -> datetime:
+    """When the hotel's day starts, as the naive UTC the database stores."""
+    return datetime.combine(day, time.min, tzinfo=zone).astimezone(timezone.utc).replace(tzinfo=None)
+
+
+def utc_iso(moment: Optional[datetime]) -> Optional[str]:
+    """ISO text marked as UTC. Without the Z browsers read it as their local time."""
+    return moment.isoformat() + "Z" if moment else None

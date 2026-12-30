@@ -246,3 +246,59 @@ class TestRefund:
         assert data["status"] == "success"
         assert "refund_id" in data
         assert "amount" in data
+
+
+# ─── Money taken at the desk ──────────────────────────────────────────────────
+
+class TestRecordPayment:
+    async def _booking(self, hotel_id: str, **kw) -> str:
+        from tests.conftest import engine
+        guest = Guest(id=str(uuid.uuid4()), hotel_id=hotel_id, first_name="Desk", last_name="Guest",
+                      email=f"desk-{uuid.uuid4().hex[:6]}@test.com", phone="9000000000")
+        booking = Booking(id=str(uuid.uuid4()), hotel_id=hotel_id, guest_id=guest.id, total_amount=5000.0, rooms=[],
+                          booking_number=f"BK{uuid.uuid4().hex[:8].upper()}", check_in=date(2030, 3, 1),
+                          check_out=date(2030, 3, 2), **{"status": BookingStatus.CONFIRMED, **kw})
+        async with AsyncSession(engine, expire_on_commit=False) as s:
+            s.add(guest)
+            await s.flush()
+            s.add(booking)
+            await s.commit()
+        return booking.id
+
+    async def _pay(self, client, booking_id, amount, status="completed"):
+        return await client.post("/api/v1/payments", json={
+            "booking_id": booking_id, "amount": amount, "status": status, "payment_method": "cash"})
+
+    async def _paid(self, booking_id) -> float:
+        from tests.conftest import engine
+        async with AsyncSession(engine) as s:
+            return (await s.get(Booking, booking_id)).paid_amount
+
+    async def test_part_payments_add_up_and_never_pass_the_total(self, auth_client, seeded_hotel):
+        before = (await auth_client.get("/api/v1/payments/summary")).json()
+        bid = await self._booking(seeded_hotel.id)
+        assert (await self._pay(auth_client, bid, 2000)).status_code == 200
+        assert (await self._pay(auth_client, bid, 3000.5)).status_code == 400
+        assert (await self._pay(auth_client, bid, 0)).status_code == 400
+        after = (await auth_client.get("/api/v1/payments/summary")).json()
+        assert after["received"] - before["received"] == 2000
+        assert after["due"] - before["due"] == 3000
+        assert after["due_bookings"] - before["due_bookings"] == 1
+        assert (await self._pay(auth_client, bid, 3000)).status_code == 200
+        assert await self._paid(bid) == 5000
+
+    async def test_money_not_received_is_not_paid(self, auth_client, seeded_hotel):
+        bid = await self._booking(seeded_hotel.id)
+        assert (await self._pay(auth_client, bid, 900, status="pending")).status_code == 200
+        assert await self._paid(bid) == 0
+
+    async def test_cancelled_booking_takes_no_money(self, auth_client, seeded_hotel):
+        bid = await self._booking(seeded_hotel.id, status=BookingStatus.CANCELLED)
+        assert (await self._pay(auth_client, bid, 100)).status_code == 400
+
+    async def test_cash_is_not_refunded_through_razorpay(self, auth_client, seeded_hotel):
+        bid = await self._booking(seeded_hotel.id)
+        for amount in (1000, 1500):
+            assert (await self._pay(auth_client, bid, amount)).status_code == 200
+        r = await auth_client.post("/api/v1/payments/refund", json={"booking_id": bid})
+        assert r.status_code == 404

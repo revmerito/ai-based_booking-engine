@@ -1,286 +1,229 @@
-// Dashboard Home Page - Clean & Professional Design
-import { useEffect, useRef, useCallback } from 'react';
-import {
-  ArrowDownRight,
-  ArrowUpRight,
-  CalendarCheck,
-  CalendarX,
-  CreditCard,
-  Users,
-  Bed,
-  TrendingUp,
-  AlertTriangle
-} from 'lucide-react';
-import { motion } from 'framer-motion';
+// Dashboard home: the front desk's day on one screen.
+import { useCallback } from 'react';
+import { AlertTriangle, Phone } from 'lucide-react';
+import { Link } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useHotelWebSocket } from '@/core/hooks/useHotelWebSocket';
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
+import { Badge } from '@/components/ui/badge';
+import { Button } from '@/components/ui/button';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Skeleton } from '@/components/ui/skeleton';
+import { PageShell } from '@/components/layout/PageShell';
 import { useAuth } from '@/core/contexts/AuthContext';
 import { apiClient } from '@/core/api/client';
 import { DashboardStats } from '@/core/types/api';
-import { WelcomeCard } from '@/dashboard/components/WelcomeCard';
-import { Link, useNavigate } from 'react-router-dom';
-import { Badge } from '@/components/ui/badge';
-import { Button } from '@/components/ui/button';
-import { AnimatedCounter } from '@/components/ui/animated-counter';
-import { PageShell } from '@/components/layout/PageShell';
 import { useToast } from '@/core/hooks/use-toast';
-import { ToastAction } from '@/components/ui/toast';
-import { cn } from '@/core/lib/utils';
 import { useMoney } from '@/core/hooks/useMoney';
+import { canOpenPath } from '@/core/lib/rolePermissions';
+
+interface Stay {
+  id: string;
+  booking_number: string;
+  guest_name: string;
+  phone?: string | null;
+  rooms: number;
+  room_names: string[];
+  check_in: string;
+  check_out: string;
+  status: string;
+  total: number;
+  balance: number;
+}
+
+interface Today {
+  date: string;
+  total_rooms: number;
+  rooms_booked: number;
+  rooms_free: number;
+  arrivals: Stay[];
+  departures: Stay[];
+  arrivals_tomorrow: Stay[];
+  collected_today: number;
+  collected_yesterday: number;
+}
 
 interface RecentBooking {
   id: string;
   booking_number: string;
-  guest: {
-    first_name: string;
-    last_name: string;
-  };
+  guest: { first_name: string; last_name: string };
   rooms: Array<{ room_type_name: string }>;
   check_in: string;
   status: string;
 }
 
+const STATUS: Record<string, string> = {
+  pending: 'Not confirmed', confirmed: 'Confirmed', checked_in: 'Checked in', checked_out: 'Checked out',
+  cancelled: 'Cancelled', cancel_requested: 'Wants to cancel',
+};
+
+const day = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+
+const Figure = ({ label, value, note }: { label: string; value?: string; note: string }) => (
+  <Card className="border-border shadow-none">
+    <CardContent className="p-5">
+      <p className="text-sm font-medium text-muted-foreground">{label}</p>
+      {value === undefined
+        ? <Skeleton className="mt-2 h-9 w-24" />
+        : <p className="mt-1 text-3xl font-bold tabular-nums text-foreground">{value}</p>}
+      <p className="mt-1 text-sm text-muted-foreground">{value === undefined ? '\u00a0' : note}</p>
+    </CardContent>
+  </Card>
+);
+
+const StayList = ({ title, stays, empty, money }: { title: string; stays?: Stay[]; empty: string; money: (n: number) => string }) => (
+  <Card className="border-border shadow-none">
+    <CardHeader className="border-b px-5 py-4">
+      <CardTitle className="text-base font-bold">{title}{!!stays?.length && ` (${stays.length})`}</CardTitle>
+    </CardHeader>
+    <CardContent className="p-0">
+      {!stays ? <div className="p-5"><Skeleton className="h-12 w-full" /></div>
+        : !stays.length ? <p className="p-5 text-sm text-muted-foreground">{empty}</p>
+        : (
+          <ul className="divide-y divide-border">
+            {stays.map(s => (
+              <li key={s.id} className="flex items-center justify-between gap-3 px-5 py-3.5 text-sm">
+                <div className="min-w-0">
+                  <p className="truncate font-semibold text-foreground">{s.guest_name || 'Guest'}</p>
+                  <p className="text-muted-foreground">
+                    {s.rooms > 1 && `${s.rooms} rooms · `}{s.room_names.join(', ') || 'Room'}
+                    {s.status === 'pending' && ' · Not confirmed'}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-3">
+                  <span className={s.balance > 0 ? 'font-semibold tabular-nums text-amber-700 dark:text-amber-400' : 'text-muted-foreground'}>
+                    {s.balance > 0 ? `${money(s.balance)} due` : 'Paid'}
+                  </span>
+                  {s.phone && (
+                    <a href={`tel:${s.phone}`} aria-label={`Call ${s.guest_name}`} className="rounded-lg border border-border p-2.5 hover:bg-muted">
+                      <Phone className="h-4 w-4" />
+                    </a>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+    </CardContent>
+  </Card>
+);
+
 export function DashboardPage() {
   const { money } = useMoney();
   const { hotel, user } = useAuth();
   const { toast } = useToast();
-  const navigate = useNavigate();
   const queryClient = useQueryClient();
 
   const handleWsEvent = useCallback((event: { type: string; data?: Record<string, unknown> }) => {
+    if (!event.type.startsWith('booking_')) return;
+    for (const key of ['recentBookings', 'dashboardStats', 'dashboardToday']) {
+      queryClient.invalidateQueries({ queryKey: [key] });
+    }
     if (event.type === 'booking_created') {
-      queryClient.invalidateQueries({ queryKey: ['recentBookings'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboardStats'] });
       const d = event.data ?? {};
       toast({
         title: `New Booking: ${d.guest_name ?? 'Guest'}`,
         description: `${d.room ?? ''} · Check-in ${d.check_in ?? ''} · ${money(Number(d.total_amount))}`,
       });
-    } else if (event.type === 'booking_updated' || event.type === 'booking_cancelled') {
-      queryClient.invalidateQueries({ queryKey: ['recentBookings'] });
-      queryClient.invalidateQueries({ queryKey: ['dashboardStats'] });
     }
   }, [queryClient, toast, money]);
 
   useHotelWebSocket({ onEvent: handleWsEvent, enabled: !!hotel?.id });
 
-  // 1. Fetch Stats
-  const { data: stats, isLoading: isStatsLoading, isError: isStatsError } = useQuery<DashboardStats>({
+  const { data: today, isError, refetch } = useQuery<Today>({
+    queryKey: ['dashboardToday'],
+    queryFn: () => apiClient.get<Today>('/dashboard/today'),
+    staleTime: 1000 * 60,
+  });
+  const { data: stats } = useQuery<DashboardStats>({
     queryKey: ['dashboardStats'],
     queryFn: () => apiClient.get<DashboardStats>('/dashboard/stats'),
     staleTime: 1000 * 60 * 2,
   });
-
-  // 2. Fetch Recent Bookings
-  const { data: recentBookings = [] } = useQuery<RecentBooking[]>({
+  const { data: recentBookings } = useQuery<RecentBooking[]>({
     queryKey: ['recentBookings'],
     queryFn: () => apiClient.get<RecentBooking[]>('/dashboard/recent-bookings'),
-    staleTime: 1000 * 60 * 1, // 1 minute — bookings change more often
+    staleTime: 1000 * 60,
   });
 
+  const pending = stats?.pending_bookings ?? 0;
+  const seesBookings = canOpenPath(user, hotel, '/bookings');
+  // One guest can arrive and leave today (day use): count the balance once.
+  const toCollect = today && [...new Map([...today.arrivals, ...today.departures].map(s => [s.id, s.balance])).values()]
+    .reduce((sum, balance) => sum + balance, 0);
 
   return (
     <PageShell
-      title="Dashboard"
-      subtitle={`Welcome back, ${user?.name?.split(' ')[0] || 'User'}. Here's what's happening today at ${hotel?.name || 'your property'}.`}
+      title="Today"
+      subtitle={`${today ? new Date(`${today.date}T00:00:00`).toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }) : ''}${hotel?.name ? ` · ${hotel.name}` : ''}`}
     >
-      <div className="mt-1">
-        <WelcomeCard message="Have a productive day managing your hotel! 👋" />
-      </div>
-
-      {/* Stats fetch error */}
-      {isStatsError && (
-        <Alert className="border-red-200 bg-red-50 dark:bg-red-950/20 dark:border-red-900">
-          <AlertTriangle className="h-4 w-4 text-red-600" />
-          <AlertTitle className="text-red-800 dark:text-red-400 font-semibold">Could not load dashboard stats</AlertTitle>
-          <AlertDescription className="text-red-700 dark:text-red-500 text-sm">
-            Check your network connection and refresh the page.
+      {isError && (
+        <Alert variant="destructive">
+          <AlertTriangle className="h-4 w-4" />
+          <AlertTitle>{today ? "Couldn't refresh. These are the last numbers we have." : 'Could not load today'}</AlertTitle>
+          <AlertDescription>
+            <Button variant="outline" size="sm" className="mt-2" onClick={() => refetch()}>Try again</Button>
           </AlertDescription>
         </Alert>
       )}
 
-      {/* Stats Grid */}
-      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-4">
-        {/* Arrivals */}
-        <Card className="shadow-none border-border">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Arrivals</CardTitle>
-            <CalendarCheck className="h-4 w-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            {isStatsLoading ? (
-              <div className="h-9 w-16 bg-muted animate-pulse rounded" />
-            ) : (
-              <div className="text-3xl font-bold text-foreground">
-                <AnimatedCounter value={stats?.today_arrivals || 0} />
-              </div>
-            )}
-            <div className="flex items-center text-xs mt-1">
-              {stats?.trends?.arrivals !== undefined && (
-                <span className={cn(
-                  "font-medium mr-1",
-                  stats.trends.arrivals >= 0 ? 'text-green-600' : 'text-red-600'
-                )}>
-                  {stats.trends.arrivals >= 0 ? '+' : ''}{stats.trends.arrivals}%
-                </span>
-              )}
-              <span className="text-muted-foreground">vs yesterday</span>
-            </div>
-          </CardContent>
-        </Card>
+      {pending > 0 && seesBookings && (
+        <Alert className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
+          <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
+            <span className="font-semibold">{pending} booking{pending === 1 ? ' is' : 's are'} waiting for you to confirm</span>
+            <Button size="sm" asChild><Link to="/bookings?status=pending">Review</Link></Button>
+          </AlertDescription>
+        </Alert>
+      )}
 
-        {/* Departures */}
-        <Card className="shadow-none border-border">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Departures</CardTitle>
-            <CalendarX className="h-4 w-4 text-orange-600" />
-          </CardHeader>
-          <CardContent>
-            {isStatsLoading ? (
-              <div className="h-9 w-16 bg-muted animate-pulse rounded" />
-            ) : (
-              <div className="text-3xl font-bold text-foreground">
-                <AnimatedCounter value={stats?.today_departures || 0} />
-              </div>
-            )}
-            <div className="flex items-center text-xs mt-1 text-muted-foreground">
-              <span>{stats?.today_departures || 0} scheduled today</span>
-            </div>
-          </CardContent>
-        </Card>
+      {(today || !isError) && (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Figure label="Rooms free tonight" value={today && String(today.rooms_free)}
+              note={today?.total_rooms ? `${today.rooms_booked} of ${today.total_rooms} booked` : 'Add your rooms first'} />
+            <Figure label="Arriving today" value={today && String(today.arrivals.length)}
+              note={`${today?.arrivals_tomorrow.length ?? 0} arriving tomorrow`} />
+            <Figure label="Leaving today" value={today && String(today.departures.length)} note="Still to check out" />
+            <Figure label="To collect today" value={toCollect === undefined ? undefined : money(toCollect)}
+              note={`Received: ${money(today?.collected_today)} today, ${money(today?.collected_yesterday)} yesterday`} />
+          </div>
 
-        {/* Occupancy */}
-        <Card className="shadow-none border-border">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Occupancy</CardTitle>
-            <Bed className="h-4 w-4 text-purple-600" />
-          </CardHeader>
-          <CardContent>
-            {isStatsLoading ? (
-              <div className="h-9 w-16 bg-muted animate-pulse rounded" />
-            ) : (
-              <div className="text-3xl font-bold text-foreground">
-                <AnimatedCounter value={stats?.current_occupancy || 0} />
-              </div>
+          <div className="grid gap-4 lg:grid-cols-2">
+            <StayList title="Arriving today" stays={today?.arrivals} empty="No one is arriving today." money={money} />
+            <StayList title="Leaving today" stays={today?.departures} empty="No one is leaving today." money={money} />
+            {!!today?.arrivals_tomorrow.length && (
+              <StayList title="Arriving tomorrow" stays={today.arrivals_tomorrow} empty="" money={money} />
             )}
-            <div className="flex items-center text-xs mt-1 text-muted-foreground">
-              <span>{stats?.current_occupancy || 0} rooms occupied</span>
-            </div>
-          </CardContent>
-        </Card>
+          </div>
+        </>
+      )}
 
-        {/* Revenue */}
-        <Card className="shadow-none border-border bg-primary/5">
-          <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
-            <CardTitle className="text-xs font-semibold text-primary uppercase tracking-wider">Revenue</CardTitle>
-            <CreditCard className="h-4 w-4 text-primary" />
-          </CardHeader>
-          <CardContent>
-            {isStatsLoading ? (
-              <div className="h-9 w-24 bg-primary/20 animate-pulse rounded" />
-            ) : (
-              <div className="text-3xl font-bold text-primary">
-                <AnimatedCounter
-                  value={stats?.today_revenue || 0}
-                  formatter={(val) => money(val)}
-                />
-              </div>
-            )}
-            <div className="flex items-center text-xs mt-1 text-primary/70">
-              <span>Today's total earnings</span>
-            </div>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Main Content */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        {/* Recent Bookings */}
-        <div className="lg:col-span-2 space-y-6">
-          <Card className="shadow-none border-border">
-            <CardHeader className="flex flex-row items-center justify-between border-b px-6 py-4">
-              <div>
-                <CardTitle className="text-base font-bold">Recent Bookings</CardTitle>
-                <CardDescription className="text-xs">Latest guest activity</CardDescription>
-              </div>
-              <Button variant="outline" size="sm" asChild className="h-8">
-                <Link to="/bookings">View All</Link>
-              </Button>
-            </CardHeader>
-            <CardContent className="p-0">
-              {recentBookings.length === 0 ? (
-                <div className="text-center py-10 text-muted-foreground italic text-sm">
-                  No bookings found
-                </div>
-              ) : (
-                <div className="divide-y divide-border">
-                  {recentBookings.map((booking) => (
-                    <div
-                      key={booking.id}
-                      className="flex items-center justify-between p-4 hover:bg-muted/30 transition-colors"
-                    >
-                      <div className="flex items-center gap-3">
-                        <div className="flex h-9 w-9 items-center justify-center rounded-full bg-muted text-muted-foreground font-semibold text-xs">
-                          {booking.guest?.first_name?.[0]}{booking.guest?.last_name?.[0]}
-                        </div>
-                        <div>
-                          <p className="text-sm font-semibold text-foreground">
-                            {booking.guest?.first_name} {booking.guest?.last_name}
-                          </p>
-                          <p className="text-xs text-muted-foreground">
-                            #{booking.booking_number} • {booking.rooms?.[0]?.room_type_name || 'Room'}
-                          </p>
-                        </div>
-                      </div>
-                      <div className="text-right">
-                        <Badge variant="outline" className={cn(
-                          "text-[10px] uppercase px-2 py-0 h-5",
-                          booking.status === 'confirmed' ? 'text-green-600 bg-green-50 border-green-100' :
-                          booking.status === 'checked_in' ? 'text-primary bg-primary/10 border-primary/20' :
-                          booking.status === 'cancelled' ? 'text-red-600 bg-red-50 border-red-100' :
-                          booking.status === 'cancel_requested' ? 'text-orange-600 bg-orange-50 border-orange-100' :
-                          booking.status === 'checked_out' ? 'text-gray-600 bg-gray-50 border-gray-100' :
-                          'text-muted-foreground bg-muted/30 border-border'
-                        )}>
-                          {booking.status === 'cancel_requested' ? 'Cancel Req.' : booking.status?.replace(/_/g, ' ')}
-                        </Badge>
-                        <p className="text-[10px] text-muted-foreground mt-1">
-                          {booking.check_in}
-                        </p>
-                      </div>
+      <Card className="border-border shadow-none">
+        <CardHeader className="flex flex-row items-center justify-between border-b px-5 py-4">
+          <div>
+            <CardTitle className="text-base font-bold">Latest bookings</CardTitle>
+            {stats && <CardDescription>{money(stats.today_revenue)} booked today</CardDescription>}
+          </div>
+          {seesBookings && <Button variant="outline" size="sm" asChild><Link to="/bookings">View all</Link></Button>}
+        </CardHeader>
+        <CardContent className="p-0">
+          {!recentBookings ? <div className="p-5"><Skeleton className="h-12 w-full" /></div>
+            : !recentBookings.length ? <p className="p-5 text-sm text-muted-foreground">No bookings yet.</p>
+            : (
+              <ul className="divide-y divide-border">
+                {recentBookings.map(b => (
+                  <li key={b.id} className="flex items-center justify-between gap-3 px-5 py-3.5 text-sm">
+                    <div className="min-w-0">
+                      <p className="truncate font-semibold text-foreground">{b.guest?.first_name} {b.guest?.last_name}</p>
+                      <p className="text-muted-foreground">{b.rooms?.[0]?.room_type_name || 'Room'} · arrives {day(b.check_in)}</p>
                     </div>
-                  ))}
-                </div>
-              )}
-            </CardContent>
-          </Card>
-        </div>
-
-        {/* Side Panel */}
-        <div className="space-y-6">
-
-          {/* Action Required */}
-          <Card className="shadow-none border-border border-l-4 border-l-primary">
-            <CardHeader className="pb-2">
-              <CardTitle className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">Action Needed</CardTitle>
-            </CardHeader>
-            <CardContent>
-              <div className="flex items-center justify-between mb-4">
-                <div className="text-3xl font-bold text-foreground">
-                  <AnimatedCounter value={stats?.pending_bookings || 0} />
-                </div>
-                <Badge className="bg-primary text-primary-foreground hover:bg-primary/90">Pending</Badge>
-              </div>
-              <p className="text-xs text-muted-foreground mb-4">Confirm bookings to secure your revenue.</p>
-              <Button className="w-full bg-primary hover:bg-primary/90 h-9 text-xs font-bold" asChild>
-                <Link to="/bookings?status=pending">Review All</Link>
-              </Button>
-            </CardContent>
-          </Card>
-        </div>
-      </div>
+                    <Badge variant={b.status === 'cancelled' ? 'destructive' : 'outline'}>{STATUS[b.status] ?? b.status}</Badge>
+                  </li>
+                ))}
+              </ul>
+            )}
+        </CardContent>
+      </Card>
     </PageShell>
   );
 }

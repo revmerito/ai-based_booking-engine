@@ -7,13 +7,12 @@ report data only. It never accepts a client-supplied hotel_id and never returns
 guest PII (names / emails / phones) — only the same aggregate KPIs the hotelier
 dashboard shows. That keeps multi-tenant isolation intact even without auth.
 """
-from datetime import datetime
-
 from fastapi import APIRouter, HTTPException, Request
 from sqlmodel import select
 
 from app.core.auth.deps import DbSession
 from app.core.utils.limiter import limiter
+from app.core.utils.time import utc_iso, utcnow
 from app.brand_console.hotel import Hotel
 from app.analytics.models import ReportShareLink
 from app.analytics.analytics import _compute_dashboard
@@ -32,7 +31,7 @@ async def public_report(request: Request, token: str, session: DbSession):
     # Same 404 for missing/revoked so a probe can't distinguish the two.
     if not link or link.is_revoked:
         raise HTTPException(status_code=404, detail="Report link not found")
-    if link.expires_at and link.expires_at < datetime.utcnow():
+    if link.expires_at and link.expires_at < utcnow():
         raise HTTPException(status_code=410, detail="This report link has expired")
 
     hotel = await session.get(Hotel, link.hotel_id)
@@ -44,13 +43,13 @@ async def public_report(request: Request, token: str, session: DbSession):
 
     # Best-effort view accounting; never let it fail the read.
     link.view_count = (link.view_count or 0) + 1
-    link.last_viewed_at = datetime.utcnow()
+    link.last_viewed_at = utcnow()
     session.add(link)
     await session.commit()
 
     return {
         "hotel_name": hotel.name,
         "days": link.days,
-        "generated_at": datetime.utcnow().isoformat(),
+        "generated_at": utc_iso(utcnow()),
         "data": data,  # aggregate only — no guest PII
     }

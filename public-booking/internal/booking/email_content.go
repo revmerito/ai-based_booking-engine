@@ -54,11 +54,15 @@ func bookingEmail(h hotel, b, g object, event string, guest bool) emailContent {
 	reference := str(b, "booking_number", "")
 	name := strings.TrimSpace(str(g, "first_name", "") + " " + str(g, "last_name", ""))
 	currency := str(h.Settings, "currency", "INR")
+	refund := str(b, "refund_status", "none")
+	if refund == "expired" { // our own mark for an unpaid hold; to a guest there is simply no refund
+		refund = "none"
+	}
 	message := emailContent{
 		Subject: strings.ReplaceAll(event, "_", " ") + ": " + reference,
 		ReplyTo: str(h.Settings, "email_reply_to", ""),
 	}
-	message.Text = fmt.Sprintf("%s\nGuest: %s\nProperty: %s\nBooking: %s\nCheck-in: %s\nCheck-out: %s\nAmount: %.2f %s\nStatus: %s\nRefund amount: %.2f %s\nRefund status: %s", message.Subject, name, h.Name, reference, str(b, "check_in", ""), str(b, "check_out", ""), num(b, "total_amount", 0), currency, strings.ToLower(str(b, "status", "")), num(b, "refund_amount", 0), currency, str(b, "refund_status", "none"))
+	message.Text = fmt.Sprintf("%s\nGuest: %s\nProperty: %s\nBooking: %s\nCheck-in: %s\nCheck-out: %s\nAmount: %.2f %s\nStatus: %s\nRefund amount: %.2f %s\nRefund status: %s", message.Subject, name, h.Name, reference, str(b, "check_in", ""), str(b, "check_out", ""), num(b, "total_amount", 0), currency, strings.ToLower(str(b, "status", "")), num(b, "refund_amount", 0), currency, refund)
 	var source string
 	if guest {
 		switch event {
@@ -74,7 +78,7 @@ func bookingEmail(h hotel, b, g object, event string, guest bool) emailContent {
 			"CHECK_IN": str(b, "check_in", ""), "CHECK_OUT": str(b, "check_out", ""),
 			"TOTAL_AMOUNT":  fmt.Sprintf("%.2f", num(b, "total_amount", 0)),
 			"REFUND_AMOUNT": fmt.Sprintf("%.2f", num(b, "refund_amount", 0)),
-			"REFUND_STATUS": str(b, "refund_status", "none"), "CURRENCY": currency,
+			"REFUND_STATUS": refund, "CURRENCY": currency,
 		})
 	} else {
 		message.HTML = "<html><body><p>" + strings.ReplaceAll(html.EscapeString(message.Text), "\n", "<br>") + "</p>"

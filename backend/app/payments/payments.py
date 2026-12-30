@@ -3,14 +3,15 @@ Payments Router
 """
 from typing import List, Optional
 from fastapi import Depends, APIRouter, HTTPException, status, Request, Query
-from sqlmodel import select
+from sqlmodel import func, select
 from sqlalchemy.orm import selectinload
 from pydantic import BaseModel
 import logging
 
 from app.core.auth.deps import CurrentUser, DbSession, require_hotel_role
-from app.payments.payment import Payment, PaymentCreate, PaymentRead
+from app.payments.payment import Payment, PaymentCreate, PaymentRead, PaymentStatus
 from app.bookings.booking import Booking, BookingStatus, Guest
+from app.bookings.bookings import _clear_booking_caches
 from app.brand_console.hotel import Hotel
 from app.core.utils.time import utcnow
 from app.rate_plans.promo_usage import release_promo
@@ -67,6 +68,29 @@ async def get_payments(
         
     return enriched_payments
 
+@router.get("/summary")
+async def get_payment_summary(current_user: CurrentUser, session: DbSession):
+    """Money received, money still due on live bookings, and money refunded."""
+    async def total(*statuses) -> float:
+        return float((await session.execute(select(func.sum(Payment.amount)).where(
+            Payment.hotel_id == current_user.hotel_id, Payment.status.in_(statuses),
+        ))).scalar() or 0)
+
+    due, bookings = (await session.execute(
+        select(func.sum(Booking.total_amount - Booking.paid_amount), func.count(Booking.id)).where(
+            Booking.hotel_id == current_user.hotel_id,
+            Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.CHECKED_OUT]),
+            Booking.paid_amount < Booking.total_amount,
+        )
+    )).one()
+    return {
+        "received": await total(PaymentStatus.COMPLETED),
+        "due": round(float(due or 0), 2),
+        "due_bookings": bookings,
+        "refunded": await total(PaymentStatus.REFUNDED, PaymentStatus.PARTIAL_REFUND),
+    }
+
+
 @router.post("", response_model=PaymentRead, dependencies=[Depends(require_hotel_role("OWNER", "MANAGER"))])
 async def create_payment(
     payment_data: PaymentCreate,
@@ -79,7 +103,7 @@ async def create_payment(
         select(Booking).where(
             Booking.id == payment_data.booking_id,
             Booking.hotel_id == current_user.hotel_id
-        )
+        ).with_for_update()  # two people at the desk must not both take the balance
     )
     booking = result.scalar_one_or_none()
     
@@ -89,6 +113,18 @@ async def create_payment(
             detail="Booking not found"
         )
         
+    if payment_data.status == PaymentStatus.COMPLETED:
+        due = round(booking.total_amount - (booking.paid_amount or 0), 2)
+        if booking.status == BookingStatus.CANCELLED:
+            raise HTTPException(status_code=400, detail="This booking is cancelled")
+        if payment_data.amount <= 0:
+            raise HTTPException(status_code=400, detail="Enter an amount above zero")
+        if payment_data.amount > due + 0.005:
+            raise HTTPException(status_code=400, detail=f"Only {due:,.2f} is due on this booking")
+        # Only money actually received counts as paid.
+        booking.paid_amount = round((booking.paid_amount or 0) + payment_data.amount, 2)
+        session.add(booking)
+
     payment = Payment(
         **payment_data.model_dump(),
         hotel_id=current_user.hotel_id
@@ -96,11 +132,8 @@ async def create_payment(
     session.add(payment)
     await session.commit()
     await session.refresh(payment)
-    
-    # Also update booking paid amount
-    booking.paid_amount += payment.amount
-    session.add(booking)
-    await session.commit()
+    await session.refresh(booking)
+    _clear_booking_caches(current_user.hotel_id)
 
     # Get guest info for response
     guest_result = await session.execute(select(Guest).where(Guest.id == booking.guest_id))
@@ -140,10 +173,12 @@ async def create_razorpay_refund(
     stmt = select(Payment).where(
         Payment.booking_id == data.booking_id,
         Payment.hotel_id == current_user.hotel_id,
-        Payment.status == "completed"
-    )
+        Payment.status == "completed",
+        Payment.payment_method == "razorpay",  # cash and UPI taken at the desk are not Razorpay's to refund
+        Payment.transaction_id.is_not(None),
+    ).order_by(Payment.created_at.desc())
     result = await session.execute(stmt)
-    payment = result.scalar_one_or_none()
+    payment = result.scalars().first()
 
     if not payment or not payment.transaction_id:
         raise HTTPException(status_code=404, detail="No completed payment found for this booking")
@@ -170,7 +205,7 @@ async def create_razorpay_refund(
     razorpay.Client._update_user_agent_header = _patched_update_user_agent_header
     client = razorpay.Client(auth=(key_id, key_secret))
 
-    refund_amount = int((data.amount or booking.total_amount) * 100)  # paise
+    refund_amount = int((data.amount or payment.amount) * 100)  # paise
 
     try:
         refund = client.payment.refund(payment.transaction_id, {

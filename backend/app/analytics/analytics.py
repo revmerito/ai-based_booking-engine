@@ -15,6 +15,8 @@ Everything is tenant-scoped by current_user.hotel_id. Tracking writes are bound
 to the hotel that owns the resolved session, never to a client-supplied hotel_id
 beyond the initial (existence-checked) session start.
 """
+import json
+import re
 from collections import defaultdict
 from datetime import date, datetime, timedelta
 from typing import Optional
@@ -27,7 +29,7 @@ from app.core.cache.cache import cache_response
 from app.core.utils.geo import resolve_geo
 from app.core.utils.limiter import limiter
 from app.core.utils.occupancy import average_pct, occupancy_pct
-from app.core.utils.time import utcnow
+from app.core.utils.time import hotel_zone, local_date, midnight_utc, to_local, utc_iso, utcnow
 from app.bookings.booking import Booking, BookingStatus, BookingSource
 from app.rooms.room import RoomType
 from app.brand_console.hotel import Hotel
@@ -54,6 +56,12 @@ _ACTIVE_STATUSES = [
     BookingStatus.CHECKED_IN,
     BookingStatus.CHECKED_OUT,
 ]
+# Channels that pay no commission, so a booking through them saves it.
+_COMMISSION_FREE = {"Direct", "AI Agent"}
+_OTA_COMMISSION = 0.15
+# The steps the booking pages report. Anything else sent to the public tracker is dropped.
+_EVENT_TYPES = {"page_view", "room_view", "checkout_started", "booking_complete", "session_end"}
+_CRAWLER = re.compile(r"(?<!cu)bot\b|crawler|spider|headless|lighthouse", re.I)  # not CUBOT phones
 # A visitor is "live" if their session started within this window and hasn't ended.
 _LIVE_WINDOW = timedelta(minutes=5)
 
@@ -111,17 +119,18 @@ def _parse_device(user_agent: Optional[str]) -> tuple[str, str]:
     """Cheap UA sniff — good enough for device/browser breakdowns without a
     heavyweight parser dependency."""
     ua = (user_agent or "").lower()
-    if any(t in ua for t in ("mobile", "iphone", "android", "ipod")):
-        device = "mobile"
-    elif any(t in ua for t in ("ipad", "tablet")):
+    # Tablets first: iPads also say "Mobile", and Android tablets are the ones that don't.
+    if "ipad" in ua or "tablet" in ua or ("android" in ua and "mobile" not in ua):
         device = "tablet"
+    elif any(t in ua for t in ("mobile", "iphone", "android", "ipod")):
+        device = "mobile"
     else:
         device = "desktop"
     if "edg" in ua:
         browser = "Edge"
-    elif "chrome" in ua:
+    elif "chrome" in ua or "crios" in ua:
         browser = "Chrome"
-    elif "firefox" in ua:
+    elif "firefox" in ua or "fxios" in ua:
         browser = "Firefox"
     elif "safari" in ua:
         browser = "Safari"
@@ -143,6 +152,14 @@ def _build_occupied_per_date(bookings, start_date: date, end_date: date) -> dict
     return occupied
 
 
+def _money(value) -> float:
+    """Room lines are free-form JSON: a missing or broken price counts as 0."""
+    try:
+        return float(value or 0)
+    except (TypeError, ValueError):
+        return 0.0
+
+
 # ─────────────────────────────── Public tracking ────────────────────────────
 
 
@@ -159,6 +176,9 @@ async def track_start(
     if not hotel:
         # 404 (not 401/500) — the widget may be embedded with a stale id.
         raise HTTPException(status_code=404, detail="Hotel not found")
+
+    if _CRAWLER.search(data.user_agent or ""):
+        return {"session_id": None}  # the tracker stays silent without a session
 
     device, browser = _parse_device(data.user_agent)
     geo = resolve_geo(request)
@@ -199,10 +219,35 @@ async def track_ping(
     obj.time_spent_seconds = (obj.time_spent_seconds or 0) + inc
     # Every ping is a sign of life — advance ended_at so the live-visitor query
     # (started recently AND ended_at IS NULL) and time-on-site stay accurate.
-    obj.ended_at = datetime.utcnow()
+    obj.ended_at = utcnow()
     session.add(obj)
     await session.commit()
     return {"status": "ok"}
+
+
+async def _claim_booking(session, visit: AnalyticsSession, metadata_json: Optional[str]) -> None:
+    """Mark the visit as converted, if it names a real booking of this hotel that
+    no other visit has claimed. The endpoint is public, so its word isn't enough."""
+    try:
+        ref = json.loads(metadata_json or "null")["booking"]
+    except (ValueError, TypeError, KeyError):
+        return
+    if not isinstance(ref, str) or visit.has_booked:
+        return
+    booking_id = (await session.execute(
+        select(Booking.id).where(Booking.hotel_id == visit.hotel_id, Booking.booking_number == ref)
+    )).scalar_one_or_none()
+    if not booking_id:
+        return
+    claimed = (await session.execute(
+        select(AnalyticsSession.id).where(
+            AnalyticsSession.hotel_id == visit.hotel_id, AnalyticsSession.booking_id == booking_id,
+        ).limit(1)
+    )).first()
+    if not claimed:
+        visit.has_booked = True
+        visit.booking_id = booking_id
+        session.add(visit)
 
 
 @router.post("/track/event")
@@ -214,7 +259,7 @@ async def track_event(
 ):
     """Record a funnel event against an existing session."""
     obj = await session.get(AnalyticsSession, data.session_id)
-    if not obj:
+    if not obj or data.event_type not in _EVENT_TYPES:
         return {"status": "ignored"}
 
     session.add(AnalyticsEvent(
@@ -222,17 +267,15 @@ async def track_event(
         event_type=data.event_type,
         page_url=data.page_url,
         room_type_id=data.room_type_id,
-        time_spent_seconds=data.time_spent_seconds or 0,
+        time_spent_seconds=max(0, min(data.time_spent_seconds or 0, 3600)),
         metadata_json=data.metadata_json,
     ))
-    # A completed booking flips the conversion flag on the session.
     if data.event_type == "booking_complete":
-        obj.has_booked = True
-        session.add(obj)
+        await _claim_booking(session, obj, data.metadata_json)
     # A page-unload beacon closes the session so time-on-site and the live count
     # settle the moment the visitor actually leaves.
     elif data.event_type == "session_end":
-        obj.ended_at = datetime.utcnow()
+        obj.ended_at = utcnow()
         session.add(obj)
     await session.commit()
     return {"status": "ok"}
@@ -242,18 +285,35 @@ async def track_event(
 
 
 async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
-    """All dashboard metrics in one place; sub-endpoints return slices of this."""
-    end_date = date.today()
-    start_date = end_date - timedelta(days=days)
-    start_dt = datetime.utcnow() - timedelta(days=days)
+    """All dashboard metrics in one place; sub-endpoints return slices of this.
 
-    # --- Visitor sessions ---
+    Every day here is a day on the hotel's own clock, and the window is exactly
+    ``days`` days ending today. Two kinds of number:
+      * activity (bookings, revenue, ADR, channels, cancellations): bookings
+        *placed* in the window, whenever the stay is;
+      * occupancy and RevPAR: the nights that fall inside the window.
+    """
+    hotel = await session.get(Hotel, hotel_id)
+    settings = (hotel.settings if hotel else None) or {}
+    zone = hotel_zone(settings)
+    end_date = local_date(utcnow(), zone)
+    start_date = end_date - timedelta(days=days - 1)
+    yesterday = end_date - timedelta(days=1)
+    start_dt = midnight_utc(start_date, zone)
+    prev_end = start_date - timedelta(days=1)  # the same number of days just before, to compare with
+    prev_start = start_date - timedelta(days=days)
+    prev_dt = midnight_utc(prev_start, zone)
+
+    # --- Visitor sessions (only the columns used: a busy hotel has thousands) ---
     sessions = (await session.execute(
-        select(AnalyticsSession).where(
+        select(
+            AnalyticsSession.id, AnalyticsSession.started_at, AnalyticsSession.device_type,
+            AnalyticsSession.country, AnalyticsSession.city, AnalyticsSession.has_booked,
+        ).where(
             AnalyticsSession.hotel_id == hotel_id,
             AnalyticsSession.started_at >= start_dt,
         )
-    )).scalars().all()
+    )).all()
     total_visitors = len(sessions)
     converted_sessions = sum(1 for s in sessions if s.has_booked)
     conversion_rate = round((converted_sessions / total_visitors) * 100, 2) if total_visitors else 0.0
@@ -262,30 +322,36 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
     geo_counts: dict[str, int] = defaultdict(int)
     city_counts: dict[str, int] = defaultdict(int)
     sessions_by_date: dict[date, int] = defaultdict(int)
+    heat_counts: dict[tuple[int, int], int] = defaultdict(int)
     for s in sessions:
+        seen = to_local(s.started_at, zone)
         device_counts[s.device_type or "unknown"] += 1
         geo_counts[s.country or "Unknown"] += 1
         city_counts[s.city or s.country or "Unknown"] += 1
-        sessions_by_date[s.started_at.date()] += 1
+        sessions_by_date[seen.date()] += 1
+        heat_counts[(seen.weekday(), seen.hour)] += 1
 
-    # --- Funnel events ---
-    if sessions:
-        session_ids = [s.id for s in sessions]
-        events = (await session.execute(
-            select(AnalyticsEvent).where(AnalyticsEvent.session_id.in_(session_ids))
-        )).scalars().all()
-    else:
-        events = []
-    # Count visitors per stage, not events: someone who opens three rooms is one
-    # visitor at "Room Views".
-    stage_visitors: dict[str, set] = defaultdict(set)
-    for e in events:
-        stage_visitors[e.event_type].add(e.session_id)
+    # --- Funnel ---
+    # Visitors per stage, not events: someone who opens three rooms is one visitor
+    # at "Room Views". Whoever reached a later stage passed the earlier ones too
+    # (a link straight to checkout skips the room page), so it only ever narrows.
+    stage_rows = (await session.execute(
+        select(AnalyticsEvent.event_type, AnalyticsEvent.session_id)
+        .join(AnalyticsSession, AnalyticsSession.id == AnalyticsEvent.session_id)
+        .where(
+            AnalyticsSession.hotel_id == hotel_id,
+            AnalyticsSession.started_at >= start_dt,
+            AnalyticsEvent.event_type.in_(["room_view", "checkout_started"]),
+        ).distinct()
+    )).all()
+    booked = {s.id for s in sessions if s.has_booked}
+    checkout = booked | {sid for kind, sid in stage_rows if kind == "checkout_started"}
+    viewed = checkout | {sid for kind, sid in stage_rows if kind == "room_view"}
     funnel_data = [
         {"stage": "Visitors", "count": total_visitors},
-        {"stage": "Room Views", "count": len(stage_visitors["room_view"])},
-        {"stage": "Checkout", "count": len(stage_visitors["checkout_started"])},
-        {"stage": "Booked", "count": converted_sessions},
+        {"stage": "Room Views", "count": len(viewed)},
+        {"stage": "Checkout", "count": len(checkout)},
+        {"stage": "Booked", "count": len(booked)},
     ]
 
     funnel_dropoffs = []
@@ -299,53 +365,63 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
             "drop_percentage": drop_pct
         })
 
-    # --- Cancellations (fetched before chart loop so we can include per-day counts) ---
-    cancelled = (await session.execute(
+    prev_visitors = (await session.execute(
+        select(func.count()).select_from(AnalyticsSession).where(
+            AnalyticsSession.hotel_id == hotel_id,
+            AnalyticsSession.started_at >= prev_dt,
+            AnalyticsSession.started_at < start_dt,
+        )
+    )).scalar() or 0
+
+    # --- Bookings: placed or staying in either window, or staying in the coming week ---
+    rows = (await session.execute(
         select(Booking).where(
             Booking.hotel_id == hotel_id,
-            Booking.status == BookingStatus.CANCELLED,
-            Booking.created_at >= start_dt,
+            Booking.status.in_([*_ACTIVE_STATUSES, BookingStatus.CANCELLED]),
+            or_(
+                and_(Booking.check_out > prev_start, Booking.check_in < end_date + timedelta(days=7)),
+                Booking.created_at >= prev_dt,
+            ),
         )
     )).scalars().all()
+    active = [b for b in rows if b.status != BookingStatus.CANCELLED]
+    booked_on = {b.id: local_date(b.created_at, zone) for b in rows}
+    bookings = [b for b in active if booked_on[b.id] >= start_date]
+    # A hold that ran out before payment was never a booking the guest cancelled.
+    cancelled = [
+        b for b in rows
+        if b.status == BookingStatus.CANCELLED and b.refund_status != "expired" and booked_on[b.id] >= start_date
+    ]
+
+    prev_bookings = [b for b in active if prev_start <= booked_on[b.id] <= prev_end]
+
     cancellations_count = len(cancelled)
     lost_revenue = float(sum(b.total_amount for b in cancelled))
     cancellation_fees_collected = float(sum(b.cancellation_fee for b in cancelled))
     cancellations_by_date: dict[date, int] = defaultdict(int)
-    for b in cancelled:
-        cancellations_by_date[b.check_in] += 1
+    for b in cancelled:  # no cancelled-on column: the last change is the cancellation
+        on = local_date(b.updated_at, zone)
+        cancellations_by_date[min(max(on, booked_on[b.id]), end_date)] += 1
 
-    # --- Bookings (revenue / occupancy / AI attribution) ---
-    # Count a booking if its stay overlaps the window (past occupancy) OR it was
-    # *placed* within the window (recent booking activity, incl. upcoming stays).
-    # Revenue/AI attribution care about booking activity; occupancy below only
-    # ever sees the overlapping nights via _build_occupied_per_date.
-    bookings = (await session.execute(
-        select(Booking).where(
-            Booking.hotel_id == hotel_id,
-            Booking.status.in_(_ACTIVE_STATUSES),
-            or_(
-                and_(Booking.check_out > start_date, Booking.check_in <= end_date),
-                Booking.created_at >= start_dt,
-            ),
-        )
-    )).scalars().all()
     revenue_total = float(sum(b.total_amount for b in bookings))
     ai_bookings = [b for b in bookings if b.source == BookingSource.AI_AGENT]
     ai_assisted_bookings = len(ai_bookings)
     ai_revenue = float(sum(b.total_amount for b in ai_bookings))
 
     inventory = (await session.execute(
-        select(func.sum(RoomType.total_inventory)).where(RoomType.hotel_id == hotel_id)
+        select(func.sum(RoomType.total_inventory)).where(
+            RoomType.hotel_id == hotel_id, RoomType.is_active == True,  # noqa: E712
+        )
     )).scalar() or 0
 
-    occupied_map = _build_occupied_per_date(bookings, start_date, end_date)
-    # Average rate over every night these bookings sold. Using only the nights
-    # inside the window gave 0 when all the stays were still to come.
-    nights_sold = 0
+    occupied_map = _build_occupied_per_date(active, start_date, end_date)
+    # Average rate over every night these bookings sold, stayed yet or not.
+    nights_sold = sum(
+        max((b.check_out - b.check_in).days, 1) * (len(b.rooms) if b.rooms else 1) for b in bookings
+    )
     stayed_revenue = 0.0  # the part of the revenue that belongs to nights in the window
-    for b in bookings:
+    for b in active:
         nights = max((b.check_out - b.check_in).days, 1)
-        nights_sold += nights * (len(b.rooms) if b.rooms else 1)
         in_window = (min(b.check_out, end_date + timedelta(days=1)) - max(b.check_in, start_date)).days
         stayed_revenue += float(b.total_amount) * min(max(in_window, 0), nights) / nights
     avg_daily_rate = round(revenue_total / nights_sold, 2) if nights_sold else 0.0
@@ -358,7 +434,7 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
     # single capacity figure). Available, not just sold, nights — so it reflects
     # how well the whole property is monetised. This is GROSS RevPAR; NRevPAR
     # (net of OTA commission) arrives with OTA integration — see _OTA_* above.
-    available_room_nights = inventory * (days + 1)
+    available_room_nights = inventory * days
     rev_par = round(stayed_revenue / available_room_nights, 2) if available_room_nights else 0.0
 
     # Cancellation rate: cancelled / (active + cancelled) for the period.
@@ -375,6 +451,7 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
     channel_mix = sorted(channel_acc.values(), key=lambda x: x["revenue"], reverse=True)
 
     # --- Per-room-type stats from booking JSON rooms array ---
+    revenue_by_date: dict[date, float] = defaultdict(float)
     room_revenue: dict[str, float] = defaultdict(float)
     room_booking_counts: dict[str, dict] = {}
     promo_counts: dict[str, int] = defaultdict(int)
@@ -383,9 +460,10 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
         "1-2 weeks": 0, "2-4 weeks": 0, "1-3 months": 0, "3+ months": 0,
     }
     for b in bookings:
+        revenue_by_date[booked_on[b.id]] += float(b.total_amount)
         if b.promo_code:
             promo_counts[b.promo_code] += 1
-        lead_days = (b.check_in - b.created_at.date()).days
+        lead_days = (b.check_in - booked_on[b.id]).days
         if lead_days <= 0:
             booking_window_buckets["Same day"] += 1
         elif lead_days <= 3:
@@ -400,13 +478,17 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
             booking_window_buckets["1-3 months"] += 1
         else:
             booking_window_buckets["3+ months"] += 1
+        counted = set()  # two rooms of a type in one booking are one booking
         for room in (b.rooms or []):
-            rt_id = room.get("room_type_id", "unknown")
-            rt_name = room.get("room_type_name", "Unknown Room")
-            room_revenue[rt_id] += float(room.get("total_price", 0.0))
-            if rt_id not in room_booking_counts:
-                room_booking_counts[rt_id] = {"id": rt_id, "name": rt_name, "count": 0}
-            room_booking_counts[rt_id]["count"] += 1
+            if not isinstance(room, dict):
+                continue
+            rt_id = room.get("room_type_id") or "unknown"
+            room_revenue[rt_id] += _money(room.get("total_price"))
+            slot = room_booking_counts.setdefault(
+                rt_id, {"id": rt_id, "name": room.get("room_type_name") or "Unknown Room", "count": 0})
+            if rt_id not in counted:
+                counted.add(rt_id)
+                slot["count"] += 1
 
     revenue_by_room_type = sorted(
         [{"name": room_booking_counts[rt]["name"], "value": round(rev, 2)} for rt, rev in room_revenue.items()],
@@ -421,37 +503,34 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
 
     # --- Chart data: per-day revenue, occupancy, visitors, cancellations ---
     chart_data = []
-    for i in range(days + 1):
+    for i in range(days):
         d = start_date + timedelta(days=i)
         occ_rooms = occupied_map.get(d, 0)
         occ_pct = occupancy_pct(occ_rooms, inventory)
-        day_revenue = float(sum(b.total_amount for b in bookings if b.check_in == d))
         chart_data.append({
             "date": d.isoformat(),
-            "revenue": day_revenue,
+            "revenue": round(revenue_by_date.get(d, 0.0), 2),
             "occupancy": occ_pct,
             "visitors": sessions_by_date.get(d, 0),
             "cancellations": cancellations_by_date.get(d, 0),
         })
     occupancy_rate = average_pct(point["occupancy"] for point in chart_data)
 
+    prev_occupied = _build_occupied_per_date(active, prev_start, prev_end)
+    prev_occupancy = average_pct(
+        occupancy_pct(prev_occupied.get(prev_start + timedelta(days=i), 0), inventory) for i in range(days)
+    )
+
     # --- 7-day occupancy forecast: upcoming booked nights ---
     today = end_date
-    forecast_rows = (await session.execute(
-        select(Booking).where(
-            Booking.hotel_id == hotel_id,
-            Booking.status.in_(_ACTIVE_STATUSES),
-            Booking.check_out > today,
-            Booking.check_in <= today + timedelta(days=7),
-        )
-    )).scalars().all()
-    forecast_occupied = _build_occupied_per_date(forecast_rows, today, today + timedelta(days=7))
+    forecast_occupied = _build_occupied_per_date(active, today, today + timedelta(days=6))
     occ_forecast = [
         {
             "date": (today + timedelta(days=i)).isoformat(),
+            "rooms": forecast_occupied.get(today + timedelta(days=i), 0),
             "occupancy": occupancy_pct(forecast_occupied.get(today + timedelta(days=i), 0), inventory),
         }
-        for i in range(8)
+        for i in range(7)
     ]
 
     # --- Leads / AI resolution (date-filtered) ---
@@ -463,6 +542,8 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
     )).scalars().all()
     total_leads = len(leads)
     converted_leads = sum(1 for l in leads if l.status == "converted")
+    # Staff mark leads as converted by hand; a booking made through the AI is one too.
+    converted_leads = min(total_leads, max(converted_leads, ai_assisted_bookings))
     ai_resolution_rate = round((converted_leads / total_leads) * 100, 2) if total_leads else 0.0
     room_pref_counts: dict[str, int] = defaultdict(int)
     for l in leads:
@@ -474,9 +555,6 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
     )[:10]
 
     # --- Traffic heatmap: always exactly 7 days × 24 hours = 168 cells ---
-    heat_counts: dict[tuple[int, int], int] = defaultdict(int)
-    for s in sessions:
-        heat_counts[(s.started_at.weekday(), s.started_at.hour)] += 1
     traffic_heatmap = [
         {"weekday": dow, "hour": hour, "visitors": heat_counts.get((dow, hour), 0)}
         for dow in range(7)
@@ -484,17 +562,23 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
     ]
 
     # --- Pickup Stats ---
-    today_bookings = len([b for b in bookings if b.created_at.date() == end_date])
-    yesterday_bookings = len([b for b in bookings if b.created_at.date() == (end_date - timedelta(days=1))])
+    today_bookings = sum(1 for b in active if booked_on[b.id] == end_date)
+    yesterday_bookings = sum(1 for b in active if booked_on[b.id] == yesterday)
     pickup_stats = {
         "today": today_bookings,
         "yesterday": yesterday_bookings,
         "trend": "up" if today_bookings >= yesterday_bookings else "down"
     }
 
-    hotel = await session.get(Hotel, hotel_id)
     return {
-        "currency": ((hotel.settings if hotel else None) or {}).get("currency") or "INR",
+        "currency": settings.get("currency") or "INR",
+        "total_rooms": int(inventory),
+        "previous": {
+            "revenue": float(sum(b.total_amount for b in prev_bookings)),
+            "bookings": len(prev_bookings),
+            "visitors": int(prev_visitors),
+            "occupancy": prev_occupancy,
+        },
         "total_visitors": total_visitors,
         "conversion_rate": conversion_rate,
         "revenue_total": revenue_total,
@@ -513,11 +597,11 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
         "geo_stats": [
             {
                 "country": k,
-                "code": _COUNTRY_ISO2.get(k, k[:2].lower()),
+                "code": "" if k == "Unknown" else _COUNTRY_ISO2.get(k, k[:2].lower()),
                 "visitors": v,
                 "percentage": round((v / max(total_visitors, 1)) * 100),
             }
-            for k, v in geo_counts.items()
+            for k, v in sorted(geo_counts.items(), key=lambda x: -x[1])
         ],
         "city_stats": sorted(
             ({"city": k, "visitors": v, "percentage": round((v / max(total_visitors, 1)) * 100)} for k, v in city_counts.items()),
@@ -530,7 +614,8 @@ async def _compute_dashboard(session, hotel_id: str, days: int) -> dict:
         "cancellation_rate": cancellation_rate,
         "lost_revenue": lost_revenue,
         "cancellation_fees_collected": cancellation_fees_collected,
-        "commission_saved": round(revenue_total * 0.15, 2),
+        "commission_saved": round(_OTA_COMMISSION * sum(
+            c["revenue"] for c in channel_mix if c["channel"] in _COMMISSION_FREE), 2),
         "revenue_by_room_type": revenue_by_room_type,
         "most_booked_rooms": most_booked_rooms,
         "promo_stats": promo_stats,
@@ -555,7 +640,7 @@ async def analytics_dashboard(
 
 @router.get("/dashboard/overview")
 @limiter.limit("60/minute")
-@cache_response(expire=120, key_prefix="analytics_overview")
+@cache_response(expire=120, key_prefix="analytics_dashboard")
 async def analytics_overview(
     request: Request, current_user: CurrentUser, session: DbSession,
     days: int = Query(default=30, ge=1, le=365),
@@ -565,7 +650,7 @@ async def analytics_overview(
 
 @router.get("/dashboard/revenue")
 @limiter.limit("60/minute")
-@cache_response(expire=120, key_prefix="analytics_revenue")
+@cache_response(expire=120, key_prefix="analytics_dashboard")
 async def analytics_revenue(
     request: Request, current_user: CurrentUser, session: DbSession,
     days: int = Query(default=30, ge=1, le=365),
@@ -575,7 +660,7 @@ async def analytics_revenue(
 
 @router.get("/dashboard/traffic")
 @limiter.limit("60/minute")
-@cache_response(expire=120, key_prefix="analytics_traffic")
+@cache_response(expire=120, key_prefix="analytics_dashboard")
 async def analytics_traffic(
     request: Request, current_user: CurrentUser, session: DbSession,
     days: int = Query(default=30, ge=1, le=365),
@@ -585,7 +670,7 @@ async def analytics_traffic(
 
 @router.get("/dashboard/ai")
 @limiter.limit("60/minute")
-@cache_response(expire=120, key_prefix="analytics_ai")
+@cache_response(expire=120, key_prefix="analytics_dashboard")
 async def analytics_ai(
     request: Request, current_user: CurrentUser, session: DbSession,
     days: int = Query(default=30, ge=1, le=365),
@@ -595,7 +680,7 @@ async def analytics_ai(
 
 @router.get("/dashboard/cancellations")
 @limiter.limit("60/minute")
-@cache_response(expire=120, key_prefix="analytics_cancellations")
+@cache_response(expire=120, key_prefix="analytics_dashboard")
 async def analytics_cancellations(
     request: Request, current_user: CurrentUser, session: DbSession,
     days: int = Query(default=30, ge=1, le=365),
@@ -605,7 +690,7 @@ async def analytics_cancellations(
 
 @router.get("/dashboard/kpis")
 @limiter.limit("60/minute")
-@cache_response(expire=120, key_prefix="analytics_kpis")
+@cache_response(expire=120, key_prefix="analytics_dashboard")
 async def analytics_kpis(
     request: Request, current_user: CurrentUser, session: DbSession,
     days: int = Query(default=30, ge=1, le=365),
@@ -637,7 +722,7 @@ async def live_active_visitors(
     is the visitor's last-seen time. A long session that keeps pinging stays
     "live"; one that went quiet >5 min ago drops off — both of which the old
     ``ended_at IS NULL`` check got wrong."""
-    cutoff = datetime.utcnow() - _LIVE_WINDOW
+    cutoff = utcnow() - _LIVE_WINDOW
     last_seen = func.coalesce(AnalyticsSession.ended_at, AnalyticsSession.started_at)
     count = (await session.execute(
         select(func.count()).select_from(AnalyticsSession).where(
@@ -670,7 +755,7 @@ async def live_feed(
             "city": s.city,
             "referrer": s.referrer,
             "has_booked": s.has_booked,
-            "started_at": s.started_at.isoformat() if s.started_at else None,
+            "started_at": utc_iso(s.started_at),
             "time_spent_seconds": s.time_spent_seconds,
         }
         for s in rows
@@ -689,12 +774,12 @@ def _serialize_link(link: ReportShareLink) -> dict:
         "token": link.token,
         "label": link.label,
         "days": link.days,
-        "created_at": link.created_at.isoformat() if link.created_at else None,
-        "expires_at": link.expires_at.isoformat() if link.expires_at else None,
+        "created_at": utc_iso(link.created_at),
+        "expires_at": utc_iso(link.expires_at),
         "is_revoked": link.is_revoked,
-        "is_active": (not link.is_revoked) and (link.expires_at is None or link.expires_at > datetime.utcnow()),
+        "is_active": (not link.is_revoked) and (link.expires_at is None or link.expires_at > utcnow()),
         "view_count": link.view_count,
-        "last_viewed_at": link.last_viewed_at.isoformat() if link.last_viewed_at else None,
+        "last_viewed_at": utc_iso(link.last_viewed_at),
     }
 
 
@@ -711,7 +796,7 @@ async def create_share_link(
     expires_at = None
     if data.expires_in_days is not None:
         ttl = max(1, min(int(data.expires_in_days), 365))
-        expires_at = datetime.utcnow() + timedelta(days=ttl)
+        expires_at = utcnow() + timedelta(days=ttl)
 
     link = ReportShareLink(
         hotel_id=current_user.hotel_id,

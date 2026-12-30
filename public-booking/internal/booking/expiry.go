@@ -163,7 +163,8 @@ func (s *Service) expireNext(ctx context.Context) (bool, error) {
 	if money(num(locked, "paid_amount", 0)) > 0 {
 		return true, fault(409, "Pending booking with payment requires review")
 	}
-	if _, err = closing.Exec(ctx, `UPDATE bookings SET status='CANCELLED',cancellation_fee=0,refund_amount=0,refund_status='none',updated_at=now() WHERE id=$1`, id); err != nil {
+	// 'expired' keeps unpaid holds apart from real cancellations in Analytics.
+	if _, err = closing.Exec(ctx, `UPDATE bookings SET status='CANCELLED',cancellation_fee=0,refund_amount=0,refund_status='expired',updated_at=now() WHERE id=$1`, id); err != nil {
 		return true, err
 	}
 	if err = releasePromo(ctx, closing, locked); err != nil {

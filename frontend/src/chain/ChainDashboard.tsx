@@ -303,7 +303,7 @@ export function ChainDashboard() {
       setSwitchingId(hotelId);
       await apiClient.post(`/properties/switch/${hotelId}`, {});
       await refreshHotel();
-      await queryClient.invalidateQueries();
+      await queryClient.resetQueries();
       navigate('/dashboard');
     } catch {
       setSwitchingId(null);

@@ -3,22 +3,91 @@ Dashboard Router
 Dashboard stats aur reports ke liye.
 Optimized for performance: Parallel Queries + Redis Caching
 """
-from datetime import datetime, date, timedelta
-import asyncio
-import json
+from datetime import timedelta
 from fastapi import APIRouter
 from sqlmodel import select, func
 
 from app.core.auth.deps import CurrentUser, DbSession
-from app.bookings.booking import Booking, BookingStatus
+from app.bookings.booking import Booking, BookingStatus, Guest
+from app.brand_console.hotel import Hotel
 from app.rooms.room import RoomType
-from app.core.cache.redis_client import redis_client
 from app.core.cache.cache import cache_response
+from app.core.utils.time import hotel_zone, local_date, midnight_utc, utcnow
+from app.payments.payment import Payment, PaymentStatus
 
 router = APIRouter(prefix="/dashboard", tags=["Dashboard"])
 
 # A cancelled booking earns nothing. Same rule as Analytics.
 _NOT_EARNING = [BookingStatus.CANCELLED, BookingStatus.CANCEL_REQUESTED]
+
+
+async def _hotel_day(session, hotel_id: str):
+    """Today on the hotel's own clock, and its timezone."""
+    hotel = await session.get(Hotel, hotel_id)
+    zone = hotel_zone(hotel.settings if hotel else None)
+    return local_date(utcnow(), zone), zone
+
+
+def _stay_row(booking: Booking, guest: Guest) -> dict:
+    rooms = [r.get("room_type_name") or "Room" for r in booking.rooms or [] if isinstance(r, dict)]
+    return {
+        "id": booking.id,
+        "booking_number": booking.booking_number,
+        "guest_name": f"{guest.first_name} {guest.last_name}".strip(),
+        "phone": guest.phone,
+        "rooms": len(rooms) or 1,
+        "room_names": sorted(set(rooms)),
+        "check_in": booking.check_in.isoformat(),
+        "check_out": booking.check_out.isoformat(),
+        "status": booking.status,
+        "total": booking.total_amount,
+        "balance": round(max(booking.total_amount - (booking.paid_amount or 0), 0), 2),
+    }
+
+
+@router.get("/today")
+async def get_today(current_user: CurrentUser, session: DbSession):
+    """The front desk's day: who arrives, who leaves, free rooms and money to collect."""
+    today, zone = await _hotel_day(session, current_user.hotel_id)
+    tomorrow = today + timedelta(days=1)
+    rows = (await session.execute(
+        select(Booking, Guest).join(Guest, Booking.guest_id == Guest.id).where(
+            Booking.hotel_id == current_user.hotel_id,
+            Booking.check_in <= tomorrow,
+            Booking.check_out >= today,
+            Booking.status.notin_(_NOT_EARNING),
+        ).order_by(Booking.created_at)
+    )).all()
+
+    total_rooms = (await session.execute(select(func.sum(RoomType.total_inventory)).where(
+        RoomType.hotel_id == current_user.hotel_id, RoomType.is_active == True  # noqa: E712
+    ))).scalar() or 0
+    # A guest who checked out early has given the room back.
+    booked = sum(
+        len(b.rooms or []) or 1 for b, _ in rows
+        if b.check_in <= today < b.check_out and b.status != BookingStatus.CHECKED_OUT
+    )
+
+    async def collected(start, end) -> float:
+        return float((await session.execute(select(func.sum(Payment.amount)).where(
+            Payment.hotel_id == current_user.hotel_id,
+            Payment.status == PaymentStatus.COMPLETED,
+            Payment.created_at >= midnight_utc(start, zone),
+            Payment.created_at < midnight_utc(end, zone),
+        ))).scalar() or 0)
+
+    waiting = (BookingStatus.PENDING, BookingStatus.CONFIRMED)
+    return {
+        "date": today.isoformat(),
+        "total_rooms": int(total_rooms),
+        "rooms_booked": booked,
+        "rooms_free": max(int(total_rooms) - booked, 0),
+        "arrivals": [_stay_row(b, g) for b, g in rows if b.check_in == today and b.status in waiting],
+        "departures": [_stay_row(b, g) for b, g in rows if b.check_out == today and b.status != BookingStatus.CHECKED_OUT],
+        "arrivals_tomorrow": [_stay_row(b, g) for b, g in rows if b.check_in == tomorrow],
+        "collected_today": await collected(today, tomorrow),
+        "collected_yesterday": await collected(today - timedelta(days=1), today),
+    }
 
 
 @router.get("/stats")
@@ -29,10 +98,10 @@ async def get_dashboard_stats(current_user: CurrentUser, session: DbSession):
     Parallel execution optimized + Redis cache (5 min TTL).
     """
 
-    today = date.today()
+    today, zone = await _hotel_day(session, current_user.hotel_id)
     yesterday = today - timedelta(days=1)
-    start_of_day = datetime.combine(today, datetime.min.time())
-    start_of_yest = start_of_day - timedelta(days=1)
+    start_of_day = midnight_utc(today, zone)
+    start_of_yest = midnight_utc(yesterday, zone)
 
     # Optimized: Combined query for most metrics using conditional aggregation
     stats_query = select(
@@ -118,8 +187,6 @@ async def get_dashboard_stats(current_user: CurrentUser, session: DbSession):
 @cache_response(expire=60, key_prefix="dashboard_recent_bookings")
 async def get_recent_bookings(current_user: CurrentUser, session: DbSession):
     """Recent 5 bookings for dashboard — Redis cache (1 min TTL)"""
-    from app.bookings.booking import Guest
-    
     result = await session.execute(
         select(Booking, Guest)
         .join(Guest, Booking.guest_id == Guest.id)

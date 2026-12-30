@@ -32,15 +32,7 @@ def _clear_booking_caches(hotel_id: str):
         _redis.delete_pattern(f"bookings:{hotel_id}:*")
         _redis.delete_pattern(f"reports_dashboard:{hotel_id}:*")
         _redis.delete_pattern(f"reports_occupancy:{hotel_id}:*")
-        # INF-02: analytics dashboards are cached 600s; bust them too so
-        # revenue/occupancy numbers don't go stale for 10 min after a
-        # booking is created/updated/cancelled.
-        for prefix in (
-            "analytics_dashboard", "analytics_overview", "analytics_revenue",
-            "analytics_traffic", "analytics_ai", "analytics_cancellations",
-            "analytics_kpis",
-        ):
-            _redis.delete_pattern(f"{prefix}:{hotel_id}:*")
+        _redis.delete_pattern(f"analytics_dashboard:{hotel_id}:*")  # every Analytics tab
     except Exception:
         pass
 
