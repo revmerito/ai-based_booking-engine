@@ -33,7 +33,7 @@ interface PromoCode {
     id: string;
     code: string;
     name?: string;
-    discount_type: 'percentage' | 'fixed_amount';
+    discount_type: 'percentage' | 'fixed_amount' | 'free_night'; // free_night: loyalty rewards only
     discount_value: number;
     start_date?: string;
     end_date?: string;
@@ -277,7 +277,7 @@ export function PromoManager() {
                                             )}
                                         </div>
                                         <p className="text-sm text-muted-foreground">
-                                            {promo.discount_type === 'percentage' ? `${promo.discount_value}% OFF` : `${money(promo.discount_value)} OFF`}
+                                            {promo.discount_type === 'percentage' ? `${promo.discount_value}% OFF` : promo.discount_type === 'free_night' ? '1 FREE NIGHT' : `${money(promo.discount_value)} OFF`}
                                             {' • '}
                                             Used: {promo.current_usage} times
                                         </p>

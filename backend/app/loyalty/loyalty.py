@@ -307,11 +307,20 @@ async def update_offer(
     if not offer or offer.hotel_id != current_user.hotel_id:
         raise HTTPException(status_code=404, detail="Offer not found")
 
-    updates = data.model_dump(exclude_none=True)
+    # A null room_type_id is a real choice ("All rooms"); other nulls mean "unchanged".
+    updates = {
+        k: v for k, v in data.model_dump(exclude_unset=True).items()
+        if v is not None or k == "room_type_id"
+    }
     if "reward_type" in updates and updates["reward_type"] not in _VALID_REWARD_TYPES:
         raise HTTPException(status_code=400, detail="Invalid reward_type")
     if "min_nights" in updates and updates["min_nights"] < 1:
         raise HTTPException(status_code=400, detail="min_nights must be at least 1")
+    if "nudge_from_nights" in updates:
+        if updates["nudge_from_nights"] < 1:
+            raise HTTPException(status_code=400, detail="nudge_from_nights must be at least 1")
+        if updates["nudge_from_nights"] >= updates.get("min_nights", offer.min_nights):
+            raise HTTPException(status_code=400, detail="nudge_from_nights must be less than min_nights")
     if "apply_mode" in updates and updates["apply_mode"] not in _VALID_APPLY_MODES:
         raise HTTPException(status_code=400, detail="Invalid apply_mode")
     if "display_style" in updates and updates["display_style"] not in _VALID_DISPLAY_STYLES:

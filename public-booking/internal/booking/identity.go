@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"math/big"
 	"net/mail"
+	"strconv"
 	"strings"
 )
 
@@ -117,7 +118,27 @@ func (s *Service) Loyalty(ctx context.Context, token, id, email string) (object,
 		value = num(programs[0], "point_value", 0)
 		enabled = flag(programs[0], "points_enabled", false) && value > 0
 	}
-	result := object{"is_repeat_guest": completed > 0, "bookings_completed": completed, "points_balance": balance, "points_enabled": enabled, "point_value": value, "message": "Guest email verified"}
+	message := "Email verified. Welcome!"
+	if completed > 0 {
+		message = "Welcome back! Great to see you again."
+	}
+	result := object{"is_repeat_guest": completed > 0, "bookings_completed": completed, "points_balance": balance, "points_enabled": enabled, "point_value": value, "message": message}
+	if len(programs) > 0 {
+		for _, m := range programMilestones(programs[0]) {
+			remaining := int(num(m, "milestone_bookings", 0) - completed)
+			if remaining <= 0 {
+				continue
+			}
+			reward := str(m, "reward_description", rewardLabel(str(m, "reward_type", "percentage"), num(m, "reward_value", 10), str(h.Settings, "currency", "INR")))
+			result["bookings_to_reward"] = remaining
+			result["reward_description"] = reward
+			// Shown to a returning guest who is one booking away from a reward.
+			result["show_milestone_popup"] = completed > 0 && remaining == 1
+			result["milestone_popup_title"] = str(programs[0], "popup_title", "You're almost there!")
+			result["milestone_popup_message"] = strings.NewReplacer("{remaining}", strconv.Itoa(remaining), "{reward}", reward).Replace(str(programs[0], "popup_message", "Just {remaining} more booking to unlock {reward}!"))
+			break
+		}
+	}
 	prefix := "Loyalty reward for " + strings.ToLower(strings.TrimSpace(email))
 	coupons, err := objects(ctx, s.pool, `SELECT jsonb_build_object('code',code,'discount_type',discount_type,'discount_value',discount_value) FROM promo_codes WHERE is_active=true AND (hotel_id=$1 OR ($2<>'' AND chain_id=$2)) AND (description=$3 OR left(description,length($4))=$4) AND (start_date IS NULL OR start_date<=CURRENT_DATE) AND (end_date IS NULL OR end_date>=CURRENT_DATE) AND (max_usage IS NULL OR current_usage<max_usage) ORDER BY created_at DESC,id LIMIT 1`, h.ID, h.ChainID, prefix, prefix+" — ")
 	if err != nil {

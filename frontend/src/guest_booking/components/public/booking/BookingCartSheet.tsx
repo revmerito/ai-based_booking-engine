@@ -1,4 +1,4 @@
-import { addDays } from 'date-fns';
+import { addDays, format } from 'date-fns';
 import { ShoppingBag, ArrowRight, Trash2, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -10,6 +10,7 @@ import {
     SheetDescription,
     SheetFooter,
 } from "@/components/ui/sheet";
+import { discountLabel, useStayQuote } from '@/guest_booking/useStayQuote';
 import { PublicRoomSearchResult, RateOption, AddOn, Hotel } from '@/core/types/api';
 
 interface CartItem {
@@ -37,6 +38,8 @@ interface BookingCartSheetProps {
     hotel?: Hotel | null;
     claimedOffers?: Set<string>;
     promoCode?: string;
+    /** Email already proven for loyalty rewards; carried on to checkout. */
+    loyaltyEmail?: string;
 }
 
 export function BookingCartSheet({
@@ -55,7 +58,25 @@ export function BookingCartSheet({
     hotel,
     claimedOffers,
     promoCode,
+    loyaltyEmail,
 }: BookingCartSheetProps) {
+    // The discount the booking will really get (stay offer, deal or coupon).
+    const quote = useStayQuote(hotelSlug, cart.length > 0 && checkInDate && checkOutDate ? {
+        check_in: format(checkInDate, 'yyyy-MM-dd'),
+        check_out: format(checkOutDate, 'yyyy-MM-dd'),
+        rooms: cart.map(({ room, ratePlan }) => ({
+            room_type_id: room.id,
+            rate_plan_id: ratePlan.id,
+            // Occupancy the listed rate was priced for.
+            adults: (room as { booking_adults?: number }).booking_adults ?? 1,
+            children: (room as { booking_children?: number }).booking_children ?? 0,
+        })),
+        addons: cart.flatMap(item => item.addons).map(a => ({ id: a.id })),
+        promo_code: promoCode,
+        claimed_offer_ids: Array.from(claimedOffers || []),
+    } : null);
+    const discount = quote?.discount_amount || 0;
+
     const handleCheckout = () => {
         setIsCartSheetOpen(false);
         navigate(`/book/${hotelSlug}/checkout`, {
@@ -76,7 +97,8 @@ export function BookingCartSheet({
                 // booking-creation request when checking out via the cart drawer, so
                 // the guest never actually receives a discount they were promised.
                 claimedOffers: claimedOffers ? Array.from(claimedOffers) : [],
-                promoCode
+                promoCode,
+                guest_prefill: loyaltyEmail ? { email: loyaltyEmail } : undefined
             }
         });
     };
@@ -144,11 +166,12 @@ export function BookingCartSheet({
     };
 
     const { 
-        roomTotal, addonTotal, grandTotal, taxTotal, subtotal,
+        roomTotal, addonTotal, grandTotal: listTotal, taxTotal,
         roomTaxType, addonTaxType, taxName,
         roomTaxAmount, addonTaxAmount, addonTaxRate, appliedRoomTaxRate,
         roomTaxCalculationMethod
     } = getCartSummary();
+    const grandTotal = quote ? quote.total_amount : listTotal;
 
     return (
         <>
@@ -322,6 +345,13 @@ export function BookingCartSheet({
                                     <div className="flex justify-between text-xs font-bold text-emerald-600 pt-1 border-t border-slate-200">
                                         <span>Total Taxes</span>
                                         <span>{formatCurrency(taxTotal)}</span>
+                                    </div>
+                                )}
+
+                                {discount > 0 && (
+                                    <div className="flex justify-between text-xs font-bold text-green-600 pt-1">
+                                        <span>{discountLabel(quote)}</span>
+                                        <span>-{formatCurrency(discount)}</span>
                                     </div>
                                 )}
 

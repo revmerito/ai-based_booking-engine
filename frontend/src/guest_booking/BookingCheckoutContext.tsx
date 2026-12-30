@@ -28,6 +28,8 @@ export interface BookingCheckoutContextType {
     clearPromo: () => void;
     isValidating: boolean;
     discountAmount: number;
+    /** What the discount is: promo code, stay offer or automatic deal. */
+    discountName?: string;
     finalTotal: number;
     isSubmitting: boolean;
     appliedRoomTaxRate: number;
@@ -47,11 +49,18 @@ export interface BookingCheckoutContextType {
     roomsTotal: number;
     addonsTotal: number;
     pointsBalance?: number;
-    setPointsBalance?: (val: number) => void;
+    /** Money the whole balance takes off this stay. */
+    pointsWorth?: number;
+    /** Money taken off right now; 0 unless the guest is redeeming. */
+    pointsDiscount?: number;
     redeemPointsActive?: boolean;
     setRedeemPointsActive?: (val: boolean) => void;
-    redeemPointsAmount?: number;
-    setRedeemPointsAmount?: (val: number) => void;
+    loyaltyVerify?: 'offer' | 'code' | null;
+    setLoyaltyVerify?: (val: 'offer' | 'code' | null) => void;
+    loyaltyHotelId?: string;
+    loyaltyEmail?: string;
+    loyaltyProgramName?: string;
+    onLoyaltyVerified?: () => Promise<void>;
     handleOpenDateChange?: () => void;
 }
 

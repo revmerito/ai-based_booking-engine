@@ -25,7 +25,7 @@ import { RoomDetailModal } from '@/guest_booking/components/public/RoomDetailMod
 import { BookingStepper } from '@/guest_booking/components/public/BookingStepper';
 import { SocialProofWidget } from '@/guest_booking/components/public/SocialProofWidget';
 import { ChatWidget } from '@/guest_booking/components/public/ChatWidget';
-import { format, addDays, differenceInDays } from 'date-fns';
+import { format, addDays, differenceInCalendarDays, differenceInDays } from 'date-fns';
 import { getImageUrl } from '@/core/lib/utils';
 import { ICONS } from '@/core/lib/amenityIcons';
 import { LoyaltyRewardPopup, LoyaltyMilestonePopup, StayOfferPopup } from '@/guest_booking/components/public/LoyaltyRewardPopup';
@@ -39,6 +39,8 @@ import { validatePromo, type PromoStatus } from '@/guest_booking/promo';
 import { filterOptions, filterRooms, priceCeilingFor, type RoomFilters } from '@/guest_booking/roomFilters';
 import { RoomFiltersSort } from '@/guest_booking/components/public/booking/RoomFiltersSort';
 import { guestsInRoom } from '@/guest_booking/occupancy';
+import { isEmail, useLoyaltyProgram } from '@/guest_booking/loyalty';
+import { EmailCodeForm } from '@/guest_booking/components/public/EmailCodeForm';
 import { RoomCard, PackageCard } from '@/guest_booking/components/public/booking/RoomCard';
 import { BookingCartSheet } from '@/guest_booking/components/public/booking/BookingCartSheet';
 import { RateSelectDialog } from '@/guest_booking/components/public/booking/RateSelectDialog';
@@ -55,6 +57,11 @@ interface CartItem {
 export default function BookingSelection() {
     const { hotelSlug } = useParams();
     const [searchParams] = useSearchParams();
+    // Searched dates; supports both standard and Google Hotel Ads parameters.
+    const today = new Date();
+    const tomorrow = addDays(today, 1);
+    const checkIn = searchParams.get('check_in') || searchParams.get('checkin') || format(today, 'yyyy-MM-dd');
+    const checkOut = searchParams.get('check_out') || searchParams.get('checkout') || format(tomorrow, 'yyyy-MM-dd');
     const navigate = useNavigate();
     const location = useLocation();
     
@@ -106,14 +113,9 @@ export default function BookingSelection() {
     // Loyalty checking states
     const [loyaltyEmail, setLoyaltyEmail] = useState('');
     const [isLoyaltyChecked, setIsLoyaltyChecked] = useState(false);
-    // Hotel's own loyalty program (Dashboard → Loyalty). Hidden until confirmed active.
-    const [loyaltyProgram, setLoyaltyProgram] = useState<{ enabled: boolean; name: string }>({ enabled: false, name: '' });
-    useEffect(() => {
-        if (!hotelSlug) return;
-        apiClient.get<any>(`/public/hotels/slug/${hotelSlug}/widget-config`)
-            .then(cfg => setLoyaltyProgram({ enabled: !!cfg?.loyalty_enabled, name: cfg?.loyalty_program_name || 'Loyalty Program' }))
-            .catch(() => {});
-    }, [hotelSlug]);
+    const loyaltyProgram = useLoyaltyProgram(hotelSlug);
+    const [loyaltyNeedsCode, setLoyaltyNeedsCode] = useState(false);
+    const [loyaltyError, setLoyaltyError] = useState('');
     const [loyaltyBalance, setLoyaltyBalance] = useState(0);
     const [loyaltyMessage, setLoyaltyMessage] = useState('');
     const [loyaltyChecking, setLoyaltyChecking] = useState(false);
@@ -217,19 +219,6 @@ export default function BookingSelection() {
         return () => window.removeEventListener('resize', check);
     }, []);
 
-    useEffect(() => {
-        const saved = sessionStorage.getItem('loyalty_checked_guest');
-        if (saved) {
-            try {
-                const parsed = JSON.parse(saved);
-                setLoyaltyEmail(parsed.email);
-                setIsLoyaltyChecked(true);
-                setLoyaltyBalance(parsed.points_balance);
-                setLoyaltyMessage(parsed.message);
-            } catch (_) {}
-        }
-    }, []);
-
     // Stay-offer nudge: fires when the user explicitly selects dates and hotel is loaded.
     // Tracks by "checkIn|checkOut" date-pair so it fires for every distinct selection,
     // even if the night count happens to equal a previously-seen pair.
@@ -317,103 +306,113 @@ export default function BookingSelection() {
         return () => window.removeEventListener('scroll', onScroll);
     }, []);
 
-    // Resolve the per-room stay offer for the room-card notification + price preview.
-    // Bounded: one request per room, cached by "roomId|nights" so re-renders and
-    // SSE refreshes never refetch. Best-effort — failures never block the page.
-    const roomOffersFetchedRef = useRef<Set<string>>(new Set());
+    // Resolve the per-room stay offer for the room-card notification + price preview,
+    // for the dates the listed prices belong to. Best-effort: failures never block
+    // the page. Answers are cached by "roomId|nights" so live refreshes don't refetch.
+    const roomOfferCacheRef = useRef<Map<string, RoomOffer | null>>(new Map());
+    const stayNights = differenceInCalendarDays(parseDay(checkOut), parseDay(checkIn)) || 0;
+    // The search already says which rooms have an offer; the legacy API doesn't.
+    const offerRoomIds = rooms.filter(r => !r.offers || r.offers.length > 0).map(r => r.id).join(',');
     useEffect(() => {
         const hid = hotel?.id;
-        if (!hid || !checkInDate || !checkOutDate || rooms.length === 0) return;
-        const nights = differenceInDays(checkOutDate, checkInDate);
-        if (nights <= 0) return;
-
+        if (!hid || !offerRoomIds || stayNights <= 0) {
+            setRoomOffers({});
+            return;
+        }
         let cancelled = false;
+        const cache = roomOfferCacheRef.current;
         (async () => {
-            for (const room of rooms) {
-                const key = `${room.id}|${nights}`;
-                if (roomOffersFetchedRef.current.has(key)) continue;
-                roomOffersFetchedRef.current.add(key);
+            const found = await Promise.all(offerRoomIds.split(',').map(async (roomId): Promise<[string, RoomOffer | null]> => {
+                const key = `${roomId}|${stayNights}`;
+                if (cache.has(key)) return [roomId, cache.get(key)!];
                 try {
-                    const res = await postLoyaltyOffers({
-                        hotel_id: hid,
-                        room_type_id: room.id,
-                        nights,
-                    });
-                    if (cancelled || !res?.has_offer) continue;
-                    // Only surface offers actually scoped to this room or hotel-wide;
-                    // ignore another room's exclusive offer leaking through.
-                    if (res.room_type_id && res.room_type_id !== room.id) continue;
-                    setRoomOffers(prev => ({
-                        ...prev,
-                        [room.id]: {
-                            offer_id: res.offer_id,
-                            unlocked: !!res.unlocked,
-                            apply_mode: res.apply_mode || 'auto',
-                            display_style: res.display_style || 'banner',
-                            unlocked_message: res.unlocked_message || '',
-                            reward_type: res.reward_type || 'percentage',
-                            reward_value: res.reward_value || 0,
-                            reward_label: res.reward_label || '',
-                            min_nights: res.min_nights || 0,
-                            nights_remaining: res.nights_remaining || 0,
-                        },
-                    }));
-                } catch (_) {
-                    // best-effort
+                    const res = await postLoyaltyOffers({ hotel_id: hid, room_type_id: roomId, nights: stayNights });
+                    // Ignore another room's exclusive offer leaking through.
+                    const usable = res?.has_offer && (!res.room_type_id || res.room_type_id === roomId);
+                    const offer: RoomOffer | null = usable ? {
+                        offer_id: res.offer_id,
+                        unlocked: !!res.unlocked,
+                        apply_mode: res.apply_mode || 'auto',
+                        display_style: res.display_style || 'banner',
+                        unlocked_message: res.unlocked_message || '',
+                        reward_type: res.reward_type || 'percentage',
+                        reward_value: res.reward_value || 0,
+                        reward_label: res.reward_label || '',
+                        min_nights: res.min_nights || 0,
+                        nights_remaining: res.nights_remaining || 0,
+                    } : null;
+                    cache.set(key, offer);
+                    return [roomId, offer];
+                } catch {
+                    return [roomId, null];
                 }
-            }
+            }));
+            if (cancelled) return;
+            setRoomOffers(Object.fromEntries(found.filter(([, offer]) => offer)) as Record<string, RoomOffer>);
         })();
         return () => { cancelled = true; };
-    }, [hotel?.id, rooms, checkInDate, checkOutDate]);
+    }, [hotel?.id, offerRoomIds, stayNights]);
+
+    const loyaltyStorageKey = `loyalty_guest:${hotelSlug}`;
+    // Reads the guest's rewards. An email that isn't proven yet asks for a code,
+    // unless `quiet` (restoring an earlier visit), which just leaves it filled in.
+    const loadLoyalty = async (email: string, quiet = false) => {
+        const response = await postLoyaltyCheck({ email, hotel_id: hotel?.id || hotelSlug! }, hotel?.settings?.currency);
+        if (response.needs_verification) {
+            setLoyaltyNeedsCode(!quiet);
+            return;
+        }
+        setLoyaltyNeedsCode(false);
+        setIsLoyaltyChecked(true);
+        setLoyaltyBalance(response.points_balance || 0);
+        setLoyaltyMessage(response.message || '');
+        sessionStorage.setItem(loyaltyStorageKey, email);
+        if (quiet) return;
+
+        if (response.coupon_code) {
+            setLoyaltyData({
+                isOpen: true,
+                message: response.message,
+                couponCode: response.coupon_code,
+                discountText: response.discount_text || '',
+            });
+        } else if (response.show_milestone_popup) {
+            setMilestoneData({
+                isOpen: true,
+                title: response.milestone_popup_title || "You're Almost There!",
+                message: response.milestone_popup_message || '',
+                rewardDescription: response.reward_description || '',
+                bookingsCompleted: response.bookings_completed || 0,
+                bookingsToReward: response.bookings_to_reward || 1,
+                milestoneTotal: (response.bookings_completed || 0) + (response.bookings_to_reward || 1),
+            });
+        }
+    };
 
     const handleCheckLoyalty = async () => {
-        if (!loyaltyEmail) return;
+        const email = loyaltyEmail.trim().toLowerCase();
+        if (!isEmail(email)) {
+            setLoyaltyError('Enter a valid email address.');
+            return;
+        }
+        setLoyaltyError('');
+        setLoyaltyEmail(email);
         setLoyaltyChecking(true);
         try {
-            const response = await postLoyaltyCheck({
-                email: loyaltyEmail,
-                hotel_id: hotel?.id || hotelSlug,
-            }, hotel?.settings?.currency);
-            setIsLoyaltyChecked(true);
-            if (response.points_balance) {
-                setLoyaltyBalance(response.points_balance);
-            }
-            if (response.message) {
-                setLoyaltyMessage(response.message);
-            }
-
-            // Trigger popups based on response
-            if (response.coupon_code) {
-                setLoyaltyData({
-                    isOpen: true,
-                    message: response.message,
-                    couponCode: response.coupon_code,
-                    discountText: response.discount_text || '',
-                });
-            } else if (response.show_milestone_popup) {
-                setMilestoneData({
-                    isOpen: true,
-                    title: response.milestone_popup_title || "You're Almost There!",
-                    message: response.milestone_popup_message || '',
-                    rewardDescription: response.reward_description || '',
-                    bookingsCompleted: response.bookings_completed || 0,
-                    bookingsToReward: response.bookings_to_reward || 1,
-                    milestoneTotal: (response.bookings_completed || 0) + (response.bookings_to_reward || 1),
-                });
-            }
-
-            sessionStorage.setItem('loyalty_checked_guest', JSON.stringify({
-                email: loyaltyEmail,
-                points_balance: response.points_balance || 0,
-                coupon_code: response.coupon_code || null,
-                message: response.message || ''
-            }));
-        } catch (error) {
-            console.error('Failed to check loyalty:', error);
+            await loadLoyalty(email);
+        } catch (error: any) {
+            setLoyaltyError(error?.message || 'Could not check your rewards. Please try again.');
         } finally {
             setLoyaltyChecking(false);
         }
     };
+
+    useEffect(() => {
+        const saved = sessionStorage.getItem(loyaltyStorageKey);
+        if (!hotel?.id || !loyaltyProgram.enabled || !saved) return;
+        setLoyaltyEmail(prev => prev || saved);
+        loadLoyalty(saved, true).catch(() => {});
+    }, [hotel?.id, loyaltyProgram.enabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Filters
     const [priceRange, setPriceRange] = useState<[number, number]>([0, Infinity]); // Infinity = no price cap
@@ -467,16 +466,12 @@ export default function BookingSelection() {
         return () => clearInterval(timer);
     }, [hotel?.photos]);
 
-    const today = new Date();
-    const tomorrow = addDays(today, 1);
 
     // formatCurrency is now provided by useCurrencyConverter
 
 
     // Extract params and init state
     // Support both standard and Google Hotel Ads parameters
-    const checkIn = searchParams.get('check_in') || searchParams.get('checkin') || format(today, 'yyyy-MM-dd');
-    const checkOut = searchParams.get('check_out') || searchParams.get('checkout') || format(tomorrow, 'yyyy-MM-dd');
     const paramGuests = searchParams.get('guests');
     const paramAdults = searchParams.get('adults') || searchParams.get('ad');
     const paramChildren = searchParams.get('children') || searchParams.get('ch');
@@ -852,11 +847,13 @@ export default function BookingSelection() {
         };
 
         if (hotel?.settings?.multi_room_cart !== false) {
+            // An add-on is bought once per booking, however many rooms are in it.
+            const inCart = new Set(cart.flatMap(item => item.addons.map(a => a.id)));
             const newItems = Array.from({ length: roomShare }).map((_, i) => ({
                 id: Math.random().toString(36).substring(2, 9),
                 room: bookedRoom,
                 ratePlan: selectedRatePlan,
-                addons: selectedAddons,
+                addons: i === 0 ? selectedAddons.filter(a => !inCart.has(a.id)) : [],
                 adults: Math.max(1, guestsInRoom(adults, roomShare, i)),
                 children: Math.max(0, guestsInRoom(children, roomShare, i))
             }));
@@ -1129,7 +1126,9 @@ export default function BookingSelection() {
                         <div>
                             <h3 className="font-black text-slate-800 tracking-tight text-base">{loyaltyProgram.name}</h3>
                             <p className="text-xs text-slate-500 font-medium">
-                                {isLoyaltyChecked
+                                {loyaltyNeedsCode
+                                    ? "Enter the code from your email to see your points and rewards."
+                                    : isLoyaltyChecked
                                     ? (loyaltyMessage || "You're checked in to the loyalty program for this stay.")
                                     : "Enter your email to unlock exclusive member rates & redeem your points."}
                             </p>
@@ -1151,16 +1150,27 @@ export default function BookingSelection() {
                                         setLoyaltyEmail('');
                                         setLoyaltyBalance(0);
                                         setLoyaltyMessage('');
-                                        sessionStorage.removeItem('loyalty_checked_guest');
+                                        sessionStorage.removeItem(loyaltyStorageKey);
                                     }}
                                 >
                                     Change
                                 </Button>
                             </div>
+                        ) : loyaltyNeedsCode ? (
+                            <div className="w-full md:w-[320px]">
+                                <EmailCodeForm
+                                    hotelId={hotel?.id || hotelSlug || ''}
+                                    email={loyaltyEmail}
+                                    onVerified={() => loadLoyalty(loyaltyEmail)}
+                                    onCancel={() => setLoyaltyNeedsCode(false)}
+                                />
+                            </div>
                         ) : (
-                            <div className="flex gap-2 w-full md:w-[320px]">
+                            <div className="w-full md:w-[320px]">
+                            <div className="flex gap-2">
                                 <input
                                     type="email"
+                                    onKeyDown={(e) => { if (e.key === 'Enter') handleCheckLoyalty(); }}
                                     placeholder="Enter email address"
                                     value={loyaltyEmail}
                                     onChange={(e) => setLoyaltyEmail(e.target.value)}
@@ -1175,6 +1185,8 @@ export default function BookingSelection() {
                                 >
                                     {loyaltyChecking ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Check'}
                                 </Button>
+                            </div>
+                            {loyaltyError && <p role="alert" className="mt-1.5 text-xs font-medium text-red-600">{loyaltyError}</p>}
                             </div>
                         )}
                     </div>
@@ -1414,11 +1426,7 @@ export default function BookingSelection() {
                                                     const off = roomOffers[room.id];
                                                     if (off) setClaimedOffers(prev => new Set(prev).add(off.offer_id));
                                                 }}
-                                                nights={
-                                                    checkInDate && checkOutDate
-                                                        ? differenceInDays(checkOutDate, checkInDate)
-                                                        : 1
-                                                }
+                                                nights={stayNights || 1}
                                             />
                                         );
                                     })
@@ -1570,6 +1578,7 @@ export default function BookingSelection() {
                 children={children}
                 hotel={hotel}
                 claimedOffers={claimedOffers}
+                loyaltyEmail={isLoyaltyChecked ? loyaltyEmail : undefined}
                 promoCode={checkoutPromo}
             />
 

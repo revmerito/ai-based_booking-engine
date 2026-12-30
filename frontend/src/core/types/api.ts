@@ -455,4 +455,6 @@ export interface PublicRoomSearchResult extends RoomType {
   available_rooms: number;
   price_starting_at: number;
   rate_options: RateOption[];
+  /** Stay offers this room has or is close to; absent from the legacy API. */
+  offers?: { id: string }[];
 }

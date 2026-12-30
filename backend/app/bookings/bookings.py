@@ -245,6 +245,8 @@ async def create_booking(
         if promo:
             if promo.discount_type == "percentage":
                 discount_amount = (total_before_discount * promo.discount_value) / 100
+            elif promo.discount_type == "free_night":
+                discount_amount = total_before_discount / max(1, (booking_data.check_out - booking_data.check_in).days)
             else:
                 discount_amount = promo.discount_value
             discount_amount = min(discount_amount, total_before_discount)

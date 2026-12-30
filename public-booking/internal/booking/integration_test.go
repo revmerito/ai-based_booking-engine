@@ -256,6 +256,68 @@ func TestPostgresBookingAndPayment(t *testing.T) {
 		if e = s.pool.QueryRow(ctx, `SELECT loyalty_points_earned FROM bookings WHERE id=$1`, str(newBooking, "id", "")).Scan(&earned); e != nil || earned != 236 {
 			t.Fatal("missing persisted loyalty award", e)
 		}
+		if _, e = s.pool.Exec(ctx, `UPDATE loyalty_programs SET milestones='[{"milestone_bookings":9,"reward_type":"percentage","reward_value":30},{"milestone_bookings":3,"reward_type":"free_night","reward_value":0}]',popup_message='{remaining} to go for {reward}'`); e != nil {
+			t.Fatal(e)
+		}
+		if _, e = s.pool.Exec(ctx, `UPDATE guest_loyalty SET total_completed_bookings=2`); e != nil {
+			t.Fatal(e)
+		}
+		wallet, e = s.Loyalty(ctx, other, "test-hotel", req.Guest.Email)
+		if e != nil || wallet["show_milestone_popup"] != true || wallet["bookings_to_reward"] != 1 || wallet["milestone_popup_message"] != "1 to go for 1 free night" {
+			t.Fatalf("milestone nudge: %v %#v", e, wallet)
+		}
+	})
+	t.Run("free night reward takes one night off", func(t *testing.T) {
+		if _, e := s.pool.Exec(ctx, `INSERT INTO promo_codes(id,hotel_id,code,discount_type,discount_value,current_usage,is_active,auto_apply) VALUES('free','hotel','FREENIGHT','free_night',1,0,true,false)`); e != nil {
+			t.Fatal(e)
+		}
+		r := testRequest()
+		r.CheckIn, r.CheckOut, r.Promo = "2027-02-01", "2027-02-05", "FREENIGHT"
+		q, e := s.Quote(ctx, r, token)
+		if e != nil {
+			t.Fatal(e)
+		}
+		gross := num(q, "subtotal_amount", 0) + num(q, "tax_amount", 0)
+		if gross <= 0 || num(q, "discount_amount", 0) != gross/4 {
+			t.Fatalf("free night discount: %#v", q)
+		}
+	})
+	t.Run("stay offers match the quote and fill their text", func(t *testing.T) {
+		if _, e := s.pool.Exec(ctx, `INSERT INTO loyalty_offers(id,hotel_id,is_active,room_type_id,min_nights,nudge_from_nights,title,reward_type,reward_value,unlocked_message,nudge_message) VALUES('three','hotel',true,NULL,3,2,'Three','percentage',10,'Book this room for {nights} nights to unlock {reward}!','{remaining} more for {reward}'),('six','hotel',true,'room',6,3,'Six','percentage',25,'Stay {nights}, save {reward}','{remaining} more for {reward}')`); e != nil {
+			t.Fatal(e)
+		}
+		defer func() {
+			if _, e := s.pool.Exec(ctx, `DELETE FROM loyalty_offers`); e != nil {
+				t.Error(e)
+			}
+		}()
+		for _, c := range []struct {
+			room       string
+			nights     int
+			offer      any
+			unlocked   any
+			card, hint any
+		}{
+			{"room", 1, nil, nil, nil, nil},
+			{"room", 2, "three", false, "Book this room for 3 nights to unlock 10% off!", "1 more for 10% off"},
+			{"room", 4, "three", true, "You've unlocked 10% off on this stay!", "You've unlocked 10% off on this stay!"},
+			{"room", 6, "six", true, "Stay 6, save 25% off", "You've unlocked 25% off on this stay!"},
+			{"", 4, "three", true, "You've unlocked 10% off on this stay!", "You've unlocked 10% off on this stay!"},
+		} {
+			o, e := s.Offers(ctx, "test-hotel", c.room, c.nights)
+			if e != nil {
+				t.Fatal(e)
+			}
+			if o["offer_id"] != c.offer || o["unlocked"] != c.unlocked || o["unlocked_message"] != c.card || o["nudge_message"] != c.hint {
+				t.Errorf("room %q for %d nights: %#v", c.room, c.nights, o)
+			}
+		}
+		r := testRequest()
+		r.CheckIn, r.CheckOut = "2027-02-01", "2027-02-07"
+		q, e := s.Quote(ctx, r, token)
+		if e != nil || str(q, "promo_code", "") != "STAY_OFFER_six" || num(q, "discount_amount", 0) <= 0 {
+			t.Fatalf("quote ignored the stay offer: %v %#v", e, q)
+		}
 	})
 	t.Run("Python PMS event and cache bridge", func(t *testing.T) {
 		cacheServer := miniredis.RunT(t)

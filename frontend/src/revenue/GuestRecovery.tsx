@@ -96,7 +96,7 @@ export default function GuestRecovery() {
                             </CardTitle>
                             <CardDescription>
                                 When on, guests with an unpaid booking get a friendly WhatsApp message and email
-                                ~30 minutes after they leave, with a link to finish. Each guest is messaged only once.
+                                within about 30 to 90 minutes, with a link to finish. Each guest is messaged only once.
                             </CardDescription>
                         </CardHeader>
                         <CardContent className="flex items-center justify-between">

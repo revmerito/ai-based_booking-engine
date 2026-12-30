@@ -178,7 +178,7 @@ func calculate(ctx context.Context, db database, snap snapshot, req Request, loc
 		if !isTyped && typed {
 			continue
 		}
-		d := discount(gross, str(p, "discount_type", "percentage"), num(p, "discount_value", 0), 0)
+		d := discount(gross, str(p, "discount_type", "percentage"), num(p, "discount_value", 0), int(snap.out.Sub(snap.in).Hours()/24))
 		if (isTyped && !typed) || d > q.Discount {
 			q.Discount = d
 			q.PromoID = str(p, "id", "")
