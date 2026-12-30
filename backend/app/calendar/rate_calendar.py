@@ -106,7 +106,7 @@ class RateCalendar:
         )
 
 
-async def rooms_booked(session, hotel_id: str, first: date, last: date) -> Dict[tuple, int]:
+async def rooms_booked(session, hotel_id: str, first: date, last: date, exclude: Optional[str] = None) -> Dict[tuple, int]:
     """(room_type_id, night) → rooms sold, counted like the calendar."""
     bookings = (await session.execute(
         select(Booking).where(
@@ -116,6 +116,8 @@ async def rooms_booked(session, hotel_id: str, first: date, last: date) -> Dict[
     )).scalars().all()
     booked: Dict[tuple, int] = defaultdict(int)
     for booking in bookings:
+        if booking.id == exclude:
+            continue
         for item in booking.rooms or []:
             if isinstance(item, dict) and item.get("room_type_id"):
                 for day in span(booking.check_in, booking.check_out - ONE_DAY, first, last):

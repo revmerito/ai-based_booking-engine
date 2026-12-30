@@ -30,13 +30,16 @@ import {
 import { Textarea } from '@/components/ui/textarea';
 import { useToast } from '@/core/hooks/use-toast';
 import { apiClient } from '@/core/api/client';
+import { useMoney } from '@/core/hooks/useMoney';
 
 const editBookingSchema = z.object({
     check_in: z.string().min(1, 'Check-in date is required'),
     check_out: z.string().min(1, 'Check-out date is required'),
-    status: z.enum(['pending', 'confirmed', 'checked_in', 'checked_out', 'cancelled']),
+    status: z.enum(['pending', 'confirmed', 'checked_in', 'checked_out', 'cancel_requested', 'cancelled']),
     special_requests: z.string().optional(),
-});
+}).refine(v => v.check_out > v.check_in, { path: ['check_out'], message: 'Check-out must be after check-in' });
+
+const nightsBetween = (from: string, to: string) => Math.round((Date.parse(to) - Date.parse(from)) / 86_400_000);
 
 interface EditBookingDialogProps {
     open: boolean;
@@ -47,6 +50,7 @@ interface EditBookingDialogProps {
 
 export function EditBookingDialog({ open, onOpenChange, booking, onSuccess }: EditBookingDialogProps) {
     const { toast } = useToast();
+    const { money } = useMoney();
 
     const form = useForm<z.infer<typeof editBookingSchema>>({
         resolver: zodResolver(editBookingSchema),
@@ -71,10 +75,13 @@ export function EditBookingDialog({ open, onOpenChange, booking, onSuccess }: Ed
 
     const onSubmit = async (values: z.infer<typeof editBookingSchema>) => {
         try {
-            await apiClient.patch(`/bookings/${booking.id}`, values);
+            const saved = await apiClient.patch<{ total_amount: number; paid_amount?: number }>(`/bookings/${booking.id}`, values);
+            const extra = (saved.paid_amount ?? 0) - saved.total_amount;
             toast({
                 title: 'Booking Updated',
-                description: 'Changes have been saved successfully.',
+                description: saved.total_amount === booking.total_amount
+                    ? 'Changes have been saved successfully.'
+                    : `New total: ${money(saved.total_amount)}.${extra > 0 ? ` The guest has paid ${money(extra)} more than this.` : ''}`,
             });
             onSuccess();
             onOpenChange(false);
@@ -83,12 +90,16 @@ export function EditBookingDialog({ open, onOpenChange, booking, onSuccess }: Ed
             toast({
                 variant: 'destructive',
                 title: 'Error',
-                description: 'Failed to update booking.',
+                description: error instanceof Error ? error.message : 'Failed to update booking.',
             });
         }
     };
 
     if (!booking) return null;
+
+    const [checkIn, checkOut] = form.watch(['check_in', 'check_out']);
+    const nights = nightsBetween(checkIn, checkOut);
+    const nightsChanged = nights > 0 && nights !== nightsBetween(booking.check_in, booking.check_out);
 
     return (
         <Dialog open={open} onOpenChange={onOpenChange}>
@@ -127,6 +138,11 @@ export function EditBookingDialog({ open, onOpenChange, booking, onSuccess }: Ed
                                 )}
                             />
                         </div>
+                        {nightsChanged && (
+                            <p className="text-sm text-muted-foreground">
+                                {nights} night{nights === 1 ? '' : 's'}: the total will change at this booking's own nightly rate. Add-ons and discount stay the same.
+                            </p>
+                        )}
 
                         <FormField
                             control={form.control}
@@ -134,7 +150,7 @@ export function EditBookingDialog({ open, onOpenChange, booking, onSuccess }: Ed
                             render={({ field }) => (
                                 <FormItem>
                                     <FormLabel>Status</FormLabel>
-                                    <Select onValueChange={field.onChange} defaultValue={field.value}>
+                                    <Select onValueChange={field.onChange} value={field.value}>
                                         <FormControl>
                                             <SelectTrigger>
                                                 <SelectValue placeholder="Select status" />
@@ -145,6 +161,7 @@ export function EditBookingDialog({ open, onOpenChange, booking, onSuccess }: Ed
                                             <SelectItem value="confirmed">Confirmed</SelectItem>
                                             <SelectItem value="checked_in">Checked In</SelectItem>
                                             <SelectItem value="checked_out">Checked Out</SelectItem>
+                                            {booking.status === 'cancel_requested' && <SelectItem value="cancel_requested">Wants to cancel</SelectItem>}
                                             <SelectItem value="cancelled">Cancelled</SelectItem>
                                         </SelectContent>
                                     </Select>

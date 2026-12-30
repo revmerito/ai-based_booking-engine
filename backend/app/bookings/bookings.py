@@ -473,8 +473,26 @@ async def update_booking(
             detail="Booking not found"
         )
     
-    old_status = booking.status
     update_data = booking_update.model_dump(exclude_unset=True)
+    new_check_in = update_data.pop("check_in", None) or booking.check_in
+    new_check_out = update_data.pop("check_out", None) or booking.check_out
+    wanted_status = update_data.get("status") or booking.status
+    moving = (new_check_in, new_check_out) != (booking.check_in, booking.check_out)
+    reopening = booking.status == BookingStatus.CANCELLED and wanted_status != BookingStatus.CANCELLED
+    old_dates = f"{booking.check_in} to {booking.check_out}"
+    if moving or reopening:
+        from app.bookings.stay_dates import assert_rooms_free, lock_booking_rooms, move_stay
+        # Rooms first, then the booking: the order the booking service uses.
+        locked_rooms = await lock_booking_rooms(session, booking)
+        await session.refresh(booking, with_for_update=True)
+        if moving:
+            if wanted_status == BookingStatus.CANCELLED:
+                raise HTTPException(status_code=409, detail="A cancelled booking's dates cannot be changed.")
+            await move_stay(session, booking, locked_rooms, new_check_in, new_check_out)
+        else:
+            await assert_rooms_free(session, booking, locked_rooms, booking.check_in, booking.check_out)
+
+    old_status = booking.status
     for field, value in update_data.items():
         setattr(booking, field, value)
     
@@ -503,6 +521,15 @@ async def update_booking(
         await release_promo(session, booking)
     elif old_status == BookingStatus.CANCELLED and new_status != BookingStatus.CANCELLED:
         await retake_promo(session, booking)
+
+    if moving:
+        from app.core.utils.tasks import log_timeline_task
+        new_dates = f"{booking.check_in} to {booking.check_out}"
+        background_tasks.add_task(
+            log_timeline_task, booking_id=booking.id, event_type="dates_changed",
+            old_value=old_dates, new_value=new_dates,
+            message=f"Stay moved from {old_dates} to {new_dates}", changed_by=str(current_user.id),
+        )
 
     # Log to timeline in background if status changed
     if old_status != new_status:

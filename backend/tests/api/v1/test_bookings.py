@@ -257,3 +257,95 @@ async def test_bookings_source_filter(
     others = await auth_client.get("/api/v1/bookings?source=walk_in")
     assert others.status_code == 200
     assert ai_booking_id not in [b["id"] for b in others.json()]
+
+
+# ---------------------------------------------------------------------------
+# Changing the dates of a booking
+# ---------------------------------------------------------------------------
+
+class TestChangeDates:
+    @pytest.fixture
+    async def desk(self, auth_client: AsyncClient, seeded_hotel):
+        """A room type with one room, so a second stay on the same night cannot fit."""
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from app.rooms.room import RoomType
+        from tests.conftest import engine
+
+        async with AsyncSession(engine, expire_on_commit=False) as s:
+            room = RoomType(hotel_id=seeded_hotel.id, name="Single", base_price=2500, total_inventory=1,
+                            base_occupancy=2, max_occupancy=3)
+            s.add(room)
+            await s.commit()
+        return room.id
+
+    async def _book(self, client, room_id, start=0, nights=2, **extra):
+        first = date.today() + timedelta(days=400 + start)
+        payload = _booking_payload(room_id, "plan", nights) | {
+            "check_in": first.isoformat(), "check_out": (first + timedelta(days=nights)).isoformat(), **extra}
+        res = await client.post("/api/v1/bookings", json=payload)
+        assert res.status_code == 201, res.text
+        return res.json(), first
+
+    async def _move(self, client, booking, first, nights, **extra):
+        return await client.patch(f"/api/v1/bookings/{booking['id']}", json={
+            "check_in": first.isoformat(), "check_out": (first + timedelta(days=nights)).isoformat(), **extra})
+
+    async def test_new_dates_are_saved_at_the_same_price(self, auth_client, desk):
+        b, first = await self._book(auth_client, desk)
+        res = await self._move(auth_client, b, first + timedelta(days=1), 2)  # overlaps its own old night
+        assert res.status_code == 200, res.text
+        saved = (await auth_client.get(f"/api/v1/bookings/{b['id']}")).json()
+        assert saved["check_in"] == (first + timedelta(days=1)).isoformat()
+        assert saved["total_amount"] == b["total_amount"] == 5000
+
+    async def test_more_nights_cost_more_and_addons_do_not(self, auth_client, desk):
+        b, first = await self._book(auth_client, desk, addons=[{"name": "Cake", "price": 700}])
+        saved = (await self._move(auth_client, b, first, 3)).json()
+        assert (b["total_amount"], saved["total_amount"], saved["subtotal_amount"]) == (5700, 8200, 8200)
+        assert saved["rooms"][0]["total_price"] == 7500
+        back = (await self._move(auth_client, b, first, 1)).json()
+        assert back["total_amount"] == 3200
+
+    async def test_sold_night_is_refused_and_nothing_changes(self, auth_client, desk):
+        b, first = await self._book(auth_client, desk)
+        await self._book(auth_client, desk, start=2)
+        res = await self._move(auth_client, b, first, 3)
+        assert res.status_code == 409
+        assert "0 free" in res.json()["detail"]
+        assert (await auth_client.get(f"/api/v1/bookings/{b['id']}")).json()["check_out"] == b["check_out"]
+
+    async def test_check_out_must_follow_check_in(self, auth_client, desk):
+        b, first = await self._book(auth_client, desk)
+        assert (await self._move(auth_client, b, first, 0)).status_code == 422
+
+    async def test_cancelled_booking(self, auth_client, desk):
+        b, first = await self._book(auth_client, desk)
+        assert (await auth_client.patch(f"/api/v1/bookings/{b['id']}", json={"status": "cancelled"})).status_code == 200
+        assert (await self._move(auth_client, b, first, 3)).status_code == 409
+        # The room was sold to someone else meanwhile: it cannot be reopened.
+        await self._book(auth_client, desk)
+        assert (await auth_client.patch(f"/api/v1/bookings/{b['id']}", json={"status": "confirmed"})).status_code == 409
+
+    async def test_travel_site_booking_is_changed_on_the_travel_site(self, auth_client, desk):
+        from sqlalchemy.ext.asyncio import AsyncSession
+        from app.channel_manager.channel_manager_model import ChannelBooking
+        from tests.conftest import engine
+
+        b, first = await self._book(auth_client, desk)
+        async with AsyncSession(engine) as s:
+            s.add(ChannelBooking(booking_id=b["id"], hotel_id=b["hotel_id"], id=b["id"], revision_id="r", ota_name="OTA", ota_reference="x"))
+            await s.commit()
+        assert (await self._move(auth_client, b, first, 3)).status_code == 409
+
+
+async def test_booking_list_is_served_from_the_cache(auth_client: AsyncClient, seeded_room, seeded_rate_plan):
+    """Dates in the list once made every cache write fail."""
+    from unittest.mock import patch
+    await auth_client.post("/api/v1/bookings", json=_booking_payload(seeded_room.id, seeded_rate_plan.id))
+    store = {}
+    with patch("app.core.cache.cache.redis_client") as redis:
+        redis.get_value.side_effect = store.get
+        redis.set_value.side_effect = lambda key, value, expire=None: store.update({key: value})
+        fresh = await auth_client.get("/api/v1/bookings")
+        assert len(store) == 1
+        assert (await auth_client.get("/api/v1/bookings")).json() == fresh.json()

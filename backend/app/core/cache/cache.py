@@ -3,6 +3,7 @@ import json
 import logging
 from typing import Any, Callable, Optional
 from fastapi import Request, Response
+from fastapi.encoders import jsonable_encoder
 from app.core.cache.redis_client import redis_client
 
 logger = logging.getLogger(__name__)
@@ -59,15 +60,7 @@ def cache_response(
 
             # 4. Save to Cache
             try:
-                # If the response is a Pydantic model or list of models, dump them
-                if isinstance(response_data, list):
-                    serializable_data = [item.model_dump(mode='json') if hasattr(item, 'model_dump') else item for item in response_data]
-                elif hasattr(response_data, 'model_dump'):
-                    serializable_data = response_data.model_dump(mode='json')
-                else:
-                    serializable_data = response_data
-
-                redis_client.set_value(cache_key, json.dumps(serializable_data), expire=expire)
+                redis_client.set_value(cache_key, json.dumps(jsonable_encoder(response_data)), expire=expire)
             except Exception as e:
                 logger.warning(f"Cache write failed for {cache_key}: {e}")
 
