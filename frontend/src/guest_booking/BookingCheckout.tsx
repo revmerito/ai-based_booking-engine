@@ -19,6 +19,8 @@ import { Textarea } from '@/components/ui/textarea';
 import { BookingStepper } from '@/guest_booking/components/public/BookingStepper';
 import { LoyaltyRewardPopup, LoyaltyMilestonePopup } from '@/guest_booking/components/public/LoyaltyRewardPopup';
 import { SocialProofWidget } from '@/guest_booking/components/public/SocialProofWidget';
+import { discountLabel, useStayQuote } from '@/guest_booking/useStayQuote';
+import { isEmail, useLoyaltyProgram } from '@/guest_booking/loyalty';
 import { BookingCheckoutContext } from './BookingCheckoutContext';
 import { CheckoutGuestSection } from '@/guest_booking/components/public/checkout/CheckoutGuestSection';
 import { CheckoutEnhanceStay } from '@/guest_booking/components/public/checkout/CheckoutEnhanceStay';
@@ -62,6 +64,7 @@ interface BookingState {
     addons?: AddOn[];
     source?: string; // 'ai_agent' when the checkout was launched from an AI-concierge booking link
     claimedOffers?: string[];
+    guest_prefill?: { firstName?: string; lastName?: string; email?: string; phone?: string };
     promoCode?: string; // code the guest searched with, applied here automatically
 }
 interface CheckoutFormData {
@@ -111,7 +114,11 @@ function BookingCheckoutInner() {
     // Loyalty points state
     const [pointsBalance, setPointsBalance] = useState(0);
     const [redeemPointsActive, setRedeemPointsActive] = useState(false);
-    const [redeemPointsAmount, setRedeemPointsAmount] = useState(0);
+    const [pointValue, setPointValue] = useState(1); // money one point is worth, set by the hotel
+    const loyaltyProgram = useLoyaltyProgram(hotelSlug);
+    // 'offer': rewards need a proven email; 'code': the guest is entering the code.
+    const [loyaltyVerify, setLoyaltyVerify] = useState<'offer' | 'code' | null>(null);
+    const loyaltyEmailRef = useRef('');
 
     // Loyalty state — reward popup (coupon unlocked)
     const [loyaltyData, setLoyaltyData] = useState<{
@@ -132,7 +139,6 @@ function BookingCheckoutInner() {
         milestoneTotal: number;
     }>({ isOpen: false, title: '', message: '', rewardDescription: '', bookingsCompleted: 0, bookingsToReward: 0, milestoneTotal: 5 });
 
-    const [hasCheckedLoyalty, setHasCheckedLoyalty] = useState(false);
     const [allAddons, setAllAddons] = useState<AddOn[]>([]);
 
     // Date change states
@@ -262,11 +268,11 @@ function BookingCheckoutInner() {
 
     const emailValue = watch('email');
 
+    // Look the guest up once they stop typing a complete email.
     useEffect(() => {
-        if (emailValue && !hasCheckedLoyalty && state) {
-            handleEmailBlur();
-        }
-    }, [emailValue, state, hasCheckedLoyalty]);
+        const timer = setTimeout(() => { void handleEmailBlur(); }, 800);
+        return () => clearTimeout(timer);
+    }, [emailValue, !!state, loyaltyProgram.enabled]); // eslint-disable-line react-hooks/exhaustive-deps
 
     // Auto-set paymentMethod when hotel setting loads
     useEffect(() => {
@@ -287,7 +293,9 @@ function BookingCheckoutInner() {
 
     useEffect(() => {
         if (location.state) {
-            setState(location.state as BookingState);
+            const incoming = location.state as BookingState;
+            setState(incoming);
+            if (incoming.guest_prefill?.email) setValue('email', incoming.guest_prefill.email);
         } else {
             // Check for AI-initiated booking in session storage
             const pending = sessionStorage.getItem('pending_booking_state');
@@ -345,23 +353,33 @@ function BookingCheckoutInner() {
         }
     }, [state, hotelSlug]);
 
-    // Check loyalty when email is entered
+    const loyaltyHotelId = state?.rooms?.[0]?.hotel_id || hotelSlug || '';
+
+    // Read the rewards of the email in the form, once per email.
     const handleEmailBlur = async () => {
-        if (!emailValue || !state || hasCheckedLoyalty) return;
+        const email = (emailValue || '').trim().toLowerCase();
+        if (email === loyaltyEmailRef.current) return;
+        // Rewards belong to one email: drop them as soon as it changes.
+        loyaltyEmailRef.current = '';
+        setPointsBalance(0);
+        setRedeemPointsActive(false);
+        setLoyaltyVerify(null);
+        if (!isEmail(email) || !state || !loyaltyProgram.enabled) return;
+        loyaltyEmailRef.current = email;
+        await loadLoyalty(email);
+    };
 
+    const loadLoyalty = async (email: string) => {
         try {
-            const hotelId = state.rooms[0]?.hotel_id || hotelSlug;
-            const response = await postLoyaltyCheck({
-                email: emailValue,
-                hotel_id: hotelId,
-            }, hotel?.settings?.currency);
-
-            setHasCheckedLoyalty(true);
-
-            if (response.points_balance) {
-                setPointsBalance(response.points_balance);
-                setRedeemPointsAmount(response.points_balance);
+            const response = await postLoyaltyCheck({ email, hotel_id: loyaltyHotelId }, hotel?.settings?.currency);
+            if (loyaltyEmailRef.current !== email) return; // the guest changed the email meanwhile
+            if (response.needs_verification) {
+                setLoyaltyVerify('offer');
+                return;
             }
+            setLoyaltyVerify(null);
+            setPointsBalance(response.points_balance || 0);
+            setPointValue(response.point_value || 1);
 
             if (response.coupon_code) {
                 // Reward unlocked
@@ -405,6 +423,31 @@ function BookingCheckoutInner() {
         ? (new Date(state.checkOutDate).getTime() - new Date(state.checkInDate).getTime()) / (1000 * 60 * 60 * 24)
         : 0;
 
+    // What is being booked. Priced as a quote while the guest fills in the form,
+    // then sent with their details to book it, so both always match.
+    const buildStay = (redeemEmail?: string) => state ? {
+        check_in: state.checkInDate,
+        check_out: state.checkOutDate,
+        guest: redeemEmail ? { email: redeemEmail } : undefined,
+        rooms: state.rooms.map((room: any) => ({
+            room_type_id: room.id,
+            room_type_name: room.name,
+            price_per_night: room.price_per_night || room.rate_options?.[0]?.price_per_night,
+            total_price: room.total_price || room.rate_options?.[0]?.total_price,
+            guests: state.guests,
+            // Per-room occupancy the rate was priced for (search splits guests across rooms).
+            adults: room.booking_adults ?? Math.max(1, Math.ceil((Number(state.guests) || 1) / Math.max(1, state.rooms.length))),
+            children: room.booking_children ?? 0,
+            rate_plan_id: room.rate_plan_id || room.rate_options?.[0]?.id,
+            rate_plan_name: room.rate_plan_name || room.rate_options?.[0]?.name
+        })),
+        addons: (state.addons || []).map(a => ({ id: a.id, name: a.name, price: a.price })),
+        promo_code: appliedPromo || undefined,
+        redeem_points: redeemPointsActive ? pointsBalance : undefined,
+        claimed_offer_ids: state.claimedOffers || [],
+    } : null;
+    const quote = useStayQuote(hotelSlug, buildStay(redeemPointsActive ? loyaltyEmailRef.current : undefined));
+
     const onSubmit = async (data: CheckoutFormData) => {
         // Synchronous guard: prevents double-submit even before React re-renders the disabled button.
         if (submitInFlightRef.current) return;
@@ -426,8 +469,7 @@ function BookingCheckoutInner() {
             setIsSubmitting(true);
 
             const bookingPayload = {
-                check_in: state.checkInDate,
-                check_out: state.checkOutDate,
+                ...buildStay(),
                 guest: {
                     first_name: data.firstName,
                     last_name: data.lastName,
@@ -437,30 +479,10 @@ function BookingCheckoutInner() {
                     id_type: 'passport',
                     id_number: 'PENDING'
                 },
-                rooms: state.rooms.map((room: any) => ({
-                    room_type_id: room.id,
-                    room_type_name: room.name,
-                    price_per_night: room.price_per_night || room.rate_options?.[0]?.price_per_night,
-                    total_price: room.total_price || room.rate_options?.[0]?.total_price,
-                    guests: state.guests,
-                    // Per-room occupancy the rate was priced for (search splits guests across rooms).
-                    adults: room.booking_adults ?? Math.max(1, Math.ceil((Number(state.guests) || 1) / Math.max(1, state.rooms.length))),
-                    children: room.booking_children ?? 0,
-                    rate_plan_id: room.rate_plan_id || room.rate_options?.[0]?.id,
-                    rate_plan_name: room.rate_plan_name || room.rate_options?.[0]?.name
-                })),
-                addons: state.addons ? state.addons.map(a => ({
-                    id: a.id,
-                    name: a.name,
-                    price: a.price
-                })) : [],
-                promo_code: appliedPromo || undefined,
                 special_requests: data.specialRequests,
                 payment_method: paymentMethod === 'property' ? 'pay_at_property' : 'online',
                 source: state.source === 'ai_agent' ? 'ai_agent' : undefined,
                 idempotency_key: idempotencyKeyRef.current,
-                redeem_points: redeemPointsActive ? redeemPointsAmount : undefined,
-                claimed_offer_ids: state.claimedOffers || [],
             };
 
             // First create the booking (priced authoritatively by the booking service)
@@ -617,7 +639,14 @@ function BookingCheckoutInner() {
                     title = "Booking Conflict";
                     description = detail || "Please go back and try again.";
                 }
-            } else if (status === 400) {
+            } else if (status === 403 && redeemPointsActive) {
+                // The email proof lasts 30 minutes; ask for a fresh code.
+                title = "Verify Your Email Again";
+                description = "Your email check has expired. Enter a new code to use your points.";
+                setRedeemPointsActive(false);
+                setPointsBalance(0);
+                setLoyaltyVerify('offer');
+            } else if (status === 400 || status === 422) {
                 title = "Invalid Details";
                 description = detail || "Please check your booking details and try again.";
             } else if (status === 500) {
@@ -719,8 +748,11 @@ function BookingCheckoutInner() {
     const taxAmount = roomTaxAmount + addonTaxAmount;
     const totalBeforeDiscount = (roomTaxType === 'exclusive' ? (state?.totalRoomPrice ?? 0) + roomTaxAmount : (state?.totalRoomPrice ?? 0)) +
                                 (addonTaxType === 'exclusive' ? addonsTotal + addonTaxAmount : addonsTotal);
-    const pointsDiscount = redeemPointsActive ? Math.min(redeemPointsAmount, totalBeforeDiscount - discountAmount) : 0;
-    const finalTotal = totalBeforeDiscount - discountAmount - pointsDiscount;
+    // The server's quote decides; the local sum only bridges the moment it loads.
+    const shownDiscount = quote ? quote.discount_amount : discountAmount;
+    const pointsWorth = Math.max(0, Math.min(pointsBalance * pointValue, totalBeforeDiscount - shownDiscount));
+    const pointsDiscount = !redeemPointsActive ? 0 : quote ? quote.points_discount : pointsWorth;
+    const finalTotal = quote ? quote.total_amount : totalBeforeDiscount - shownDiscount - pointsDiscount;
 
     const handleApplyPromo = async (codeToApply?: string) => {
         const code = codeToApply || promoCode;
@@ -733,7 +765,8 @@ function BookingCheckoutInner() {
             const res = await apiClient.post<{ valid: boolean, discount: number, message: string }>('/promos/validate', {
                 code: code,
                 hotel_id: room?.hotel_id,
-                booking_amount: totalBeforeDiscount
+                booking_amount: totalBeforeDiscount,
+                nights: Math.round(nights)
             });
 
             if (res.valid) {
@@ -783,18 +816,21 @@ function BookingCheckoutInner() {
     const themeColor = getNormalizedColor(hotel?.primary_color);
 
     const ctx = useMemo(() => ({
-        hotelSlug: hotelSlug as string, hotel, room, state, setState, register, formState, getNormalizedColor, themeColor, handleEmailBlur, allAddons, currentAddons: state?.addons || [], handleToggleAddon, formatCurrency, roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName, promoCode, setPromoCode, promoMessage, handleApplyPromo, clearPromo, isValidating, discountAmount, finalTotal, isSubmitting, paymentMethod, setPaymentMethod, handleCheckout: onSubmit, handleSubmit, nights, hotelPaymentMode, roomsTotal: subtotalAmount - (state?.addons ? state.addons.reduce((sum: number, a: any) => sum + a.price, 0) : 0), addonsTotal: state?.addons ? state.addons.reduce((sum: number, a: any) => sum + a.price, 0) : 0,
+        hotelSlug: hotelSlug as string, hotel, room, state, setState, register, formState, getNormalizedColor, themeColor, handleEmailBlur, allAddons, currentAddons: state?.addons || [], handleToggleAddon, formatCurrency, roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName, promoCode, setPromoCode, promoMessage, handleApplyPromo, clearPromo, isValidating, discountAmount: shownDiscount, discountName: appliedPromo ? 'Promo code' : discountLabel(quote), finalTotal, isSubmitting, paymentMethod, setPaymentMethod, handleCheckout: onSubmit, handleSubmit, nights, hotelPaymentMode, roomsTotal: subtotalAmount - (state?.addons ? state.addons.reduce((sum: number, a: any) => sum + a.price, 0) : 0), addonsTotal: state?.addons ? state.addons.reduce((sum: number, a: any) => sum + a.price, 0) : 0,
         appliedRoomTaxRate, roomTaxCalculationMethod, roomTaxAmount, addonTaxRate, addonTaxAmount, appliedPromo, setAppliedPromo, setDiscountAmount,
-        pointsBalance, setPointsBalance, redeemPointsActive, setRedeemPointsActive, redeemPointsAmount, setRedeemPointsAmount,
+        pointsBalance, pointsWorth, pointsDiscount, redeemPointsActive, setRedeemPointsActive,
+        loyaltyVerify, setLoyaltyVerify, loyaltyHotelId, loyaltyEmail: loyaltyEmailRef.current,
+        loyaltyProgramName: loyaltyProgram.name, onLoyaltyVerified: () => loadLoyalty(loyaltyEmailRef.current),
         handleOpenDateChange
     }), [
         hotelSlug, hotel, room, state, register, formState, themeColor, allAddons,
         roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName,
-        promoCode, promoMessage, isValidating, discountAmount, finalTotal,
+        promoCode, promoMessage, isValidating, shownDiscount, quote, finalTotal,
         isSubmitting, paymentMethod, nights, hotelPaymentMode,
         appliedRoomTaxRate, roomTaxCalculationMethod, roomTaxAmount,
         addonTaxRate, addonTaxAmount, appliedPromo,
-        pointsBalance, redeemPointsActive, redeemPointsAmount,
+        pointsBalance, pointsWorth, pointsDiscount, redeemPointsActive,
+        loyaltyVerify, loyaltyHotelId, loyaltyProgram.name,
         handleOpenDateChange
     ]);
 

@@ -159,6 +159,10 @@ class EmailService:
             reply_to=reply_to_email, custom_client=custom_client
         )
 
+    async def send_hotel_email(self, hotel_settings: dict, to_email: str, subject: str, html_content: str) -> bool:
+        """Send one email with the hotel's own mail settings. True when accepted."""
+        return bool(await self._dispatch_hotel_email(hotel_settings or {}, [to_email], subject, html_content))
+
     async def send_guest_booking_confirmation(
         self, guest_email, guest_name, booking_number, check_in, check_out, total_amount, hotel_settings=None
     ):

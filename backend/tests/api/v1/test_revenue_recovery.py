@@ -7,6 +7,7 @@ real email/WhatsApp goes out and the test asserts on sweep bookkeeping.
 import uuid
 from datetime import datetime, timedelta, date
 
+import httpx
 import pytest
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -33,13 +34,16 @@ async def _make_hotel(recovery_enabled: bool) -> Hotel:
 
 
 async def _make_abandoned_booking(hotel_id: str, *, age_minutes: int = 60,
-                                   status=BookingStatus.PENDING, paid: float = 0.0) -> Booking:
+                                   status=BookingStatus.PENDING, paid: float = 0.0,
+                                   refund_status: str = "none", email: str = "",
+                                   check_in: date | None = None) -> Booking:
+    check_in = check_in or date.today() + timedelta(days=30)
     guest = Guest(
         id=str(uuid.uuid4()),
         hotel_id=hotel_id,
         first_name="Asha",
         last_name="Guest",
-        email=f"asha-{uuid.uuid4().hex[:6]}@example.com",
+        email=email or f"asha-{uuid.uuid4().hex[:6]}@example.com",
         phone="+919999999999",
     )
     booking = Booking(
@@ -47,12 +51,13 @@ async def _make_abandoned_booking(hotel_id: str, *, age_minutes: int = 60,
         hotel_id=hotel_id,
         guest_id=guest.id,
         booking_number=f"BK{uuid.uuid4().hex[:10]}",
-        check_in=date(2026, 7, 1),
-        check_out=date(2026, 7, 4),
+        check_in=check_in,
+        check_out=check_in + timedelta(days=3),
+        refund_status=refund_status,
         status=status,
         total_amount=6000.0,
         paid_amount=paid,
-        rooms=[{"room_type_id": "x", "price": 6000}],
+        rooms=[{"room_type_id": "x", "price": 6000, "guests": 2, "children": 1}],
         created_at=datetime.utcnow() - timedelta(minutes=age_minutes),
     )
     async with AsyncSession(engine) as s:
@@ -66,6 +71,9 @@ async def _make_abandoned_booking(hotel_id: str, *, age_minutes: int = 60,
 async def _get_booking(booking_id: str) -> Booking:
     async with AsyncSession(engine) as s:
         return await s.get(Booking, booking_id)
+
+
+_REAL_EMAIL, _REAL_WHATSAPP = recovery._send_recovery_email, recovery._send_recovery_whatsapp
 
 
 @pytest.fixture(autouse=True)
@@ -142,6 +150,62 @@ class TestRecoverySweep:
 
         result = await recovery.run_abandoned_recovery(hotel_id=hotel.id)
         assert result["nudged"] == 0
+
+
+    async def test_released_hold_is_swept(self, _stub_senders):
+        """The booking service cancels an unpaid hold as 'expired' before the sweep runs."""
+        hotel = await _make_hotel(recovery_enabled=True)
+        await _make_abandoned_booking(hotel.id, status=BookingStatus.CANCELLED, refund_status="expired")
+        await _make_abandoned_booking(hotel.id, status=BookingStatus.CANCELLED)  # guest cancelled
+        assert (await recovery.run_abandoned_recovery(hotel_id=hotel.id))["nudged"] == 1
+
+    async def test_guest_who_booked_or_retried_is_not_spammed(self, _stub_senders):
+        hotel = await _make_hotel(recovery_enabled=True)
+        await _make_abandoned_booking(hotel.id, email="Done@example.com", age_minutes=90)
+        await _make_abandoned_booking(hotel.id, email="done@example.com", status=BookingStatus.CONFIRMED)
+        await _make_abandoned_booking(hotel.id, email="twice@example.com", age_minutes=90)
+        await _make_abandoned_booking(hotel.id, email="twice@example.com", age_minutes=60)
+        await _make_abandoned_booking(hotel.id, check_in=date.today() - timedelta(days=2))
+        assert (await recovery.run_abandoned_recovery(hotel_id=hotel.id))["nudged"] == 1
+        assert _stub_senders["email"] == 1
+        assert (await recovery.run_abandoned_recovery(hotel_id=hotel.id))["nudged"] == 0
+
+
+class TestRecoverySenders:
+    async def test_email_uses_hotel_mail_and_links_to_the_same_search(self, monkeypatch):
+        from app.services.email_service import EmailService
+        sent = []
+
+        async def fake_dispatch(self, settings, to, subject, html, cc_emails=None):
+            sent.append((to, html))
+            return len(sent) == 1
+
+        monkeypatch.setattr(EmailService, "_dispatch_hotel_email", fake_dispatch)
+        hotel = await _make_hotel(recovery_enabled=True)
+        booking = await _make_abandoned_booking(hotel.id)
+        guest = Guest(hotel_id=hotel.id, first_name="<b>A</b>", last_name="G", email="a@example.com", phone="1")
+
+        assert await _REAL_EMAIL(guest, hotel, booking) is True
+        assert sent[0][0] == ["a@example.com"]
+        assert f"app.staybooker.ai/book/{hotel.slug}/rooms?check_in={booking.check_in}" in sent[0][1]
+        assert "adults=2" in sent[0][1] and "children=1" in sent[0][1]
+        assert "<b>A</b>" not in sent[0][1]
+        assert await _REAL_EMAIL(guest, hotel, booking) is False  # provider refused it
+
+    @pytest.mark.parametrize("status,expected", [(200, True), (400, False)])
+    async def test_whatsapp_only_counts_accepted_messages(self, monkeypatch, status, expected):
+        class FakeClient:
+            def __init__(self, **_): pass
+            async def __aenter__(self): return self
+            async def __aexit__(self, *_): return False
+            async def post(self, *_, **__): return httpx.Response(status)
+
+        monkeypatch.setattr(recovery.httpx, "AsyncClient", FakeClient)
+        hotel = await _make_hotel(recovery_enabled=True)
+        booking = await _make_abandoned_booking(hotel.id)
+        hotel.settings = {"whatsapp_api_key": "k", "whatsapp_phone_number_id": "1"}
+        guest = Guest(hotel_id=hotel.id, first_name="A", last_name="G", email="a@example.com", phone="+91 99999 99999")
+        assert await _REAL_WHATSAPP(guest, hotel, booking) is expected
 
 
 class TestRecoveryEndpoints:

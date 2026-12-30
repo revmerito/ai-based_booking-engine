@@ -55,9 +55,9 @@ describe("public booking client (native Go)", () => {
     expect(calls.some((c) => c.url === "/api/v1/public/bookings")).toBe(true);
   });
 
-  it("treats an unverified loyalty lookup as a first-time guest", async () => {
+  it("hides rewards until the guest proves the email", async () => {
     const { client } = await load(() => json({ detail: "Verify your guest email to continue" }, 403));
-    await expect(client.postLoyaltyCheck({ email: "asha@example.com", hotel_id: "h1" })).resolves.toMatchObject({ is_repeat_guest: false, points_balance: 0 });
+    await expect(client.postLoyaltyCheck({ email: "asha@example.com", hotel_id: "h1" })).resolves.toMatchObject({ is_repeat_guest: false, points_balance: 0, needs_verification: true });
   });
 
   it("asks for email proof when cancelling from another browser", async () => {

@@ -114,8 +114,8 @@ export async function postLoyaltyOffers<T = any>(body: { hotel_id: string; room_
 
 /**
  * POST /loyalty-check. Go only reveals a wallet after the guest proves the
- * email with a code; an unverified guest gets the same "no rewards" answer the
- * UI already handles for first-time guests.
+ * email with a code; until then the answer carries `needs_verification` and no
+ * rewards, for new and returning guests alike.
  */
 export async function postLoyaltyCheck(body: { email: string; hotel_id: string }, currency?: string): Promise<any> {
     if ((await publicBookingMode()) !== 'go') return apiClient.post<any>('/public/loyalty-check', body);
@@ -127,12 +127,12 @@ export async function postLoyaltyCheck(body: { email: string; hotel_id: string }
             points_balance: res?.points_enabled ? res.points_balance || 0 : 0,
             coupon_code: coupon?.code || null,
             discount_text: coupon
-                ? coupon.discount_type === 'percentage' ? `${coupon.discount_value}% off` : `${formatMoney(coupon.discount_value, currency, 0)} off`
+                ? coupon.discount_type === 'free_night' ? '1 free night' : coupon.discount_type === 'percentage' ? `${coupon.discount_value}% off` : `${formatMoney(coupon.discount_value, currency, 0)} off`
                 : null,
         };
     } catch (err) {
         if (err instanceof ApiClientError && err.status === 403) {
-            return { is_repeat_guest: false, message: '', points_balance: 0 };
+            return { is_repeat_guest: false, message: '', points_balance: 0, needs_verification: true };
         }
         throw err;
     }
@@ -183,8 +183,35 @@ export async function createPublicBooking<T = any>(payload: any, opts: CreateBoo
         });
     }
 
-    const request = {
-        hotel_slug: opts.hotelSlug,
+    const request = toGoRequest(payload, opts.hotelSlug);
+    const quote = await goPost<StayQuote>('/quotes', request);
+    const quoted = Number(quote.total_amount) || 0;
+    const accepted = opts.acceptedTotal != null && Math.abs(opts.acceptedTotal - quoted) < 0.01;
+    if (!accepted && Math.abs(quoted - opts.displayedTotal) >= 1) {
+        throw new PriceChangedError(quoted);
+    }
+    return goPost<T>('/bookings', { ...request, expected_total: quoted }, { 'Idempotency-Key': opts.idempotencyKey });
+}
+
+/** The server's price for a stay, before booking it. */
+export interface StayQuote {
+    total_amount: number;
+    discount_amount: number;
+    /** Code behind the discount; `STAY_OFFER_<id>` for a stay offer. */
+    promo_code: string;
+    points_used: number;
+    points_discount: number;
+}
+
+/** Prices a stay without booking it. Null when Go is not serving this site. */
+export async function quotePublicBooking(payload: any, hotelSlug: string): Promise<StayQuote | null> {
+    if ((await publicBookingMode()) !== 'go') return null;
+    return goPost<StayQuote>('/quotes', toGoRequest(payload, hotelSlug));
+}
+
+function toGoRequest(payload: any, hotelSlug: string) {
+    return {
+        hotel_slug: hotelSlug,
         check_in: toDateOnly(payload.check_in),
         check_out: toDateOnly(payload.check_out),
         guest: payload.guest,
@@ -206,14 +233,6 @@ export async function createPublicBooking<T = any>(payload: any, opts: CreateBoo
         redeem_points: Number(payload.redeem_points) || 0,
         claimed_offer_ids: payload.claimed_offer_ids || [],
     };
-
-    const quote = await goPost<{ total_amount: number }>('/quotes', request);
-    const quoted = Number(quote.total_amount) || 0;
-    const accepted = opts.acceptedTotal != null && Math.abs(opts.acceptedTotal - quoted) < 0.01;
-    if (!accepted && Math.abs(quoted - opts.displayedTotal) >= 1) {
-        throw new PriceChangedError(quoted);
-    }
-    return goPost<T>('/bookings', { ...request, expected_total: quoted }, { 'Idempotency-Key': opts.idempotencyKey });
 }
 
 /** Creates (or returns the existing) Razorpay order for a pending booking. */

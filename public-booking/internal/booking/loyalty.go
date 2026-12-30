@@ -4,10 +4,43 @@ import (
 	"context"
 	"crypto/rand"
 	"fmt"
+	"sort"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
+
+// programMilestones returns a program's rewards, lowest booking count first.
+func programMilestones(p object) []object {
+	result := make([]object, 0)
+	items, _ := p["milestones"].([]any)
+	for _, item := range items {
+		if m, ok := item.(map[string]any); ok && num(m, "milestone_bookings", 0) > 0 {
+			result = append(result, m)
+		}
+	}
+	if len(items) == 0 && num(p, "milestone_bookings", 0) > 0 {
+		result = append(result, object{"milestone_bookings": num(p, "milestone_bookings", 0), "reward_type": str(p, "reward_type", "percentage"), "reward_value": num(p, "reward_value", 10), "reward_description": p["reward_description"]})
+	}
+	sort.SliceStable(result, func(i, j int) bool {
+		return num(result[i], "milestone_bookings", 0) < num(result[j], "milestone_bookings", 0)
+	})
+	return result
+}
+
+// rewardLabel is the guest-facing text of a stay offer or loyalty reward.
+func rewardLabel(kind string, value float64, currency string) string {
+	switch kind {
+	case "free_night":
+		return "1 free night"
+	case "fixed_amount":
+		if currency == "INR" {
+			return "₹" + fmtNum(value) + " off"
+		}
+		return currency + " " + fmtNum(value) + " off"
+	}
+	return fmtNum(value) + "% off"
+}
 
 func awardLoyalty(ctx context.Context, tx pgx.Tx, id string) error {
 	b, err := one(ctx, tx, `SELECT jsonb_build_object('hotel_id',h.id,'chain_id',h.chain_id,'email',g.email,'total',b.total_amount,'rooms',b.rooms) FROM bookings b JOIN hotels h ON h.id=b.hotel_id JOIN guests g ON g.id=b.guest_id WHERE b.id=$1`, id)
@@ -63,19 +96,13 @@ func awardLoyalty(ctx context.Context, tx pgx.Tx, id string) error {
 	if _, err = tx.Exec(ctx, `UPDATE bookings SET loyalty_points_earned=$2 WHERE id=$1`, id, points); err != nil {
 		return err
 	}
-	milestones, _ := p["milestones"].([]any)
-	if len(milestones) == 0 && num(p, "milestone_bookings", 0) > 0 {
-		milestones = []any{object{"milestone_bookings": num(p, "milestone_bookings", 0), "reward_type": str(p, "reward_type", "percentage"), "reward_value": num(p, "reward_value", 10)}}
-	}
-	for _, item := range milestones {
-		m, ok := item.(map[string]any)
-		if !ok || int(num(m, "milestone_bookings", 0)) != completed {
+	for _, m := range programMilestones(p) {
+		if int(num(m, "milestone_bookings", 0)) != completed {
 			continue
 		}
 		kind, value := str(m, "reward_type", "percentage"), num(m, "reward_value", 10)
 		if kind == "free_night" {
-			kind = "percentage"
-			value = 100
+			value = 1 // one night's share of the stay, priced when the coupon is used
 		}
 		code := "LOYAL-" + strings.ToUpper(rand.Text()[:12]) + fmt.Sprintf("-%d", completed)
 		_, err = tx.Exec(ctx, `INSERT INTO promo_codes(id,hotel_id,chain_id,code,description,discount_type,discount_value,start_date,end_date,max_usage,current_usage,is_active,auto_apply,created_at) VALUES($1,$2,NULLIF($3,''),$4,$5,$6,$7,CURRENT_DATE,CURRENT_DATE+180,1,0,true,false,now())`, rand.Text(), str(b, "hotel_id", ""), str(b, "chain_id", ""), code, "Loyalty reward for "+email, kind, value)

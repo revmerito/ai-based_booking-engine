@@ -70,6 +70,7 @@ class ValidatePromoRequest(BaseModel):
     code: str
     hotel_id: str
     booking_amount: float
+    nights: int = 0  # needed to price a "free_night" reward
 
 from app.core.utils.limiter import limiter
 from fastapi import Request
@@ -125,6 +126,8 @@ async def validate_promo(
     discount = 0.0
     if promo.discount_type == "percentage":
         discount = (booking_amount * promo.discount_value) / 100
+    elif promo.discount_type == "free_night":
+        discount = booking_amount / payload.nights if payload.nights > 0 else 0.0
     else:
         discount = promo.discount_value
         

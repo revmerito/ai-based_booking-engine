@@ -9,9 +9,10 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Loader2, ArrowRight, MapPin, Sparkles, ShieldCheck, Info } from 'lucide-react';
 import { cn } from '@/core/lib/utils';
+import { EmailCodeForm } from '@/guest_booking/components/public/EmailCodeForm';
 
 export function CheckoutSummary() {
-    const { hotel, room, state, getNormalizedColor, themeColor, formatCurrency, roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName, promoCode, setPromoCode, promoMessage, handleApplyPromo, clearPromo, isValidating, discountAmount, finalTotal, isSubmitting, nights, roomsTotal, addonsTotal, appliedRoomTaxRate, roomTaxCalculationMethod, roomTaxAmount, addonTaxRate, addonTaxAmount, appliedPromo, pointsBalance = 0, setPointsBalance, redeemPointsActive = false, setRedeemPointsActive, handleOpenDateChange } = useBookingCheckout();
+    const { hotel, room, state, getNormalizedColor, themeColor, formatCurrency, roomTaxType, addonTaxType, subtotalAmount, taxAmount, taxName, promoCode, setPromoCode, promoMessage, handleApplyPromo, clearPromo, isValidating, discountAmount, finalTotal, isSubmitting, nights, roomsTotal, addonsTotal, appliedRoomTaxRate, roomTaxCalculationMethod, roomTaxAmount, addonTaxRate, addonTaxAmount, appliedPromo, discountName = 'Promo code', pointsBalance = 0, pointsWorth = 0, pointsDiscount = 0, loyaltyVerify, setLoyaltyVerify, loyaltyHotelId = '', loyaltyEmail = '', loyaltyProgramName, onLoyaltyVerified, redeemPointsActive = false, setRedeemPointsActive, handleOpenDateChange } = useBookingCheckout();
     
     return (
                     <div className="lg:sticky lg:top-8 h-fit animate-enter" style={{ animationDelay: '0.1s' }}>
@@ -159,6 +160,26 @@ export function CheckoutSummary() {
                                 </div>
                                 )}
 
+                                {/* Rewards stay hidden until the guest proves the email */}
+                                {loyaltyVerify && (
+                                    <div className="bg-amber-50/60 rounded-2xl border border-amber-200/60 p-4 space-y-3">
+                                        <div className="flex items-center gap-2">
+                                            <Sparkles className="w-4 h-4 text-amber-500" />
+                                            <span className="text-xs font-black text-slate-800">{loyaltyProgramName}</span>
+                                        </div>
+                                        {loyaltyVerify === 'offer' ? (
+                                            <>
+                                                <p className="text-xs text-slate-600">Booked with us before? Verify your email to see your points and rewards.</p>
+                                                <Button type="button" size="sm" variant="outline" className="rounded-xl font-bold" onClick={() => setLoyaltyVerify?.('code')}>
+                                                    Email me a code
+                                                </Button>
+                                            </>
+                                        ) : (
+                                            <EmailCodeForm hotelId={loyaltyHotelId} email={loyaltyEmail} onVerified={() => onLoyaltyVerified?.()} />
+                                        )}
+                                    </div>
+                                )}
+
                                 {/* Loyalty Points Redemption */}
                                 {pointsBalance > 0 && (
                                     <div className="bg-gradient-to-br from-amber-50/50 to-orange-50/30 rounded-2xl border border-amber-200/60 p-4 space-y-3 shadow-inner">
@@ -180,7 +201,7 @@ export function CheckoutSummary() {
                                                 className="w-4.5 h-4.5 accent-amber-600 cursor-pointer rounded"
                                             />
                                             <label htmlFor="redeemPoints" className="text-xs font-bold text-slate-700 cursor-pointer select-none">
-                                                Redeem {pointsBalance} points to save {formatCurrency(pointsBalance)}
+                                                Use my points to save {formatCurrency(pointsWorth)}
                                             </label>
                                         </div>
                                     </div>
@@ -201,16 +222,16 @@ export function CheckoutSummary() {
                                                     : `Incl. ${formatCurrency(taxAmount)}`}
                                             </span>
                                         </div>
-                                        {appliedPromo && (
+                                        {(appliedPromo || discountAmount > 0) && (
                                             <div className="flex justify-between items-center text-green-600 font-bold animate-in fade-in slide-in-from-top-1">
-                                                <span className="text-xs uppercase tracking-widest">Promo code</span>
+                                                <span className="text-xs uppercase tracking-widest">{discountName}</span>
                                                 <span className="text-sm">-{formatCurrency(discountAmount)}</span>
                                             </div>
                                         )}
                                         {redeemPointsActive && (
                                             <div className="flex justify-between items-center text-amber-600 font-bold animate-in fade-in slide-in-from-top-1">
                                                 <span className="text-xs uppercase tracking-widest">Points Redeemed</span>
-                                                <span className="text-sm">-{formatCurrency(pointsBalance)}</span>
+                                                <span className="text-sm">-{formatCurrency(pointsDiscount)}</span>
                                             </div>
                                         )}
                                     </div>

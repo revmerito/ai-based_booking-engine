@@ -92,10 +92,9 @@ async def _update_guest_loyalty(
         if just_hit_milestone:
             code = f"LOYAL-{secrets.token_hex(4).upper()}-{loyal.total_completed_bookings}"
             r_type = just_hit_milestone.get("reward_type", "percentage")
-            disc_type = "percentage" if r_type == "percentage" else "fixed_amount"
-            disc_value = just_hit_milestone.get("reward_value", 10.0) if r_type != "free_night" else 100.0
-            if r_type == "free_night":
-                disc_type = "percentage"
+            # "free_night" takes one night's share off the stay, not the whole bill.
+            disc_type = r_type if r_type in ("percentage", "free_night") else "fixed_amount"
+            disc_value = just_hit_milestone.get("reward_value", 10.0) if r_type != "free_night" else 1.0
 
             reward_desc = just_hit_milestone.get("reward_description") or program.program_name
             session.add(PromoCode(

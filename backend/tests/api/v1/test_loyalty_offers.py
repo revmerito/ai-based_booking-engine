@@ -96,6 +96,19 @@ class TestOfferCrud:
         assert r.status_code == 200
         assert r.json()["min_nights"] == 7
 
+    async def test_update_can_go_back_to_all_rooms(self, auth_client: AsyncClient, seeded_hotel):
+        async with AsyncSession(engine) as s:
+            room_id = str(uuid.uuid4())
+            room = RoomType(id=room_id, hotel_id=seeded_hotel.id, name="Offer Room", base_price=1000)
+            s.add(room)
+            await s.commit()
+        created = (await auth_client.post("/api/v1/loyalty/offers", json={
+            "min_nights": 5, "reward_type": "percentage", "reward_value": 10, "room_type_id": room_id})).json()
+        url = f"/api/v1/loyalty/offers/{created['id']}"
+        assert (await auth_client.put(url, json={"is_active": False})).json()["room_type_id"] == room_id
+        assert (await auth_client.put(url, json={"room_type_id": None})).json()["room_type_id"] is None
+        assert (await auth_client.put(url, json={"min_nights": 5, "nudge_from_nights": 5})).status_code == 400
+
     async def test_update_missing_offer_404(self, auth_client: AsyncClient):
         r = await auth_client.put(f"/api/v1/loyalty/offers/{uuid.uuid4()}", json={"min_nights": 3})
         assert r.status_code == 404

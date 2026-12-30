@@ -2,6 +2,7 @@ package booking
 
 import (
 	"context"
+	"strconv"
 	"strings"
 
 	"github.com/jackc/pgx/v5"
@@ -95,22 +96,52 @@ func releasePromo(ctx context.Context, tx pgx.Tx, b object) error {
 	return err
 }
 
-// Offers returns the best eligible stay offer with its configured presentation.
+const defaultOfferMessage = "Book this room for {nights} nights to unlock {reward}!"
+
+// Offers returns the stay offer to show for a stay. For a room that is the best
+// offer it already earns (what the quote deducts), otherwise the nearest one it
+// can still reach. Without a room, the nearest reachable offer comes first.
 func (s *Service) Offers(ctx context.Context, id, room string, nights int) (object, error) {
 	h, err := loadHotel(ctx, s.pool, id)
 	if err != nil {
 		return nil, err
 	}
-	offers, err := objects(ctx, s.pool, `SELECT to_jsonb(o) FROM loyalty_offers o WHERE hotel_id=$1 AND is_active=true AND (room_type_id IS NULL OR room_type_id=$2) ORDER BY reward_value DESC,id`, h.ID, room)
+	offers, err := objects(ctx, s.pool, `SELECT to_jsonb(o)||jsonb_build_object('_base',r.base_price) FROM loyalty_offers o LEFT JOIN room_types r ON r.id=$2 AND r.hotel_id=$1 WHERE o.hotel_id=$1 AND o.is_active=true AND (o.room_type_id IS NULL OR o.room_type_id=$2) ORDER BY o.min_nights,o.id`, h.ID, room)
 	if err != nil {
 		return nil, err
 	}
+	var earned, next object
+	var best Money
 	for _, o := range offers {
-		minimum := int(num(o, "min_nights", 1))
-		if nights > 0 && nights < int(num(o, "nudge_from_nights", 1)) {
+		if minimum := int(num(o, "min_nights", 1)); nights < minimum {
+			if next == nil && (nights <= 0 || nights >= int(num(o, "nudge_from_nights", 1))) {
+				next = o
+			}
 			continue
 		}
-		return object{"has_offer": true, "needs_dates": nights <= 0, "offer_id": o["id"], "title": o["title"], "min_nights": minimum, "current_nights": nights, "nights_remaining": max(0, minimum-nights), "unlocked": nights >= minimum, "reward_type": o["reward_type"], "reward_value": o["reward_value"], "room_type_id": o["room_type_id"], "apply_mode": o["apply_mode"], "display_style": o["display_style"], "unlocked_message": o["unlocked_message"], "nudge_title": o["nudge_title"], "nudge_message": o["nudge_message"]}, nil
+		worth := discount(money(num(o, "_base", 0)*float64(nights)), str(o, "reward_type", ""), num(o, "reward_value", 0), nights)
+		if earned == nil || worth >= best {
+			earned, best = o, worth
+		}
 	}
-	return object{"has_offer": false}, nil
+	o := next
+	if o == nil || (room != "" && earned != nil) {
+		o = earned
+	}
+	if o == nil {
+		return object{"has_offer": false}, nil
+	}
+	minimum := int(num(o, "min_nights", 1))
+	remaining, unlocked := max(0, minimum-nights), nights >= minimum
+	label := rewardLabel(str(o, "reward_type", "percentage"), num(o, "reward_value", 0), str(h.Settings, "currency", "INR"))
+	fill := strings.NewReplacer("{nights}", strconv.Itoa(minimum), "{remaining}", strconv.Itoa(remaining), "{reward}", label)
+	card := str(o, "unlocked_message", defaultOfferMessage)
+	title, message := str(o, "nudge_title", "Stay a little longer!"), str(o, "nudge_message", "Stay {remaining} more night(s) and unlock {reward}!")
+	if unlocked {
+		title, message = "Offer unlocked! 🎉", "You've unlocked {reward} on this stay!"
+		if card == defaultOfferMessage {
+			card = message
+		}
+	}
+	return object{"has_offer": true, "needs_dates": nights <= 0, "offer_id": o["id"], "title": o["title"], "min_nights": minimum, "current_nights": nights, "nights_remaining": remaining, "unlocked": unlocked, "reward_type": o["reward_type"], "reward_value": o["reward_value"], "reward_label": label, "room_type_id": o["room_type_id"], "apply_mode": o["apply_mode"], "display_style": o["display_style"], "unlocked_message": fill.Replace(card), "nudge_title": fill.Replace(title), "nudge_message": fill.Replace(message)}, nil
 }
