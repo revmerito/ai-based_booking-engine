@@ -182,7 +182,9 @@ class BookingRead(BookingBase):
 
 
 class BookingUpdate(SQLModel):
-    """Booking status update"""
+    """Booking status, dates or notes update"""
+    check_in: Optional[date] = None
+    check_out: Optional[date] = None
     status: Optional[BookingStatus] = None
     paid_amount: Optional[float] = None
     special_requests: Optional[str] = None

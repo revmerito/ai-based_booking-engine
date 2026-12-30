@@ -33,5 +33,7 @@ def clear_availability_cache(hotel_id: str) -> None:
         redis_client.delete_pattern(f"public:calendar:{hotel_id}:*")
         redis_client.delete_pattern(f"analytics_dashboard:{hotel_id}:*")
         redis_client.delete_pattern(f"dashboard_stats:{hotel_id}:*")
+        redis_client.delete_pattern(f"dashboard_recent_bookings:{hotel_id}:*")
+        redis_client.delete_pattern(f"bookings:{hotel_id}:*")
     except Exception as e:
         logger.error(f"Failed clearing availability cache for hotel {hotel_id}: {e}")
