@@ -20,7 +20,9 @@ describe('ChainWidgetTab', () => {
     expect(await screen.findByText('Grand Two')).toBeInTheDocument();
     const link = 'https://app.example.com/book/chain/grand/widget';
     expect(screen.getByDisplayValue(link)).toBeInTheDocument();
-    expect(container.querySelector('pre')?.textContent).toContain(link);
+    const code = container.querySelector('pre')?.textContent;
+    expect(code).toContain('data-chain-slug="grand"');
+    expect(code).toContain('<script src="https://app.example.com/widget-v3.js" defer></script>');
     expect(container.innerHTML).not.toContain('widget-loader.js');
     vi.unstubAllGlobals();
   });

@@ -54,6 +54,7 @@ const BookingCancel = lazy(() => import("@/guest_booking/BookingCancel"));
 const BookingWidget = lazy(() => import("@/guest_booking/BookingWidget"));
 const ChainBookingWidget = lazy(() => import("@/guest_booking/ChainBookingWidget"));
 const ChatEmbed = lazy(() => import("@/guest_booking/ChatEmbed"));
+const ChainChatEmbed = lazy(() => import("@/guest_booking/ChainChatEmbed"));
 
 // Slim top progress bar — does NOT block the whole screen
 const PageLoader = () => <div className="page-progress" />;
@@ -154,6 +155,7 @@ const App = () => {
                     {/* Standalone Widget Routes */}
                     {/* Chain widget must be before :hotelSlug to avoid slug matching "chain" */}
                     <Route path="/book/chain/:chainSlug/widget" element={<ChainBookingWidget />} />
+                    <Route path="/book/chain/:chainSlug/chat" element={<ChainChatEmbed />} />
                     <Route path="/book/:hotelSlug/widget" element={<BookingWidget />} />
                     <Route path="/book/:hotelSlug/chat" element={<ChatEmbed />} />
 

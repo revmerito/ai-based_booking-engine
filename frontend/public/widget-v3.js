@@ -21,6 +21,10 @@
         var hotelSlug = config.hotelSlug
             || (container && container.getAttribute('data-hotel-slug'))
             || null;
+        // A brand with several hotels: the bar and the chat start with a hotel picker.
+        var chainSlug = config.chainSlug
+            || (container && container.getAttribute('data-chain-slug'))
+            || null;
         var frontendUrl = config.frontendUrl || SCRIPT_ORIGIN || window.location.origin;
         var widgetLayout = config.widgetLayout
             || (container && container.getAttribute('data-widget-layout'))
@@ -29,8 +33,8 @@
             config.primaryColor || (container && container.getAttribute('data-color'))
         );
 
-        if (!hotelSlug) {
-            console.error('Hotelier Widget: missing hotel slug — pass init({ hotelSlug }) or set data-hotel-slug on #hotelier-booking-widget');
+        if (!hotelSlug && !chainSlug) {
+            console.error('Hotelier Widget: missing hotel slug — pass init({ hotelSlug }) or init({ chainSlug }), or set data-hotel-slug / data-chain-slug on #hotelier-booking-widget');
             return;
         }
         if (booted) return;
@@ -53,23 +57,27 @@
         injectLoaderStyles();
 
         if (container) {
-            renderWidget(container, hotelSlug, frontendUrl, widgetOrigin, widgetLayout, primaryColor);
+            renderWidget(container, bookPath(hotelSlug, chainSlug), !!chainSlug, frontendUrl, widgetOrigin, widgetLayout);
         } else {
             console.warn('Hotelier Widget: #hotelier-booking-widget container not found — booking bar skipped, chat widget only');
         }
 
-        renderChatWidget(hotelSlug, frontendUrl, widgetOrigin, primaryColor);
+        renderChatWidget(bookPath(hotelSlug, chainSlug), frontendUrl, widgetOrigin, primaryColor);
+    }
+
+    function bookPath(hotelSlug, chainSlug) {
+        return chainSlug ? '/book/chain/' + encodeURIComponent(chainSlug) : '/book/' + encodeURIComponent(hotelSlug);
     }
 
     // Chat without the search bar (chat-loader.js).
     function initChat(config) {
         config = config || {};
-        if (!config.hotelSlug) return;
+        if (!config.hotelSlug && !config.chainSlug) return;
         var frontendUrl = config.frontendUrl || SCRIPT_ORIGIN || window.location.origin;
         var origin;
         try { origin = new URL(frontendUrl).origin; } catch (e) { origin = window.location.origin; }
         injectLoaderStyles();
-        renderChatWidget(config.hotelSlug, frontendUrl, origin, sanitizeColor(config.primaryColor));
+        renderChatWidget(bookPath(config.hotelSlug, config.chainSlug), frontendUrl, origin, sanitizeColor(config.primaryColor));
     }
 
     // Space a floating search bar takes at the bottom; the chat sits above it.
@@ -126,7 +134,7 @@
         return skel;
     }
 
-    function renderWidget(container, hotelSlug, frontendUrl, widgetOrigin, widgetLayout, primaryColor) {
+    function renderWidget(container, path, isChain, frontendUrl, widgetOrigin, widgetLayout) {
         if (container.getAttribute('data-hotelier-widget-ready') === '1') return;
         container.setAttribute('data-hotelier-widget-ready', '1');
 
@@ -134,6 +142,13 @@
         // apni asli content height (WIDGET_HEIGHT) bhejta rehta hai
         // FAR = compact rate badge, no calendar — stays 72 px always
         var barHeight = widgetLayout === 'classic' ? 360 : widgetLayout === 'minimal' ? 85 : widgetLayout === 'far' ? 72 : 110;
+        // Start close to the real height, so the page below doesn't jump on load:
+        // phones stack the fields, a chain adds the brand line and the hotel field.
+        var narrow = container.getBoundingClientRect().width < 640;
+        if (widgetLayout !== 'far' && widgetLayout !== 'classic') {
+            if (narrow) barHeight = isChain ? 365 : 264;
+            else if (isChain) barHeight = 160;
+        }
         // Provisional height while the calendar overlay opens, before the iframe
         // posts its real content height. Sized to fit a 2-month calendar + price
         // legend so the bottom rows aren't briefly clipped on open. Capped to the
@@ -154,7 +169,7 @@
         var skeleton = buildSkeleton(barHeight);
 
         var iframe = document.createElement('iframe');
-        iframe.src = frontendUrl + '/book/' + encodeURIComponent(hotelSlug) + '/widget';
+        iframe.src = frontendUrl + path + '/widget' + (isChain ? '?loader=1' : '');
         iframe.title = 'Hotel Booking Search';
         iframe.loading = 'eager';
         iframe.setAttribute('fetchpriority', 'high');
@@ -224,7 +239,7 @@
             if (!floating) return;
             // Open pickers need the whole screen; closed, stay small so the
             // host page keeps its clicks.
-            var width = Math.min(window.innerWidth, 944);
+            var width = Math.min(window.innerWidth, isChain ? 1200 : 944);
             spacer.style.height = '0px';
             iframe.style.zIndex = overlayOpen ? '2147483647' : '9999';
             iframe.style.width = overlayOpen ? '100%' : width + 'px';
@@ -245,7 +260,7 @@
             }
             if (overlayOpen) {
                 var top = parseFloat(iframe.style.top) || 0;
-                iframe.style.height = Math.min(contentHeight, viewportCap(top)) + 'px';
+                iframe.style.height = (settling ? contentHeight : Math.min(contentHeight, viewportCap(top))) + 'px';
                 // Spacer stays at its natural bar height so host page layout doesn't jump
                 spacer.style.height = barHeight + 'px';
             } else {
@@ -260,6 +275,24 @@
             iframe.style.left = rect.left + 'px';
             iframe.style.width = rect.width + 'px';
             applyHeights();
+        }
+
+        // A bar low on the screen leaves no room under it for the open picker:
+        // scroll the page up just enough. Until that is done the iframe keeps its
+        // full height, so the picker inside is laid out (and measured) unclipped.
+        var settling = false, settleTimer;
+        function settle() {
+            settling = true;
+            clearTimeout(settleTimer);
+            settleTimer = setTimeout(function () {
+                settling = false;
+                if (overlayOpen && !sheetOpen && !floating) applyHeights();
+            }, 1000);
+        }
+        function bringIntoView() {
+            var needed = Math.min(contentHeight, window.innerHeight - 24);
+            var hidden = spacer.getBoundingClientRect().top + needed + 12 - window.innerHeight;
+            if (hidden > 0) window.scrollBy({ top: hidden, behavior: 'smooth' });
         }
 
         // Phone date picker: the iframe covers the whole viewport so the
@@ -303,10 +336,12 @@
                 iframe.style.position = 'fixed';
                 iframe.style.zIndex = '2147483647';
                 contentHeight = Math.max(contentHeight, provisionalOpenHeight);
+                settle();
                 syncOverlayPosition();
                 window.addEventListener('scroll', syncOverlayPosition, true);
                 window.addEventListener('resize', syncOverlayPosition);
             } else {
+                settling = false;
                 window.removeEventListener('scroll', syncOverlayPosition, true);
                 window.removeEventListener('resize', syncOverlayPosition);
                 iframe.style.position = 'absolute';
@@ -345,6 +380,7 @@
                     contentHeight = Math.ceil(h);
                     barHeight = Math.ceil(bh);
                     if (floating) applyFloating(); else applyHeights();
+                    if (overlayOpen && settling && !sheetOpen && !floating) bringIntoView();
                 }
             } else if (data.type === 'RESIZE_OVERLAY') {
                 reveal();
@@ -368,11 +404,11 @@
         });
     }
 
-    function renderChatWidget(hotelSlug, frontendUrl, widgetOrigin, primaryColor) {
+    function renderChatWidget(path, frontendUrl, widgetOrigin, primaryColor) {
         if (!document.body) {
             // Script <head> mein async load hua aur body abhi parse nahi hui
             document.addEventListener('DOMContentLoaded', function () {
-                renderChatWidget(hotelSlug, frontendUrl, widgetOrigin, primaryColor);
+                renderChatWidget(path, frontendUrl, widgetOrigin, primaryColor);
             });
             return;
         }
@@ -481,7 +517,7 @@
             if (chatIframe) return;
             chatIframe = document.createElement('iframe');
             chatIframe.id = 'hotelier-chat-widget';
-            chatIframe.src = frontendUrl + '/book/' + encodeURIComponent(hotelSlug) + '/chat' + (isMobileView() ? '?layout=phone' : '');
+            chatIframe.src = frontendUrl + path + '/chat' + (isMobileView() ? '?layout=phone' : '');
             chatIframe.title = 'Hotel AI Concierge Chat';
             // Same isolation as the booking iframe — sandboxed to our own origin,
             // no access to the host page, no top-navigation hijack.
@@ -584,7 +620,7 @@
     function autoInit() {
         if (booted) return;
         var container = document.getElementById('hotelier-booking-widget');
-        if (container && container.getAttribute('data-hotel-slug')) init({});
+        if (container && (container.getAttribute('data-hotel-slug') || container.getAttribute('data-chain-slug'))) init({});
     }
     if (document.readyState === 'loading') {
         document.addEventListener('DOMContentLoaded', autoInit);
