@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
-import { Send, Bot, User, Loader2, ShieldAlert, Sparkles, BarChart3, RefreshCw, WifiOff, Menu, MessageSquarePlus, MessageSquare, Trash2, Pencil, Check, X } from 'lucide-react';
+import { Send, Bot, User, Loader2, ShieldAlert, Sparkles, BarChart3, RefreshCw, WifiOff, Menu, MessageSquarePlus, MessageSquare, Trash2, Pencil, Check, X, GraduationCap } from 'lucide-react';
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -16,6 +16,7 @@ import {
     XAxis, YAxis, CartesianGrid, Tooltip, Legend, ResponsiveContainer
 } from 'recharts';
 import { useMoney } from '@/core/hooks/useMoney';
+import { TeachAI } from './TeachAI';
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -356,7 +357,7 @@ const AnswerText = ({ text }: { text: string }) => (
 const AgentPage = () => {
     const { hotel } = useAuth();
     const [searchParams, setSearchParams] = useSearchParams();
-    const activeTab = (searchParams.get('tab') as 'chat' | 'usage') || 'chat';
+    const activeTab = (searchParams.get('tab') as 'chat' | 'teach' | 'usage') || 'chat';
     const setActiveTab = (tab: string) => setSearchParams({ tab });
     
     const [messages, setMessages] = useState<Message[]>([
@@ -749,6 +750,17 @@ const AgentPage = () => {
                                 Chat
                             </button>
                             <button
+                                onClick={() => setActiveTab('teach')}
+                                className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md transition-all ${
+                                    activeTab === 'teach'
+                                        ? 'bg-background text-foreground shadow-sm'
+                                        : 'text-muted-foreground hover:text-foreground'
+                                }`}
+                            >
+                                <GraduationCap size={13} />
+                                Teach AI
+                            </button>
+                            <button
                                 onClick={() => setActiveTab('usage')}
                                 className={`flex items-center gap-1.5 text-xs font-medium px-3 py-1.5 rounded-md transition-all ${
                                     activeTab === 'usage'
@@ -932,6 +944,8 @@ const AgentPage = () => {
                         </div>
                     </CardContent>
                 )}
+
+                {activeTab === 'teach' && <TeachAI />}
 
                 {/* ── Usage Tab ────────────────────────────────────────────── */}
                 {activeTab === 'usage' && (
