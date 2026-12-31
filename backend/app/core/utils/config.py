@@ -151,6 +151,9 @@ class Settings(BaseSettings):
     BREVO_SENDER_EMAIL: str = "noreply@staybooker.ai"
     BREVO_SENDER_NAME: str = "Staybooker"
     HOTEL_NOTIFICATION_EMAILS: str | None = None
+    # Who receives the forms on the StayBooker website
+    DEMO_REQUEST_EMAIL: str = "hello@revmerito.com"
+    PRIVACY_REQUEST_EMAIL: str = "support@staybooker.ai"
 
     # Redis Configuration (Support for Railway REDIS_URL)
     REDIS_URL: Optional[str] = None

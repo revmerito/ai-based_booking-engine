@@ -24,6 +24,7 @@
             }
         }
     </script>
+    <script src="theme.js"></script>
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -98,6 +99,7 @@
             transform: translateY(30px);              
         }
     </style>
+    <link rel="stylesheet" href="theme.css">
 </head>
 <body class="font-sans antialiased bg-darkBg text-white bg-grid relative selection:bg-accentCyan/30">
 
@@ -128,7 +130,7 @@
         </div>
     </section>
 
-    <!-- INTERACTIVE INTAKE FORM & TERMINAL FEED -->
+    <!-- Deletion request form, sent by forms.js -->
     <section class="py-6 pb-16 max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
         <div class="grid lg:grid-cols-12 gap-8 items-stretch max-w-6xl mx-auto">
             
@@ -139,58 +141,58 @@
                     Direct Data Deletion Portal
                 </h4>
 
+                <form class="space-y-4" data-send-to="deletion-request" data-email="support@staybooker.ai" data-done="Your request has reached our privacy team. We will write to your email to confirm it is you before deleting anything.">
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-[10px] text-slate-400 uppercase font-mono mb-1">Full Name</label>
-                        <input type="text" id="del-name" placeholder="Full Registered Name" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-xs focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
+                        <label for="del-name" class="block text-[10px] text-slate-400 uppercase font-mono mb-1">Full Name</label>
+                        <input type="text" id="del-name" name="name" required maxlength="100" autocomplete="name" placeholder="Full Registered Name" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-xs focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
                     </div>
                     <div>
-                        <label class="block text-[10px] text-slate-400 uppercase font-mono mb-1">Registered Email Address</label>
-                        <input type="email" id="del-email" placeholder="email@domain.com" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-xs focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
+                        <label for="del-email" class="block text-[10px] text-slate-400 uppercase font-mono mb-1">Registered Email Address</label>
+                        <input type="email" id="del-email" name="email" required maxlength="200" autocomplete="email" placeholder="email@domain.com" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-xs focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
                     </div>
                 </div>
 
                 <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
                     <div>
-                        <label class="block text-[10px] text-slate-400 uppercase font-mono mb-1">Mobile Number (Optional)</label>
-                        <input type="text" id="del-phone" placeholder="+1 (555) 000-0000" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-xs focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
+                        <label for="del-phone" class="block text-[10px] text-slate-400 uppercase font-mono mb-1">Mobile Number (Optional)</label>
+                        <input type="text" id="del-phone" name="phone" maxlength="30" autocomplete="tel" placeholder="+1 (555) 000-0000" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-xs focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
                     </div>
                     <div>
-                        <label class="block text-[10px] text-slate-400 uppercase font-mono mb-1">Booking Reference (Optional)</label>
-                        <input type="text" id="del-ref" placeholder="Reference Number" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-xs focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
+                        <label for="del-ref" class="block text-[10px] text-slate-400 uppercase font-mono mb-1">Booking Reference (Optional)</label>
+                        <input type="text" id="del-ref" name="booking_reference" maxlength="100" placeholder="Reference Number" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-xs focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
                     </div>
                 </div>
 
                 <div>
-                    <label class="block text-[10px] text-slate-400 uppercase font-mono mb-1">Request Details & Focus Parameters</label>
-                    <textarea id="del-statement" rows="3" placeholder="Please specify if you want specific records or full account structures purged..." class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-xs focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors resize-none"></textarea>
+                    <label for="del-statement" class="block text-[10px] text-slate-400 uppercase font-mono mb-1">What should we delete?</label>
+                    <textarea id="del-statement" name="details" maxlength="3000" rows="3" placeholder="For example: my whole account, or one booking" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-xs focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors resize-none"></textarea>
                 </div>
 
                 <div class="flex items-start gap-3 bg-white/[0.02] border border-white/5 p-4 rounded-xl">
-                    <input type="checkbox" id="del-consent" class="mt-0.5 rounded border-white/10 bg-white/5 text-accentCyan focus:ring-accentCyan/50 cursor-pointer">
+                    <input type="checkbox" id="del-consent" name="consent" value="yes" required class="mt-0.5 rounded border-white/10 bg-white/5 text-accentCyan focus:ring-accentCyan/50 cursor-pointer">
                     <label for="del-consent" class="text-[10px] text-slate-400 leading-normal cursor-pointer">
                         I confirm that I am the authorized owner of this account data, and understand that account deletion is permanent and irreversible.
                     </label>
                 </div>
 
-                <button onclick="transmitDeletionPayload()" class="w-full py-4 rounded-xl bg-gradient-to-r from-primaryBlue to-accentCyan text-white font-bold text-xs uppercase tracking-wide shadow-lg shadow-red-500/20 hover:shadow-red-500/40 transition-all duration-300">
-                    Submit Purge Request
+                <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden">
+                <button type="submit" class="disabled:opacity-60 w-full py-4 rounded-xl bg-gradient-to-r from-primaryBlue to-accentCyan text-white font-bold text-xs uppercase tracking-wide shadow-lg shadow-red-500/20 hover:shadow-red-500/40 transition-all duration-300">
+                    Send Deletion Request
                 </button>
+                <p class="form-status text-sm text-slate-300" role="status"></p>
+                </form>
             </div>
 
             <!-- Right Panel: Compliance Operational Feedback -->
             <div class="lg:col-span-5 glass-panel p-6 sm:p-8 rounded-3xl border border-white/10 text-left flex flex-col justify-between reveal-up">
                 <div class="space-y-4">
-                    <h4 class="text-xs font-semibold uppercase text-slate-400 font-mono border-b border-white/5 pb-2">Verification Operations Log</h4>
-                    <p class="text-xs text-slate-400 leading-relaxed">
-                        StayBooker requires immediate structural verification. Your submission details trigger automatic routing protocols directly to our security pipeline.
-                    </p>
-                </div>
-
-                <!-- Simulation Output Panel -->
-                <div class="bg-black/60 border border-white/10 p-4 rounded-xl font-mono text-[10px] text-slate-400 space-y-2 mt-4" id="purge-terminal">
-                    <div class="text-slate-600">[14:22:04] Operations pipeline initialized...</div>
-                    <div class="text-slate-500">[14:22:05] Idle. Ready for dynamic data allocation.</div>
+                    <h4 class="text-xs font-semibold uppercase text-slate-400 font-mono border-b border-white/5 pb-2">What happens next</h4>
+                    <ol class="list-decimal pl-4 space-y-3 text-sm text-slate-300 leading-relaxed">
+                        <li>Your request goes to our privacy team by email.</li>
+                        <li>We write to your registered email address to confirm it is you.</li>
+                        <li>We delete the data and tell you when it is done.</li>
+                    </ol>
                 </div>
 
                 <div class="pt-4 border-t border-white/5 mt-4 text-[10px] text-slate-500">
@@ -501,7 +503,7 @@
                     </p>
                     <div class="p-5 bg-white/[0.02] border border-white/5 rounded-2xl text-xs sm:text-sm text-slate-400 space-y-1.5 font-mono">
                         <p class="text-white font-bold font-sans">Transinterface Digiserv Pvt. Ltd.</p>
-                        <p>Registered Office Address: [Insert Registered Company Address]</p>
+                        <p>Registered Office Address: Transinterface Digiserv Pvt. Ltd., Office 309/310, 3rd Floor, Prisam Building, Dattani Prism 1, Vasai, Palghar, Maharashtra 401202, India</p>
                         <p>Email: <a href="mailto:support@staybooker.ai" class="text-accentCyan hover:underline">support@staybooker.ai</a></p>
                         <p>Website: <a href="https://www.staybooker.ai" class="text-accentCyan hover:underline">www.staybooker.ai</a></p>
                     </div>
@@ -767,46 +769,7 @@
             });
         }
 
-        // --- TRANSMIT DELETION PAYLOAD (SIMULATION) ---
-        function transmitDeletionPayload() {
-            const name = document.getElementById('del-name').value;
-            const email = document.getElementById('del-email').value;
-            const phone = document.getElementById('del-phone').value;
-            const ref = document.getElementById('del-ref').value;
-            const consent = document.getElementById('del-consent').checked;
-            const terminal = document.getElementById('purge-terminal');
-
-            if (!name || !email) {
-                alert("Please fill out your Name and Registered Email Address.");
-                return;
-            }
-
-            if (!consent) {
-                alert("You must confirm the permanently permanent deletion consent checkbox.");
-                return;
-            }
-
-            // Create new dynamic console row
-            const timeStr = new Date().toLocaleTimeString();
-            
-            terminal.innerHTML = ""; // Clear log
-            
-            const logs = [
-                `[${timeStr}] CONNECTED: Sending deletion intent payload for ${name}...`,
-                `[${timeStr}] VERIFYING: Authenticating user email: ${email}...`,
-                `[${timeStr}] MAPPING: Isolating transaction history & account nodes...`,
-                `[${timeStr}] COMPLETED: Deletion request logged successfully. A verification link has been sent to ${email} to finalize operations.`
-            ];
-
-            logs.forEach((logText, index) => {
-                setTimeout(() => {
-                    const logRow = document.createElement('div');
-                    logRow.className = index === 3 ? "text-emerald-400 font-bold font-mono" : "text-slate-400 font-mono";
-                    logRow.textContent = logText;
-                    terminal.appendChild(logRow);
-                }, index * 800);
-            });
-        }
     </script>
+    <script src="forms.js"></script>
 </body>
 </html>
