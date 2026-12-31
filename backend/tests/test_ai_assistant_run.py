@@ -85,7 +85,7 @@ async def test_every_question_reaches_every_tool(assistant):
             "block_room_dates", "get_weather_forecast", "get_local_events", "get_competitor_rates"} <= assistant.seen[0]
     assert "cancel_booking" not in assistant.seen[0]
     # About 4 characters a token, paid on every call from the hotel's daily limit.
-    assert assistant.sizes[0] < 10_500
+    assert assistant.sizes[0] < 12_500
     print("SIZE", assistant.sizes)
     agent = await assistant.make("ok", query="cancel booking BK1")
     await agent.arun("cancel booking BK1", user_id=assistant.owner)
@@ -94,7 +94,7 @@ async def test_every_question_reaches_every_tool(assistant):
 
 async def test_several_tools_at_once_share_the_database_session(assistant):
     agent = await assistant.make(
-        [("get_room_inventory", {}), ("get_pending_approvals", {}), ("get_todays_arrivals", {})], "All good.",
+        [("get_room_inventory", {}), ("get_pending_approvals", {}), ("get_today", {})], "All good.",
         query="overview")
     result = await agent.arun("overview", user_id=assistant.owner)
     assert result.content == "All good."
@@ -145,3 +145,38 @@ async def test_the_answer_leaves_out_the_introduction():
         m("user", "rates?"), m("assistant", "I'll look.", calls=[1]), m("tool", "1000"), m("assistant", "# Rates")])
     assert final_text(run) == "# Rates"
     assert final_text(SimpleNamespace(content="Hello")) == "Hello"
+
+
+async def test_the_page_gets_the_answer_first_and_then_what_to_ask_next(assistant, monkeypatch):
+    """The real chat endpoint, from the message to the lines the page reads."""
+    from httpx import ASGITransport, AsyncClient
+    from app.ai_assistant import agent as page
+    from app.core.auth.deps import get_current_active_user
+    from main import app
+
+    agent = await assistant.make(
+        [("get_room_inventory", {})], "Lake is 1000.",
+        json.dumps({"suggestions": ["Show free rooms this weekend", "Show revenue this month"]}), query="rates")
+
+    async def ready(*_, **__):
+        return agent
+
+    async def free(*_, **__):
+        return None
+    monkeypatch.setattr("app.ai_engine.agent.create_agent_executor", ready)
+    monkeypatch.setattr(page, "enforce_ai_token_quota", free)
+    monkeypatch.setattr(page, "record_usage_soon", lambda *_, **__: None)
+    user = SimpleNamespace(id="u-owner", hotel_id=assistant.room.hotel_id, role="OWNER",
+                           hotel=SimpleNamespace(feature_ai_agent=True, feature_ai_assistant=True))
+    app.dependency_overrides[get_current_active_user] = lambda: user
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            reply = await client.post("/api/v1/agent/chat/stream", json={"message": "rates"})
+    finally:
+        app.dependency_overrides.pop(get_current_active_user, None)
+    lines = [json.loads(line[6:]) for line in reply.text.splitlines() if line.startswith("data: ")]
+    kinds = [line["type"] for line in lines]
+    assert [line["delta"] for line in lines if line["type"] == "content"] == ["Lake is 1000."]  # once
+    assert kinds.index("content") < kinds.index("followups") < kinds.index("done")
+    assert next(line for line in lines if line["type"] == "followups")["items"] == [
+        "Show free rooms this weekend", "Show revenue this month"]

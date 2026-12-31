@@ -138,6 +138,23 @@ def _describe_pending_action(tool_name: str, args: dict) -> str:
         return f"Cancel booking **{args.get('booking_number', '?')}**"
     if tool_name == "update_room_price":
         return f"Change **{args.get('room_name', '?')}** base price to **₹{args.get('new_price', '?')}**"
+    if tool_name == "update_calendar":
+        days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+        only = ", ".join(days[d] for d in args.get("weekdays") or [] if isinstance(d, int) and 0 <= d <= 6)
+        what = [text for text in (
+            f"price **₹{args['price']}**" if args.get("price") is not None else "",
+            f"minimum stay **{args['min_stay']} night(s)**" if args.get("min_stay") is not None else "",
+            ("**stop selling**" if args["stop_sell"] else "**open for sale**") if args.get("stop_sell") is not None else "",
+        ) if text]
+        return (f"Set {', '.join(what) or 'nothing'} for **{args.get('room_name', '?')}** from {args.get('start_date', '?')} "
+                f"to {args.get('end_date', '?')}" + (f", only {only}" if only else ""))
+    if tool_name == "update_booking":
+        what = []
+        if args.get("status"):
+            what.append(f"set to **{str(args['status']).replace('_', ' ')}**")
+        if args.get("check_in") or args.get("check_out"):
+            what.append(f"move to check-in **{args.get('check_in') or 'unchanged'}**, check-out **{args.get('check_out') or 'unchanged'}**")
+        return f"Booking **{args.get('booking_number', '?')}**: {' and '.join(what) or 'no change'}"
     if tool_name == "create_promo_code":
         return f"Create promo code **{args.get('code', '?')}** ({args.get('discount_percent', '?')}% off)"
     if tool_name == "create_quick_booking":
@@ -390,6 +407,8 @@ async def chat_stream(
             captured_session_id: str | None = None
             # Written since the last tool call: the answer without the introduction.
             answer = ""
+            answer_sent = False
+            agent.followups = True
 
             async for evt in agent.arun(
                 payload.message,
@@ -416,6 +435,16 @@ async def chat_stream(
                         answer += evt.content
                         yield f"data: {json.dumps({'type': 'partial', 'delta': evt.content})}\n\n"
 
+                elif ev == "TeamFollowupsStarted" and answer.strip():
+                    # The answer is complete: don't hold it back for the suggestions.
+                    answer_sent = True
+                    yield f"data: {json.dumps({'type': 'content', 'delta': answer.strip()})}\n\n"
+
+                elif ev == "TeamFollowupsCompleted":
+                    ideas = [str(i)[:120] for i in getattr(evt, "followups", None) or []][:3]
+                    if ideas:
+                        yield f"data: {json.dumps({'type': 'followups', 'items': ideas})}\n\n"
+
                 elif ev == "TeamRunCompleted":
                     sid = (
                         getattr(evt, "session_id", None)
@@ -423,7 +452,7 @@ async def chat_stream(
                         or getattr(agent, "session_id", None)
                     )
                     full_text = answer.strip() or getattr(evt, "content", None)
-                    if full_text:
+                    if full_text and not answer_sent:
                         yield f"data: {json.dumps({'type': 'content', 'delta': str(full_text)})}\n\n"
                     record_usage_soon(current_user.hotel_id, evt, agent_type="hotelier", user_identifier=str(current_user.id))
                     await name_new_chat(agent, sid)

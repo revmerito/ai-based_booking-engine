@@ -797,7 +797,8 @@ async def test_every_changing_tool_waits_for_the_hotelier():
     import inspect
     from app.ai_engine import agent
     source = inspect.getsource(agent.create_agent_executor)
-    for name in ("cancel_booking", "update_room_price", "create_promo_code", "block_room_dates", "create_quick_booking"):
+    for name in ("cancel_booking", "update_room_price", "create_promo_code", "block_room_dates", "create_quick_booking",
+                 "update_calendar", "update_booking"):
         before = source.split(f"async def {name}(")[0].rstrip()
         assert before.endswith("@tool(requires_confirmation=True)"), name
 

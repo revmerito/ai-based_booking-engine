@@ -204,3 +204,67 @@ async def logic_create_promo_code(session, user, code: str, discount_percent: in
     logger.info(f"Promo code created: {code.upper()} with {discount_percent}% discount for hotel {user.hotel_id}")
     return f"SUCCESS: Created promo code '{code.upper()}' with {discount_percent}% discount."
 
+
+
+async def logic_update_calendar(user, room_name: str, start_date: str, end_date: str, weekdays=None, **changes) -> str:
+    """Prices and stay rules for dates, saved the way the Availability page saves them."""
+    from fastapi import HTTPException
+    from pydantic import ValidationError
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from app.calendar.write import BulkChange, bulk_update
+
+    if not _role_allows_destructive(user):
+        return _PERMISSION_DENIED
+    changes = {field: value for field, value in changes.items() if value is not None}
+    # Its own session: a refusal part way is dropped whole and leaves the chat's session alone.
+    async with AsyncSession(engine, expire_on_commit=False) as own:
+        room, problem = await find_room_type(own, user.hotel_id, room_name)
+        if not room:
+            return problem
+        try:
+            await bulk_update(BulkChange(changes=[{
+                "room_type_id": room.id, "date_from": start_date, "date_to": end_date,
+                "weekdays": weekdays or None, **changes}]), user, own)
+        except ValidationError as e:
+            return "ERROR: " + "; ".join(x["msg"] for x in e.errors()) + ". Nothing was changed."
+        except HTTPException as e:
+            return f"ERROR: {e.detail} Nothing was changed."
+    done = ", ".join(f"{field.replace('_', ' ')} = {value}" for field, value in changes.items())
+    return f"SUCCESS: {room.name}, {start_date} to {end_date}{' on the chosen weekdays' if weekdays else ''}: {done}."
+
+
+async def logic_update_booking(user, booking_number: str, status: str = "", check_in: str = "", check_out: str = "") -> str:
+    """Confirm, check in, check out or move one booking, the way the Bookings page does it."""
+    from fastapi import BackgroundTasks, HTTPException
+    from pydantic import ValidationError
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from app.bookings.booking import Booking, BookingStatus, BookingUpdate
+    from app.bookings.bookings import update_booking
+
+    # Which step may follow which. Cancelling has its own tool.
+    allowed = {"confirmed": {"pending"}, "checked_in": {"pending", "confirmed"}, "checked_out": {"checked_in"}}
+    if status and status not in allowed:
+        return "ERROR: The status can be confirmed, checked_in or checked_out."
+    wanted = {k: v for k, v in {"status": status, "check_in": check_in, "check_out": check_out}.items() if v}
+    if not wanted:
+        return "ERROR: Say what to change: the status or the dates."
+    after = BackgroundTasks()
+    async with AsyncSession(engine, expire_on_commit=False) as own:
+        booking = (await own.execute(select(Booking).where(
+            Booking.hotel_id == user.hotel_id, Booking.booking_number == booking_number))).scalar_one_or_none()
+        if not booking:
+            return f"ERROR: Booking {booking_number} not found in this hotel."
+        now = booking.status.value
+        if status and now not in allowed[status]:
+            return f"ERROR: Booking {booking_number} is {now}, so it cannot be changed to {status}."
+        if not status and booking.status not in (BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN):
+            return f"ERROR: Booking {booking_number} is {now}. Its dates cannot be changed."
+        try:
+            saved = await update_booking(booking.id, BookingUpdate(**wanted), user, own, after)
+        except ValidationError as e:
+            return "ERROR: " + "; ".join(x["msg"] for x in e.errors()) + ". Nothing was changed."
+        except HTTPException as e:
+            return f"ERROR: {e.detail} Nothing was changed."
+    await after()  # history entry and the live update of open dashboards
+    return (f"SUCCESS: Booking {booking_number} is now {saved['status'].value}, {saved['check_in']} to {saved['check_out']}, "
+            f"₹{saved['total_amount']:,.0f}.")

@@ -22,7 +22,8 @@ async def logic_find_guest(session, user_id, query_str: str) -> List[Dict[str, A
     found = []
     for g in guests:
         # Get stats
-        stats_query = select(Booking).where(Booking.guest_id == g.id)
+        stats_query = select(Booking).where(
+            Booking.guest_id == g.id, Booking.status.notin_([BookingStatus.CANCELLED, BookingStatus.CANCEL_REQUESTED]))
         stats_res = await session.execute(stats_query)
         bookings = stats_res.scalars().all()
         
