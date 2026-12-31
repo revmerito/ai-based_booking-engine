@@ -15,16 +15,6 @@ pytestmark = pytest.mark.asyncio
 _KB_KEYS = {"id", "title", "content", "source_type", "created_at"}
 
 
-async def _fake_embedding(text_input):
-    return [0.1, 0.2, 0.3, 0.4]
-
-
-@pytest.fixture(autouse=True)
-def _no_real_embedding_calls(monkeypatch):
-    """Every test in this file avoids hitting the real OpenAI embeddings API."""
-    monkeypatch.setattr("app.ai_engine.knowledge_base._generate_embedding", _fake_embedding)
-
-
 async def _make_hotel_and_owner():
     """Isolated hotel+owner so tests don't contend over the shared session-scoped seeded_hotel."""
     from tests.conftest import engine
@@ -211,20 +201,42 @@ class TestDeleteKnowledgeChunk:
         assert chunk_id not in [c["id"] for c in list_res.json()]
 
 
-class TestSearchKnowledgeBase:
-    async def test_empty_hotel_returns_empty_no_crash(self):
-        """search_knowledge_base must never crash the guest agent tool call."""
-        from app.ai_engine.knowledge_base import search_knowledge_base
+class TestAnswersAndQuestions:
+    async def test_answering_a_guests_question(self, isolated_owner_client):
+        from app.ai_engine.knowledge_base import note_question, taught_answers
         from tests.conftest import engine
-
+        ac, hotel = isolated_owner_client
         async with AsyncSession(engine) as session:
-            results = await search_knowledge_base(session, str(uuid.uuid4()), "any question")
-        assert results == []
+            for asked in ("Is there <b>parking</b>?", "is there parking?", "Call me on 98765 43210", "me@x.com?", "ok"):
+                await note_question(session, hotel.id, asked)
+            assert await taught_answers(session, hotel.id) == []
+        [question] = (await ac.get("/api/v1/knowledge-base/")).json()
+        assert question["title"] == "Is there parking?" and question["source_type"] == "question"
 
-    async def test_blank_query_returns_empty(self):
-        from app.ai_engine.knowledge_base import search_knowledge_base
+        url = f"/api/v1/knowledge-base/{question['id']}"
+        assert (await ac.put(url, json={"title": "Parking", "content": " "})).status_code == 422
+        answer = (await ac.put(url, json={"title": "Parking", "content": "Free for 40 cars"})).json()
+        assert answer["source_type"] == "custom" and answer["id"] == question["id"]
+        async with AsyncSession(engine) as session:
+            assert await taught_answers(session, hotel.id) == [{"title": "Parking", "content": "Free for 40 cars"}]
+
+    async def test_strangers_cannot_flood_it(self, isolated_owner_client):
+        from app.ai_engine.knowledge_base import note_question
         from tests.conftest import engine
-
+        ac, hotel = isolated_owner_client
         async with AsyncSession(engine) as session:
-            results = await search_knowledge_base(session, str(uuid.uuid4()), "   ")
-        assert results == []
+            for i in range(55):
+                await note_question(session, hotel.id, f"Question number {i}?")
+        assert len((await ac.get("/api/v1/knowledge-base/")).json()) == 50
+        assert (await ac.post("/api/v1/knowledge-base/", json={"title": "a", "content": "b"})).status_code == 201
+
+    async def test_another_hotels_entry_cannot_be_changed(self, isolated_owner_client):
+        from tests.conftest import engine
+        ac, _ = isolated_owner_client
+        other, _ = await _make_hotel_and_owner()
+        async with AsyncSession(engine, expire_on_commit=False) as session:
+            chunk = HotelKnowledgeChunk(hotel_id=other.id, title="Theirs", content="x")
+            session.add(chunk)
+            await session.commit()
+        res = await ac.put(f"/api/v1/knowledge-base/{chunk.id}", json={"title": "Mine", "content": "y"})
+        assert res.status_code == 404

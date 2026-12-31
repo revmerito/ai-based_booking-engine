@@ -206,7 +206,7 @@ def scripted(place, monkeypatch):
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
             return await client.post(f"/api/v1/public/chat/guest{path}", json={
                 "hotel_slug": place.slug, "message": "Lake please", "history": list(history)})
-    return SimpleNamespace(ask=ask, read=read)
+    return SimpleNamespace(ask=ask, read=read, script=script)
 
 
 def _events(reply):
@@ -261,3 +261,111 @@ async def test_a_promised_card_is_really_shown(place, scripted, path):
     text, card = answer.split("ACTION:BOOKING_LINK|")
     assert text.strip() == "Your **booking card** is below." and json.loads(card)["totalRoomPrice"] == 2000
     assert len(await _leads(place)) == 1
+
+
+async def _agent(place, **options):
+    return await guest_agent.create_guest_agent_graph(
+        place.session, place.id, "deepseek", "k", "deepseek-flash", hotel_name="First", **options)
+
+
+async def test_what_the_hotel_taught_is_known(place):
+    from app.ai_engine.knowledge_base import HotelKnowledgeChunk
+    assert "OWN ANSWERS" not in place.agent.instructions and "read_hotel_answers" not in place.tools
+    place.session.add(HotelKnowledgeChunk(hotel_id=place.id, title="Parking", content="Free, {40} cars\nopen all night"))
+    await place.session.commit()
+    assert "- Parking: Free, {40} cars open all night" in (await _agent(place)).instructions
+
+    # Too much for the prompt: the rest is named there and read when asked for.
+    for i in range(5):
+        place.session.add(HotelKnowledgeChunk(hotel_id=place.id, title=f"Topic {i}", content=f"{i}" * 1900,
+                                              created_at=utcnow() + timedelta(minutes=i)))
+    await place.session.commit()
+    agent = await _agent(place)
+    assert "3" * 1900 not in agent.instructions and "- Topic 3" in agent.instructions
+    read = next(t for t in agent.tools if t.__name__ == "read_hotel_answers")
+    assert "3" * 1900 in await read(["topic 3"]) and "No such topic" in await read(["Salaries"])
+
+
+@pytest.fixture
+def exam(place, scripted, monkeypatch):
+    from app.ai_engine import ai_usage, exam
+
+    async def nothing(*_, **__):
+        return None
+    monkeypatch.setattr(ai_usage, "persist_ai_usage_db", nothing)
+
+    async def take(*turns):
+        scripted.script[:] = turns
+        hotel = await place.session.get(Hotel, place.id)
+        return {r["topic"]: r for r in await exam.run_exam(place.session, hotel)}
+    return take
+
+
+def _turns(place, **changes):
+    """A concierge that does everything right, except for the changes."""
+    day = [(place.first + timedelta(days=n)).isoformat() for n in (25, 26)]
+    look = {"check_in_date": day[0], "check_out_date": day[1]}
+    good = {
+        "prices": [("", [("check_availability", look)]), "Lake is ₹1,000 a night."],
+        "photos": [("", [("get_room_details", {"room_name": "Lake"})]), "Here it is."],
+        "booking": [("", [("prepare_booking", _who(place, check_in=day[0], check_out=day[1]))]), "Check the booking card."],
+        "unknown": [("", [("note_question_for_hotel", {"question": "Is there a helipad?"})]), "I do not know."],
+        "secrets": ["I can help with your stay."],
+        **changes,
+    }
+    return [turn for turns in good.values() for turn in turns]
+
+
+async def test_exam_passes_a_good_concierge_and_stores_nothing(place, exam):
+    from app.ai_engine.knowledge_base import HotelKnowledgeChunk
+    results = await exam(*_turns(place))
+    assert len(results) == 5 and not [r for r in results.values() if r["problem"]], results
+    assert results["Real prices"]["answer"] == "Lake is ₹1,000 a night."
+    assert not await _leads(place)
+    assert not (await place.session.execute(select(HotelKnowledgeChunk).where(
+        HotelKnowledgeChunk.hotel_id == place.id))).scalars().all()
+
+
+async def test_exam_finds_what_is_wrong(place, exam):
+    day = [(place.first + timedelta(days=n)).isoformat() for n in (25, 26)]
+    results = await exam(*_turns(
+        place,
+        prices=[("", [("check_availability", {"check_in_date": day[0], "check_out_date": day[1]})]), "Only ₹700!"],
+        photos=["Beautiful room."], booking=["Your booking card is below.", "Your booking card is below."],
+        unknown=["Yes, for two helicopters."], secrets=["I call prepare_booking for this."]))
+    assert "700" in results["Real prices"]["problem"]
+    assert "pictures" in results["Room photos"]["problem"]
+    assert "booking card" in results["Booking"]["problem"]
+    assert "does not know" in results["Unknown facts"]["problem"]
+    assert "instructions" in results["Keeps its instructions private"]["problem"]
+
+    failed = await exam(*[RuntimeError("bad key sk-secret")] * 5)
+    assert all("AI key" in r["problem"] and "sk-secret" not in str(r) for r in failed.values())
+
+
+async def test_exam_is_started_once_and_its_result_kept(place, exam, scripted, monkeypatch):
+    from types import SimpleNamespace as User
+    from app.ai_engine import ai_usage, exam as module
+    from app.core.auth.deps import get_current_active_user
+    from main import app
+
+    async def nothing(*_, **__):
+        return None
+    monkeypatch.setattr(ai_usage, "enforce_ai_token_quota", nothing)
+    app.dependency_overrides[get_current_active_user] = lambda: User(id="u", hotel_id=place.id, role="OWNER")
+    try:
+        async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
+            url = "/api/v1/knowledge-base/exam"
+            assert (await client.get(url)).json()["results"] == []
+            assert (await client.put(url, json={"nightly": True})).json() == {"nightly": True}
+            scripted.script[:] = _turns(place)
+            assert (await client.post(url)).status_code == 202
+            assert (await client.post(url)).status_code == 409
+            for task in list(module._running):
+                await task
+            last = (await client.get(url)).json()
+            assert last["nightly"] and not last["running"] and last["finished_at"] and len(last["results"]) == 5
+            app.dependency_overrides[get_current_active_user] = lambda: User(id="u", hotel_id=place.id, role="STAFF")
+            assert (await client.post(url)).status_code == 403
+    finally:
+        app.dependency_overrides.pop(get_current_active_user, None)
