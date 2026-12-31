@@ -238,3 +238,25 @@ async def test_when_the_ai_fails(place, scripted, path):
     assert any("tools are not working" in content for _, content in scripted.read[-1])
     answer = said(await scripted.ask(path, boom, boom))
     assert "contact the hotel" in answer and "sk-secret" not in answer
+
+
+async def test_the_plan_is_understood_as_the_model_writes_it(place):
+    prepare = place.tools["prepare_booking"]
+    for said, plan in (("With Breakfast (CP)", "With Breakfast"), ("breakfast", "With Breakfast"),
+                       ("Room Only (EP) plan", "Room Only"), ("", "Room Only")):
+        place.agent.attachments.pop("booking", None)
+        await prepare(**_who(place, rate_plan_name=said))
+        assert place.agent.attachments["booking"]["rooms"][0]["rate_plan_name"] == plan
+    place.agent.attachments.pop("booking")
+    assert "No booking card is shown" in await prepare(**_who(place, rate_plan_name="Honeymoon"))
+    assert "booking" not in place.agent.attachments
+
+
+@pytest.mark.parametrize("path", ["", "/stream"])
+async def test_a_promised_card_is_really_shown(place, scripted, path):
+    reply = await scripted.ask(path, "Neeche booking card check kijiye.",
+                               ("", [("prepare_booking", _who(place))]), "Your **booking card** is below.")
+    answer = _events(reply)[-1]["final"] if path else reply.json()["response"]
+    text, card = answer.split("ACTION:BOOKING_LINK|")
+    assert text.strip() == "Your **booking card** is below." and json.loads(card)["totalRoomPrice"] == 2000
+    assert len(await _leads(place)) == 1
