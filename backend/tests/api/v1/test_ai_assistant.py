@@ -469,6 +469,7 @@ class _FakePausedRun:
         self.session_id = session_id
         self.content = None
         self.active_requirements = [_FakeReq()]
+        self.requirements = self.active_requirements
 
 
 class _FakeCompletedRun:
@@ -500,7 +501,7 @@ class _FakeHITLAgent:
             return None
         return self._paused
 
-    async def acontinue_run(self, run_response=None, session_id=None, user_id=None):
+    async def acontinue_run(self, run_response=None, requirements=None, session_id=None, user_id=None):
         reqs = getattr(run_response, "active_requirements", []) or []
         proceeded = any(getattr(r, "confirmed", None) is True for r in reqs)
         content = (

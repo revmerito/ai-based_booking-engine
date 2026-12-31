@@ -508,6 +508,9 @@ async def confirm_pending_action(
         result = await asyncio.wait_for(
             agent.acontinue_run(
                 run_response=paused,
+                # The answer is on these. A run read back from storage keeps its
+                # tool calls separately, and without this they stay unanswered.
+                requirements=paused.requirements,
                 session_id=payload.session_id,
                 user_id=_chat_owner(current_user),
             ),

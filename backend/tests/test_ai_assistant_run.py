@@ -1,0 +1,129 @@
+"""The hotelier assistant end to end with a scripted model: no AI provider is called."""
+import json
+import uuid
+from types import SimpleNamespace
+
+import pytest
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.rooms.room import RoomType
+
+pytestmark = pytest.mark.asyncio
+
+
+@pytest.fixture
+async def assistant(monkeypatch, seeded_hotel):
+    """make(*turns) → (agent, seen): `turns` are the model's replies, a text or [(tool, args), …]."""
+    import agno.models.openai as openai_models
+    from agno.db.in_memory import InMemoryDb
+    from agno.models.base import Model
+    from agno.models.response import ModelResponse
+    from app.ai_engine import agent as engine_module
+    from app.core.db.database import engine
+
+    script, seen = [], []
+
+    class Scripted(Model):
+        def __init__(self, id="scripted", **_):
+            super().__init__(id=id)
+
+        async def ainvoke(self, *args, **kwargs):
+            seen.append({t["function"]["name"] for t in kwargs.get("tools") or []})
+            turn = script.pop(0)
+            if isinstance(turn, str):
+                return ModelResponse(role="assistant", content=turn)
+            return ModelResponse(role="assistant", tool_calls=[
+                {"id": uuid.uuid4().hex, "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
+                for n, a in turn])
+
+        async def ainvoke_stream(self, *args, **kwargs):
+            yield await self.ainvoke(*args, **kwargs)
+
+        def invoke(self, *args, **kwargs): raise NotImplementedError
+        def invoke_stream(self, *args, **kwargs): raise NotImplementedError
+        def _parse_provider_response(self, response, **kwargs): return response
+        def _parse_provider_response_delta(self, response): return response
+
+    store = InMemoryDb()
+    monkeypatch.setattr(openai_models, "OpenAILike", Scripted)
+    monkeypatch.setattr(engine_module, "_get_agent_session_db", lambda: store)
+
+    async def key(*_):
+        return "test-key"
+    monkeypatch.setattr("app.core.auth.vault.get_hotel_ai_key", key)
+
+    name = f"Lake {uuid.uuid4().hex[:6]}"
+    session = AsyncSession(engine, expire_on_commit=False)
+    room = RoomType(id=str(uuid.uuid4()), hotel_id=seeded_hotel.id, name=name, base_price=1000.0, total_inventory=2)
+    session.add(room)
+    await session.commit()
+    user = SimpleNamespace(id="u-owner", hotel_id=seeded_hotel.id, role="OWNER", hotel=None)
+
+    async def make(*turns, query=None):
+        script[:] = turns
+        return await engine_module.create_agent_executor(session, user, user_query=query)
+
+    yield SimpleNamespace(make=make, seen=seen, room=room, session=session,
+                          owner=engine_module.chat_owner(user))
+    await session.delete(room)
+    await session.commit()
+    await session.close()
+
+
+async def _price(a):
+    await a.session.refresh(a.room)
+    return a.room.base_price
+
+
+async def test_every_question_reaches_every_tool(assistant):
+    agent = await assistant.make("hello", query="What are my room rates?")
+    await agent.arun("What are my room rates?", user_id=assistant.owner)
+    assert {"get_room_inventory", "update_room_price", "create_quick_booking", "find_guest", "get_revenue_trend",
+            "block_room_dates", "get_weather_forecast"} <= assistant.seen[0]
+    assert "cancel_booking" not in assistant.seen[0]
+    agent = await assistant.make("ok", query="cancel booking BK1")
+    await agent.arun("cancel booking BK1", user_id=assistant.owner)
+    assert "cancel_booking" in assistant.seen[1]
+
+
+async def test_several_tools_at_once_share_the_database_session(assistant):
+    agent = await assistant.make(
+        [("get_room_inventory", {}), ("get_pending_approvals", {}), ("get_todays_arrivals", {})], "All good.",
+        query="overview")
+    result = await agent.arun("overview", user_id=assistant.owner)
+    assert result.content == "All good."
+    assert not [t.tool_name for t in result.tools if t.tool_call_error]
+    assert assistant.room.name in str(result.tools[0].result)
+
+
+@pytest.mark.parametrize("decision,price", [("proceed", 4001), ("cancel", 1000)])
+async def test_a_price_change_waits_for_the_answer(assistant, decision, price):
+    """As the page does it: streamed chat, then a new agent for the confirmation."""
+    call = ("update_room_price", {"room_name": assistant.room.name, "new_price": 4001})
+    agent = await assistant.make([call], query="change price")
+    events = [e async for e in agent.arun("change price", user_id=assistant.owner, stream=True, stream_events=True)]
+    paused = next(e for e in events if e.event == "TeamRunPaused")
+    assert await _price(assistant) == 1000
+
+    from app.ai_assistant.agent import _build_confirmation_prompt
+    assert assistant.room.name in _build_confirmation_prompt(paused)
+
+    agent = await assistant.make("Done.")
+    other_hotel = assistant.owner.split(":")[0] + ":another-hotel"
+    assert await agent.aget_run_output(paused.run_id, paused.session_id, user_id=other_hotel) is None
+    run = await agent.aget_run_output(paused.run_id, paused.session_id, user_id=assistant.owner)
+    assert run.is_paused
+    for request in run.active_requirements:
+        request.confirm() if decision == "proceed" else request.reject(note="no")
+    result = await agent.acontinue_run(run_response=run, requirements=run.requirements, session_id=paused.session_id, user_id=assistant.owner)
+    assert result.content == "Done." and not result.is_paused
+    assert await _price(assistant) == price
+
+
+async def test_streamed_answer_ends_with_the_events_the_page_reads(assistant):
+    agent = await assistant.make([("get_room_inventory", {})], "Lake is 1000.", query="rates")
+    events = [e async for e in agent.arun("rates", user_id=assistant.owner, stream=True, stream_events=True)]
+    names = [e.event for e in events]
+    assert "TeamToolCallStarted" in names
+    done = next(e for e in events if e.event == "TeamRunCompleted")
+    assert done.content == "Lake is 1000." and done.session_id

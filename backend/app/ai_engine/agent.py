@@ -1,9 +1,10 @@
+import asyncio
+from functools import wraps
 from typing import List, Optional, Dict, Any
 from datetime import date, timedelta, datetime
 from sqlmodel import select, func, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from agno.agent import Agent
 from agno.team import Team
 from agno.tools import tool
 from agno.db.postgres import AsyncPostgresDb
@@ -52,6 +53,14 @@ def chat_owner(user) -> str:
     can never run in another after switching.
     """
     return f"{user.id}:{user.hotel_id}"
+
+
+def _in_thread(tool_function):
+    """A blocking tool that must not stop every other request while it waits."""
+    @wraps(tool_function)
+    async def run(*args, **kwargs):
+        return await asyncio.to_thread(tool_function, *args, **kwargs)
+    return run
 
 
 def _has_cancel_intent(query: str) -> bool:
@@ -115,6 +124,7 @@ GOAL: Help the hotelier manage bookings, revenue, and tasks directly and profess
 - **Response Start**: NEVER begin your response with "Let me check", "Let me fetch", "Let me search", "Let me look up", or any similar phrase. Jump DIRECTLY to the result. If you must indicate what you did, use past tense at the end (e.g., "Here are the results — I checked arrivals for today.").
 
 ### CRITICAL RULES ⚡
+0. **Use your tools**: Room rates, prices and room counts -> `get_room_inventory`. Price change -> `update_room_price`. New booking -> `create_quick_booking`. Block dates -> `block_room_dates`. Promo code -> `create_promo_code`. Call the tool straight away; the system asks the hotelier to confirm. Never say you cannot do something that a tool does, never invent numbers, and never say something was changed unless the tool answered that it was.
 1. **Access control**: You have FULL access to the booking report, rooms, and hotel data via your tools. Do NOT claim you need authentication or lack access. If a tool returns no data, just say there is no data.
 2. **Direct Answers Only**:
    - "How many pending bookings?" -> Use `get_pending_approvals`. IGNORE 'today' filter. Return ALL pending.
@@ -144,20 +154,14 @@ GOAL: Help the hotelier manage bookings, revenue, and tasks directly and profess
 - Hotel Location: {city}
 """
 
-# Shared across the team instructions AND every sub-agent's own instructions —
-# sub-agents (Finance/Booking/Operations/General) run with their own short
-# instructions string, NOT the Team's SYSTEM_PROMPT above, so this must be
-# appended to each of them individually or a sub-agent composing its own
-# summary (rather than echoing a tool's pre-formatted string) has no currency
-# to anchor on and the model guesses — DeepSeek guessed ¥ (Yen) for an INR hotel.
+# Without a stated currency the model guesses: DeepSeek used ¥ for an INR hotel.
 CURRENCY_RULE = "\nAll monetary amounts are in Indian Rupees. ALWAYS use the ₹ symbol — never $, ¥, or any other currency symbol."
 async def create_agent_executor(session: AsyncSession, user: User, user_query: Optional[str] = None):
     """
     Creates an Agent Graph instance with tools bound to the current user and database session.
     
     ARCHITECTURE OVERVIEW:
-    - **Multi-Agent Routing**: Uses Agno `Team` to route queries to specialized sub-agents 
-      (Finance, Booking, Operations, General).
+    - **One assistant**: an Agno `Team` without members, holding every tool itself.
     - **Database Isolation (GEMINI.md Rule 1)**: Sessions are scoped to the user (`current_user.id`), 
       and tools explicitly filter all SQL queries by `user.hotel_id` (e.g., `Booking.hotel_id == user.hotel_id`).
     - **Cost Control (GEMINI.md Rule 3)**: LLM token caps are dynamically applied via `effective_max_tokens`.
@@ -608,8 +612,6 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         # inline on the event loop blocked the whole worker, and a slow/hung
         # response could stall every concurrent user. Offload to a thread and
         # cap it with a hard timeout so one bad search can't freeze the agent.
-        import asyncio
-
         def _search() -> list:
             from duckduckgo_search import DDGS
             return DDGS().text(query, max_results=3)
@@ -732,154 +734,33 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
 
     # --- AGENT SETUP ---
 
+    # cancel_booking is destructive. agno never runs it without the hotelier's
+    # "Proceed", and it is also only offered when the message asks to cancel, so
+    # the model can't reach for it while answering "show me my bookings".
+    # There is no message only when resuming after Proceed; there it MUST be
+    # registered, or the paused cancellation could not run.
+    may_cancel = _has_cancel_intent(user_query) if (user_query or "").strip() else True
+
     tools = [
-        get_dashboard_stats,
-        search_bookings,
-        get_booking_details,
-        cancel_booking,
-        get_weather_forecast,
-        get_local_events,
-        generate_pdf_report,
-        update_room_price,
-        create_promo_code,
-        get_room_inventory,
-        get_pending_payments,
-        get_daily_revenue,
-        get_todays_arrivals,
-        get_todays_departures,
-        find_guest,
-        block_room_dates,
-        get_pending_approvals,
-        search_web,
-        create_quick_booking,
-        check_availability_matrix,
-        # Advanced analytics
-        get_revenue_trend,
-        get_occupancy_trend,
-        get_booking_source_breakdown,
-        get_room_performance,
-        get_revpar_analysis,
-        get_revenue_forecast,
-        get_smart_alerts,
-        get_vip_guests,
-        get_at_risk_bookings,
-        get_upsell_opportunities,
+        get_dashboard_stats, search_bookings, get_booking_details,
+        *([cancel_booking] if may_cancel else []),
+        create_quick_booking, check_availability_matrix, get_room_inventory,
+        update_room_price, create_promo_code, block_room_dates,
+        get_pending_payments, get_daily_revenue, get_todays_arrivals, get_todays_departures,
+        find_guest, get_pending_approvals,
+        get_revenue_trend, get_occupancy_trend, get_booking_source_breakdown, get_room_performance,
+        get_revpar_analysis, get_revenue_forecast, get_smart_alerts, get_vip_guests,
+        get_at_risk_bookings, get_upsell_opportunities,
+        search_web, _in_thread(get_weather_forecast), _in_thread(get_local_events), _in_thread(generate_pdf_report),
     ]
 
-    # --- SMART TOOL CALLING (DYNAMIC TOOL SELECTION) ---
-    # To reduce token overhead and prevent tool clutter, we filter the tools
-    # passed to the model based on the user's message query.
-    q = (user_query or "").lower().strip()
-    if q:
-        selected_tools = []
-        
-        # 1. Weather
-        if any(w in q for w in ["weather", "forecast", "rain", "temp", "temperature", "climate", "mausam"]):
-            selected_tools.append(get_weather_forecast)
-            
-        # 2. Events
-        if any(w in q for w in ["event", "concert", "festival", "holiday", "local event", "show", "gig", "tyohar"]):
-            selected_tools.append(get_local_events)
-            
-        # 3. PDF/Reports
-        if any(w in q for w in ["pdf", "download", "export", "report"]):
-            selected_tools.append(generate_pdf_report)
-            
-        # 4. Web Search
-        if any(w in q for w in ["web", "search", "google", "news", "internet"]):
-            selected_tools.append(search_web)
-            
-        # 5. Price Updates & Competitiveness
-        if any(w in q for w in ["price", "rate", "update", "change", "set", "promo", "discount", "coupon", "code", "competit", "competitor"]):
-            selected_tools.extend([
-                update_room_price,
-                create_promo_code,
-                get_room_inventory
-            ])
-            
-        # 6. Booking Search / Creation / Details (read + create only)
-        if any(w in q for w in ["booking", "book", "reserve", "quick", "create", "details", "room"]):
-            selected_tools.extend([
-                create_quick_booking,
-                search_bookings,
-                get_booking_details,
-                check_availability_matrix
-            ])
+    # The tools share one database session, which can't run two queries at once,
+    # and the model may ask for several tools together.
+    turn = asyncio.Lock()
 
-        # 6b. Cancellation — destructive. Only expose cancel_booking when the
-        # hotelier explicitly signals intent to cancel/void, so the model can't
-        # reach for it while answering a plain "show me bookings" question.
-        if _has_cancel_intent(q):
-            selected_tools.extend([
-                search_bookings,
-                get_booking_details,
-                cancel_booking,
-            ])
-            
-        # 7. Occupancy / Block dates
-        if any(w in q for w in ["occupancy", "occupy", "full", "vacant", "block", "date", "maintenance"]):
-            selected_tools.extend([
-                get_occupancy_trend,
-                block_room_dates,
-                check_availability_matrix
-            ])
-            
-        # 8. Payments / Due
-        if any(w in q for w in ["payment", "due", "owe", "collect", "pending payment", "transaction", "paisa", "rupay", "rupee"]):
-            selected_tools.append(get_pending_payments)
-            
-        # 9. Arrivals
-        if any(w in q for w in ["arrival", "arrive", "checkin", "check-in", "reception", "coming"]):
-            selected_tools.append(get_todays_arrivals)
-            
-        # 10. Departures
-        if any(w in q for w in ["departure", "depart", "checkout", "check-out", "leaving"]):
-            selected_tools.append(get_todays_departures)
-            
-        # 11. Guest / Customer / VIP
-        if any(w in q for w in ["guest", "customer", "vip", "find guest", "phone", "email"]):
-            selected_tools.extend([
-                find_guest,
-                get_vip_guests
-            ])
-            
-        # 12. Pending Approvals
-        if any(w in q for w in ["pending", "approve", "confirm", "waiting"]):
-            selected_tools.append(get_pending_approvals)
-            
-        # 13. Analytics & Charts
-        if any(w in q for w in ["revenue", "rev", "trend", "sales", "chart", "graph", "source", "ota", "direct", "performance", "forecast", "revpar", "adr", "alert", "analytics", "upsell", "risk", "lost", "growth", "summary", "report", "weekly", "daily"]):
-            selected_tools.extend([
-                get_revenue_trend,
-                get_occupancy_trend,
-                get_booking_source_breakdown,
-                get_room_performance,
-                get_revpar_analysis,
-                get_revenue_forecast,
-                get_smart_alerts,
-                get_at_risk_bookings,
-                get_upsell_opportunities,
-                get_dashboard_stats,
-                get_daily_revenue
-            ])
-            
-        # Keep unique tools while preserving order
-        unique_tools = []
-        for t in selected_tools:
-            if t not in unique_tools:
-                unique_tools.append(t)
-                
-        # Fallback to general core tools if query doesn't match any specific keywords
-        if not unique_tools:
-            unique_tools = [
-                get_dashboard_stats,
-                get_room_inventory,
-                get_pending_approvals,
-                get_todays_arrivals
-            ]
-            
-        tools = unique_tools
-        logger.info(f"Smart Tool Selector: Loaded {len(tools)} tools for query '{user_query}'")
+    async def one_at_a_time(function_call, arguments):
+        async with turn:
+            return await function_call(**arguments)
 
     # Resolve dynamic config from integration settings or hotel relation
     from app.integration.integration import IntegrationSettings
@@ -980,131 +861,34 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
     # the confirm-resume path — see _get_agent_session_db() (no per-request pool).
     agent_db = _get_agent_session_db()
 
-    # Split tools into focused groups
-    finance_tools = [
-        get_revenue_trend, get_occupancy_trend, get_booking_source_breakdown,
-        get_room_performance, get_revpar_analysis, get_revenue_forecast,
-        get_daily_revenue, get_pending_payments, get_upsell_opportunities
-    ]
-    
-    # cancel_booking is destructive. Even though agno's requires_confirmation gate
-    # makes it impossible to execute without the hotelier's explicit "Proceed",
-    # we also keep it OUT of the Booking Agent's toolset unless the query actually
-    # signals cancel/void intent — so the model can't even reach for it while
-    # answering a plain "show me my bookings" question (defense-in-depth).
-    # `q` is empty only on the /agent/chat/confirm resume path (create_agent_executor
-    # is called with no user_query). There cancel_booking MUST stay registered so
-    # agno can execute the paused run — so default to True. Do NOT change this to
-    # False: it would break confirm-resume of a cancellation.
-    cancel_intent = _has_cancel_intent(q) if q else True
-    booking_tools = [
-        search_bookings, get_booking_details,
-        create_quick_booking, check_availability_matrix, find_guest
-    ]
-    if cancel_intent:
-        booking_tools.append(cancel_booking)
-    
-    ops_tools = [
-        get_dashboard_stats, get_room_inventory, get_todays_arrivals,
-        get_todays_departures, block_room_dates, get_pending_approvals,
-        get_smart_alerts, get_vip_guests, get_at_risk_bookings,
-        update_room_price, create_promo_code
-    ]
-    
-    general_tools = [get_weather_forecast, get_local_events, search_web, generate_pdf_report]
-
     # DoS / runaway-agent guards (CLAUDE.md §4): cap how many tools a single run
-    # may call and how many past tool results are replayed into context, and
-    # compress tool outputs. Without tool_call_limit, a jailbroken/looping prompt
+    # may call and how many past tool results are replayed into context,  Without tool_call_limit, a jailbroken/looping prompt
     # could call DB tools unbounded and hammer Postgres.
     agent_caps = dict(
         tool_call_limit=settings.AI_TOOL_CALL_LIMIT,
         max_tool_calls_from_history=settings.AI_MAX_TOOL_CALLS_FROM_HISTORY,
-        compress_tool_results=True,
     )
 
-    finance_agent = Agent(
-        name="Finance Agent",
-        role="Handles all revenue, billing, and financial reporting queries",
-        model=llm_model,
-        tools=finance_tools,
-        instructions="You are a hotel finance specialist. Always use tables/charts for revenue data. Never start responses with 'Let me check/fetch/search' — jump directly to the result." + CURRENCY_RULE,
-        user_id=chat_owner(user),
-        **agent_caps,
-    )
-
-    booking_agent = Agent(
-        name="Booking Agent",
-        role="Handles all reservation, availability, and guest booking queries",
-        model=llm_model,
-        tools=booking_tools,
-        instructions=(
-            "You are a hotel reservations specialist. "
-            "DESTRUCTIVE-ACTION RULE: only call cancel_booking when the hotelier "
-            "explicitly asks to cancel a specific booking. The system will pause and "
-            "ask them to confirm before anything is cancelled, so call it once for "
-            "that exact booking number — never cancel pending bookings to 'clean up' "
-            "or in bulk on your own initiative. "
-            "Never start responses with 'Let me check/fetch/search' — jump directly to the result."
-            + CURRENCY_RULE
-        ),
-        user_id=chat_owner(user),
-        **agent_caps,
-    )
-
-    ops_agent = Agent(
-        name="Operations Agent",
-        role="Handles dashboard stats, arrivals, departures, inventory, and alerts",
-        model=llm_model,
-        tools=ops_tools,
-        instructions=(
-            "You are a hotel operations specialist. Be proactive and concise. "
-            "DESTRUCTIVE-ACTION RULE: for price updates, promo codes, or blocking dates, "
-            "clearly state the change you intend to make. The system will pause and ask "
-            "the hotelier to confirm before it is applied — so never assume consent. "
-            "Never start responses with 'Let me check/fetch/search' — jump directly to the result."
-            + CURRENCY_RULE
-        ),
-        user_id=chat_owner(user),
-        **agent_caps,
-    )
-
-    general_agent = Agent(
-        name="General Assistant",
-        role="Handles web search, weather, events, and reports",
-        model=llm_model,
-        tools=general_tools,
-        instructions="You are a general assistant." + CURRENCY_RULE,
-        user_id=chat_owner(user),
-        **agent_caps,
-    )
-
+    # One assistant with every tool. It used to be a router over four specialists
+    # that each had only some of the tools: "change the price" could reach one
+    # without the price tool, which then told the hotelier it was impossible.
+    # It stays a Team (without members) because saved chats and the pause/confirm
+    # events are stored and named as team runs.
     hotel_team = Team(
-        name="Hotel Assistant Router",
+        name="Hotel Assistant",
         model=llm_model,
         db=agent_db,
-        update_memory_on_run=True,
         add_history_to_context=True,
         num_history_runs=10,
-        members=[finance_agent, booking_agent, ops_agent, general_agent],
-        # Every query here maps to exactly one specialist — there's never a need
-        # for the leader to fan a query out to multiple members and synthesize
-        # their results. Default (coordinate-style) behavior costs 3-4 sequential
-        # LLM calls per message: leader routes, leader crafts a task for the
-        # member, member responds, leader synthesizes. respond_directly=True
-        # skips the synthesis call (the member's answer IS the final answer);
-        # determine_input_for_members=False skips the task-crafting call (the
-        # member gets the raw user message, same as it always relied on anyway).
-        # Cuts a DeepSeek response from ~15-25s to ~2 LLM round-trips.
-        respond_directly=True,
-        determine_input_for_members=False,
+        members=[],
+        tools=tools,
+        tool_hooks=[one_at_a_time],
         **agent_caps,
         instructions=SYSTEM_PROMPT.format(
             current_date=date.today().isoformat(),
             city=hotel_city
-        ) + "\n\nROUTE INSTRUCTIONS:\n- Route financial/revenue/payment questions to the Finance Agent.\n- Route reservation/booking/availability questions to the Booking Agent.\n- Route operations/arrivals/inventory/alerts to the Operations Agent.\n- Route weather/events/reports/general queries to the General Assistant.",
+        ) + CURRENCY_RULE,
         markdown=True,
-        show_members_responses=False,
         user_id=chat_owner(user),
     )
     return hotel_team
