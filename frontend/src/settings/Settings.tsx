@@ -114,6 +114,12 @@ export function SettingsPage() {
     videos: (hotel?.videos || []) as MediaVideo[],
   });
 
+  // The brand colour can also change in Integration; follow the saved value.
+  useEffect(() => {
+    const colour = hotel?.primary_color;
+    if (colour) setFormData(prev => ({ ...prev, settings: { ...prev.settings, primary_color: colour } }));
+  }, [hotel?.primary_color]);
+
   const handleUpdate = (section: string, field: string, value: any) => {
     setFormData(prev => {
       if (section === 'root') {
@@ -133,6 +139,12 @@ export function SettingsPage() {
   };
 
   const handleSave = async () => {
+    if (hotel?.slug && formData.slug && formData.slug !== hotel.slug && !confirm(
+      `Change your booking link from "${hotel.slug}" to "${formData.slug}"?\n\nLinks you have shared and the widget code on your website will stop working until you replace them.`
+    )) {
+      handleUpdate('root', 'slug', hotel.slug);
+      return;
+    }
     try {
       setIsSaving(true);
       const updatedHotel = await apiClient.patch<Hotel>('/hotels/me', {
@@ -146,7 +158,8 @@ export function SettingsPage() {
         photos: formData.photos,
         // Map back from settings state to top level fields
         logo_url: formData.settings.logo_url,
-        primary_color: formData.settings.primary_color
+        // Sent only when edited here, so other tabs never undo a colour set in Integration.
+        primary_color: formData.settings.primary_color !== hotel?.primary_color ? formData.settings.primary_color : undefined
       });
       setHotel(updatedHotel);
       toast({
@@ -174,7 +187,7 @@ export function SettingsPage() {
     >
 
       <Tabs value={activeTab} onValueChange={(val) => navigate('/settings/' + val)} orientation="vertical" className="flex flex-col md:flex-row gap-6">
-        <TabsList className="flex flex-row md:flex-col h-auto md:w-64 justify-start items-stretch gap-1 bg-muted/30 p-2 rounded-xl border">
+        <TabsList className="flex flex-row md:flex-col h-auto w-full md:w-64 shrink-0 overflow-x-auto justify-start items-stretch gap-1 bg-muted/30 p-2 rounded-xl border">
           <TabsTrigger 
             value="hotel" 
             className="flex justify-start gap-3 px-4 py-3 rounded-lg data-[state=active]:bg-background data-[state=active]:shadow-sm data-[state=active]:text-primary transition-all"
@@ -240,7 +253,7 @@ export function SettingsPage() {
           </TabsTrigger>
         </TabsList>
 
-        <div className="flex-1">
+        <div className="flex-1 min-w-0">
           {/* Hotel Settings */}
           {activeTab === 'hotel' && (
             <GeneralTab formData={formData} handleUpdate={handleUpdate} handleSave={handleSave} isSaving={isSaving} hotel={hotel} />
@@ -376,7 +389,7 @@ export function SettingsPage() {
 
           {/* Google Hotel Ads Settings */}
           {activeTab === 'google-hotel-ads' && (
-            <GoogleHotelAdsTab hotel={hotel} />
+            <GoogleHotelAdsTab />
           )}
         </div>
       </Tabs>

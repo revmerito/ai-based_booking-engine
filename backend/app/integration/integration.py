@@ -9,6 +9,31 @@ from pydantic import BaseModel, ConfigDict, field_validator
 import secrets
 import re
 
+
+def normalize_allowed_domains(value: Optional[str]) -> str:
+    """Store bare hosts, however the hotelier pastes them.
+
+    "https://www.myhotel.com/rooms" becomes "www.myhotel.com". Anything that is not
+    a website address is refused: dropping it could leave the list empty, and an
+    empty list allows every website.
+    """
+    if not value:
+        return ""
+    hosts = []
+    for entry in re.split(r"[,\s]+", value.strip().lower()):
+        if not entry:
+            continue
+        host = re.split(r"[/?#:]", re.sub(r"^[a-z][a-z0-9+.\-]*://", "", entry))[0].rstrip(".")
+        try:
+            host = host.encode("idna").decode()  # browsers report hôtel.com as punycode
+        except UnicodeError:
+            host = ""
+        if host != "localhost" and not re.fullmatch(r"(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]+", host):
+            raise ValueError(f"'{entry}' is not a website address. Use the form myhotel.com")
+        hosts.append(host)
+    return ", ".join(dict.fromkeys(hosts))
+
+
 class APIKey(SQLModel, table=True):
     """
     API Keys for external integration.
@@ -125,10 +150,7 @@ class IntegrationSettings(SQLModel, table=True):
     @field_validator("allowed_domains", mode="before")
     @classmethod
     def validate_allowed_domains(cls, v: str) -> str:
-        if v:
-            # Strip potential SQLi/XSS characters, allow only standard domain chars
-            v = re.sub(r"[^a-zA-Z0-9.,\-* ]", "", v)
-        return v
+        return normalize_allowed_domains(v)
 
 
 # Pydantic Models for API
@@ -246,10 +268,7 @@ class IntegrationSettingsUpdate(BaseModel):
     @field_validator("allowed_domains", mode="before")
     @classmethod
     def validate_allowed_domains(cls, v: Optional[str]) -> Optional[str]:
-        if v:
-            # Strip potential SQLi/XSS characters
-            v = re.sub(r"[^a-zA-Z0-9.,\-* ]", "", v)
-        return v
+        return normalize_allowed_domains(v)
 
 
 class WidgetCodeResponse(BaseModel):

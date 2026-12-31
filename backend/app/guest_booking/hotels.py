@@ -190,11 +190,9 @@ async def get_public_hotel_by_slug(request: Request, hotel_slug: str, session: D
     int_settings = settings_res.scalar_one_or_none()
     
     if int_settings:
-        if getattr(hotel, 'feature_custom_widget', False) and getattr(int_settings, 'widget_primary_color', None):
-            masked["primary_color"] = int_settings.widget_primary_color
-        elif not getattr(hotel, 'feature_custom_widget', False):
-            masked["primary_color"] = None
-            
+        # hotel.primary_color is the brand colour; the widget column is only a fallback.
+        masked["primary_color"] = masked.get("primary_color") or int_settings.widget_primary_color
+
         if not masked.get("settings"):
             masked["settings"] = {}
         masked["settings"]["min_nights"] = getattr(int_settings, 'widget_min_nights', 1) or 1
@@ -250,7 +248,8 @@ async def get_widget_config(hotel_slug: str, session: DbSession):
     res_dict = {
         "hotel_name": hotel.name,
         "logo_url": ((getattr(settings, 'widget_logo_url', None) or hotel.logo_url) if settings else hotel.logo_url) if has_custom else None,
-        "primary_color": hotel.primary_color if has_custom else None,
+        # The brand colour is on every plan, same as on the booking page.
+        "primary_color": hotel.primary_color or (settings.widget_primary_color if settings else None),
         "widget_layout": (getattr(settings, 'widget_layout', 'modern') if settings else "modern") if has_custom else "modern",
         "widget_background_color": (settings.widget_background_color if settings else "#FFFFFF") if has_custom else "#FFFFFF",
         "widget_theme": (getattr(settings, 'widget_theme', 'light') if settings else "light") if has_custom else "light",
@@ -328,8 +327,8 @@ async def get_public_hotel(request: Request, hotel_identifier: str, session: DbS
     int_settings = settings_res.scalar_one_or_none()
     masked = mask_hotel_for_hotelier(hotel)
     if int_settings:
-        if getattr(int_settings, 'widget_primary_color', None):
-            masked["primary_color"] = int_settings.widget_primary_color
+        # hotel.primary_color is the brand colour; the widget column is only a fallback.
+        masked["primary_color"] = masked.get("primary_color") or int_settings.widget_primary_color
         if not masked.get("settings"):
             masked["settings"] = {}
         masked["settings"]["min_nights"] = getattr(int_settings, 'widget_min_nights', 1) or 1

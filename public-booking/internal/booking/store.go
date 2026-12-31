@@ -94,7 +94,8 @@ func hotelRecord(ctx context.Context, db database, id string) (hotel, error) {
 			settings[pair[1]] = v
 		}
 	}
-	if color, ok := integration["widget_primary_color"].(string); ok && color != "" {
+	// hotels.primary_color is the brand colour; the widget column is only a fallback.
+	if color, ok := integration["widget_primary_color"].(string); ok && color != "" && str(m, "primary_color", "") == "" {
 		m["primary_color"] = color
 	}
 	m["settings"] = settings

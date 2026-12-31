@@ -31,14 +31,15 @@ export const ExternalServicesTab = ({
     return (
         <Card>
             <CardHeader>
-                <CardTitle>System Settings</CardTitle>
+                <CardTitle>Allowed Websites</CardTitle>
                 <CardDescription>Choose which websites may show your widgets</CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">
                 <div className="space-y-4">
                     <div>
-                        <Label>Allowed Domains</Label>
+                        <Label htmlFor="allowedDomains">Website addresses</Label>
                         <Input
+                            id="allowedDomains"
                             placeholder="example.com, myhotel.com (comma-separated)"
                             value={settings.allowed_domains}
                             onChange={(e) => onUpdateSettings({ allowed_domains: e.target.value })}

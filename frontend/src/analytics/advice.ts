@@ -65,7 +65,7 @@ export function getAdvice(d: AdviceInput, days: number): Advice[] {
     id: 'few-visitors',
     title: 'Fewer than one visitor a day',
     why: 'Add the booking box to your own website, so people already looking at your hotel can book.',
-    action: 'Add to website', to: '/integration',
+    action: 'Add to website', to: '/integration/search-widget',
   });
 
   return advice.slice(0, 3);
