@@ -801,3 +801,12 @@ async def test_every_changing_tool_waits_for_the_hotelier():
     for name in ("cancel_booking", "update_room_price", "create_promo_code", "block_room_dates", "create_quick_booking"):
         before = source.split(f"async def {name}(")[0].rstrip()
         assert before.endswith("@tool(requires_confirmation=True)"), name
+
+
+async def test_stream_says_when_the_hotel_has_no_ai_key(hitl_client, monkeypatch):
+    async def no_key(*_, **__):
+        raise ValueError("No valid GROQ_API_KEY available for this hotel.")
+    monkeypatch.setattr("app.ai_engine.agent.create_agent_executor", no_key)
+    client, _ = hitl_client
+    r = await client.post("/api/v1/agent/chat/stream", json={"message": "hi"})
+    assert "not configured" in r.text and "GROQ" not in r.text

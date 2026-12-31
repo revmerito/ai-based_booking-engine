@@ -370,7 +370,13 @@ async def chat_stream(
     async def generate():
         try:
             from app.ai_engine.agent import create_agent_executor
-            agent = await create_agent_executor(session, current_user, user_query=payload.message)
+            try:
+                agent = await create_agent_executor(session, current_user, user_query=payload.message)
+            except ValueError as e:
+                # e.g. no AI key for this hotel: trying again would not help.
+                logger.warning(f"Agent config error: {e}")
+                yield f"data: {json.dumps({'type': 'error', 'message': 'AI Assistant is not configured. Please contact support.'})}\n\n"
+                return
 
             # Capture session_id from the first event that carries it (TeamRunStarted arrives
             # before TeamRunCompleted and reliably has session_id set by Agno).
