@@ -136,3 +136,12 @@ async def test_streamed_answer_ends_with_the_events_the_page_reads(assistant):
     assert "TeamToolCallStarted" in names and "TeamRunContent" in names
     done = next(e for e in events if e.event == "TeamRunCompleted")
     assert done.content == "Lake is 1000." and done.session_id
+
+
+async def test_the_answer_leaves_out_the_introduction():
+    from app.ai_engine.answers import final_text
+    m = lambda role, content, **kw: SimpleNamespace(role=role, content=content, tool_calls=kw.get("calls"), from_history=False)
+    run = SimpleNamespace(content="I'll look.# Rates", messages=[
+        m("user", "rates?"), m("assistant", "I'll look.", calls=[1]), m("tool", "1000"), m("assistant", "# Rates")])
+    assert final_text(run) == "# Rates"
+    assert final_text(SimpleNamespace(content="Hello")) == "Hello"

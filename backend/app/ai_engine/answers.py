@@ -5,6 +5,19 @@ class AgentRunFailed(RuntimeError):
     """The AI provider refused or failed the request."""
 
 
+def final_text(run) -> str:
+    """The answer alone. `content` also holds what the model wrote before each
+    tool call, glued on without a space ("I'll look that up.# Results")."""
+    for message in reversed(getattr(run, "messages", None) or []):
+        if getattr(message, "role", None) != "assistant" or getattr(message, "from_history", False):
+            continue
+        text = getattr(message, "content", None)
+        if isinstance(text, str) and text.strip() and not getattr(message, "tool_calls", None):
+            return text
+        break
+    return getattr(run, "content", None) or ""
+
+
 def answer_text(result) -> str:
     """Text of a finished run.
 
@@ -16,4 +29,4 @@ def answer_text(result) -> str:
     status = getattr(result, "status", None)
     if str(getattr(status, "value", status)).upper() == "ERROR":
         raise AgentRunFailed(str(getattr(result, "content", "") or "AI run failed"))
-    return getattr(result, "content", None) or ""
+    return final_text(result)

@@ -8,6 +8,7 @@ from contextlib import suppress
 import sys
 import os
 import asyncio
+import importlib
 import logging
 
 _log_level = getattr(logging, os.environ.get("LOG_LEVEL", "INFO").upper(), logging.INFO)
@@ -93,9 +94,21 @@ async def lifespan(app: FastAPI):
             run_public_booking_bridge(settings.REDIS_URL),
             name="public-booking-pms-bridge",
         )
+    async def warm_up_ai():
+        """Load the AI libraries now: the first question after a deploy waited 8 seconds."""
+        try:
+            for name in ("app.ai_engine.agent", "agno.models.deepseek", "agno.models.openai"):
+                await asyncio.to_thread(importlib.import_module, name)
+            from agno.db.base import SessionType
+            await agent._make_agent_db().get_sessions(user_id="-", session_type=SessionType.TEAM, limit=1)
+        except Exception:
+            logger.warning("AI warm-up failed; the first question loads it", exc_info=True)
+
+    warm_up = asyncio.create_task(warm_up_ai(), name="ai-warm-up")
     try:
         yield
     finally:
+        warm_up.cancel()
         if channel_worker is not None:
             channel_worker.cancel()
             with suppress(asyncio.CancelledError):
