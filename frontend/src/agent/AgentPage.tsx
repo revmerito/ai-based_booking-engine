@@ -547,11 +547,9 @@ const AgentPage = () => {
                 fetchSessions();
             }
         } catch (error: any) {
-            toast({
-                title: "Error",
-                description: error.message || "Something went wrong.",
-                variant: "destructive",
-            });
+            // In the chat, not a passing notice: a question left without any reply
+            // (e.g. today's AI limit is used up) looks like a broken assistant.
+            setMessages(prev => [...prev, { role: 'ai', content: `⚠️ ${error.message || 'Something went wrong. Please try again.'}` }]);
         } finally {
             setIsLoading(false);
             setStreamingText('');
