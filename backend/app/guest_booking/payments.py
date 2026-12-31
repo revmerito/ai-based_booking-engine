@@ -23,6 +23,7 @@ from app.core.utils.time import utcnow
 from app.core.utils.limiter import limiter
 from app.core.utils.feature_flags import assert_hotel_not_paused
 from app.guest_booking._booking_helpers import _update_guest_loyalty
+from app.guest_booking.bookings import python_booking_only
 from app.core.utils.http import HTTP_TIMEOUT
 
 router = APIRouter(prefix="/public", tags=["Public"])
@@ -151,10 +152,9 @@ razorpay.Client._update_user_agent_header = patched_update_user_agent_header
 
 class RazorpayOrderRequest(BaseModel):
     amount: float = Field(gt=0, le=10_000_000, description="Amount in INR (will be converted to paise)")
-    currency: str = Field(default="INR", min_length=3, max_length=3)
     receipt: str = Field(min_length=1, max_length=64)
 
-@router.post("/razorpay/create-order")
+@router.post("/razorpay/create-order", dependencies=[Depends(python_booking_only)])
 @limiter.limit("10/minute")
 async def create_razorpay_order(
     request: Request,
@@ -222,7 +222,7 @@ async def create_razorpay_order(
 
         order_data = {
             "amount": amount_in_paise,
-            "currency": data.currency,
+            "currency": "INR",  # never from the request: ¥1 is not ₹1
             "receipt": data.receipt,
             "payment_capture": 1 # Auto capture
         }
@@ -242,7 +242,7 @@ class RazorpayVerifyRequest(BaseModel):
     razorpay_signature: str = Field(min_length=32, max_length=256)
     booking_id: str
 
-@router.post("/razorpay/verify")
+@router.post("/razorpay/verify", dependencies=[Depends(python_booking_only)])
 @limiter.limit("20/minute")
 async def verify_razorpay_payment(
     request: Request,
@@ -323,7 +323,8 @@ async def verify_razorpay_payment(
             str(order_info.get("receipt") or "") == str(booking.id)
             and str(payment_info.get("order_id") or "") == str(data.razorpay_order_id)
         )
-        if not is_captured or not bound_to_booking or paid_paise != expected_paise:
+        is_inr = payment_info.get("currency") == "INR"
+        if not is_captured or not is_inr or not bound_to_booking or paid_paise != expected_paise:
             logger.warning(
                 "Payment validation failed booking=%s expected_paise=%s paid_paise=%s "
                 "status=%s receipt=%s payment_order=%s",
@@ -619,7 +620,8 @@ async def razorpay_webhook(
             or order_entity.get("amount")
             or 0
         )
-        if paid_paise and paid_paise != expected_paise:
+        currency = payment_entity.get("currency") or order_entity.get("currency")
+        if paid_paise != expected_paise or currency != "INR":
             logger.warning(
                 "Razorpay webhook amount mismatch booking=%s expected_paise=%s paid_paise=%s — "
                 "NOT confirming, flagging for review",
@@ -649,12 +651,12 @@ async def razorpay_webhook(
                 return {"status": "ok", "booking_id": booking.id, "event": event_type, "deduped": True}
 
             booking.status = BookingStatus.CONFIRMED
-            booking.paid_amount = (paid_paise / 100) if paid_paise else booking.total_amount
+            booking.paid_amount = paid_paise / 100
             booking.updated_at = utcnow()
             payment = Payment(
                 hotel_id=booking.hotel_id,
                 booking_id=booking.id,
-                amount=(paid_paise / 100) if paid_paise else booking.total_amount,
+                amount=paid_paise / 100,
                 payment_method="razorpay",
                 transaction_id=txn_id,
                 status="completed",

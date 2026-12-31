@@ -51,7 +51,7 @@ func (s *Service) Calendar(ctx context.Context, id, month string) (object, error
 	if !first.Before(stop) {
 		return result, nil
 	}
-	snap, err := loadSnapshot(ctx, tx, id, first.Format(time.DateOnly), stop.Format(time.DateOnly), s.now(), nil)
+	snap, err := h.snapshot(ctx, tx, first.Format(time.DateOnly), stop.Format(time.DateOnly), s.now(), nil)
 	if err != nil {
 		return nil, err
 	}
@@ -66,8 +66,8 @@ func (s *Service) Calendar(ctx context.Context, id, month string) (object, error
 				continue
 			}
 			rate, e := daily.price(r, object{}, int(num(r, "base_occupancy", 2)), 0)
-			if e != nil {
-				return nil, e
+			if e != nil { // not sellable that night, e.g. no price set
+				continue
 			}
 			if num(rate, "available_rooms", 0) < 1 {
 				continue

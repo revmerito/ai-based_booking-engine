@@ -63,7 +63,7 @@ func run(logger *slog.Logger) error {
 		}
 	}
 	config.MaxConns = int32(maxConnections)
-	config.MinConns = 0
+	config.MinConns = 3 // opening one takes several trips to the database's region
 	config.MaxConnLifetime = 30 * time.Minute
 	config.MaxConnIdleTime = 5 * time.Minute
 	config.ConnConfig.ConnectTimeout = 5 * time.Second

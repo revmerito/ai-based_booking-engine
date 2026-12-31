@@ -244,7 +244,22 @@ func TestPostgresBookingAndPayment(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
+		if e = s.awardStays(ctx); e != nil {
+			t.Fatal(e)
+		}
 		wallet, e := s.Loyalty(ctx, other, "test-hotel", req.Guest.Email)
+		if e != nil || num(wallet, "points_balance", 0) != 0 {
+			t.Fatalf("points before the stay: %v %#v", e, wallet)
+		}
+		if _, e = s.pool.Exec(ctx, `UPDATE bookings SET status='CHECKED_OUT' WHERE id=$1`, str(newBooking, "id", "")); e != nil {
+			t.Fatal(e)
+		}
+		for range 2 { // the second run must not award again
+			if e = s.awardStays(ctx); e != nil {
+				t.Fatal(e)
+			}
+		}
+		wallet, e = s.Loyalty(ctx, other, "test-hotel", req.Guest.Email)
 		if e != nil || num(wallet, "points_balance", 0) != 236 {
 			t.Fatalf("loyalty award: %v %#v", e, wallet)
 		}

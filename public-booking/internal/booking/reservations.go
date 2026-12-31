@@ -192,12 +192,8 @@ func calculate(ctx context.Context, db database, snap snapshot, req Request, loc
 		return q, fault(422, "Promo code is invalid, expired or exhausted")
 	}
 	if q.Discount == 0 {
-		offers, err := objects(ctx, db, `SELECT to_jsonb(o) FROM loyalty_offers o WHERE hotel_id=$1 AND is_active=true ORDER BY id`, snap.hotel.ID)
-		if err != nil {
-			return q, err
-		}
 		nights := int(snap.out.Sub(snap.in).Hours() / 24)
-		for _, o := range offers {
+		for _, o := range snap.offers {
 			if nights < int(num(o, "min_nights", 1)) {
 				continue
 			}
@@ -437,9 +433,6 @@ func (s *Service) Book(ctx context.Context, req Request, key, token string) (obj
 		return nil, err
 	}
 	if status == "CONFIRMED" {
-		if err = awardLoyalty(ctx, tx, id); err != nil {
-			return nil, err
-		}
 		if err = emit(ctx, tx, id, "booking_confirmed"); err != nil {
 			return nil, err
 		}

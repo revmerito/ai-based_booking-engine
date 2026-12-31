@@ -65,6 +65,20 @@ describe("public booking client (native Go)", () => {
     await expect(client.cancelBooking(false, { booking_number: "BK1", email: "asha@example.com" })).rejects.toMatchObject({ name: "EmailVerificationRequired" });
   });
 
+  it("asks once for a hotel but always afresh for prices", async () => {
+    const { client, calls } = await load(() => json({}));
+    await Promise.all(["/hotels/h", "/hotels/h", "/hotels/h/rooms?a=1", "/hotels/h/rooms?a=1"].map((p) => client.publicGet(p)));
+    expect(calls.filter((c) => c.url.endsWith("/hotels/h"))).toHaveLength(1);
+    expect(calls.filter((c) => c.url.includes("/rooms?"))).toHaveLength(2);
+  });
+
+  it("does not wait for a probe, or leave Go, on the live site", async () => {
+    vi.stubEnv("PROD", true);
+    const { client, calls } = await load(() => json({}));
+    await client.publicGet("/hotels/h");
+    expect(calls.map((c) => c.url)).toEqual(["/api/v1/public/hotels/h"]);
+  });
+
   it("falls back to the legacy API when the Go route is absent", async () => {
     vi.resetModules();
     vi.stubGlobal("fetch", vi.fn(async () => new Response("<!doctype html>", { headers: { "Content-Type": "text/html" } })));

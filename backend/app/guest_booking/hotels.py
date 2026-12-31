@@ -14,6 +14,7 @@ from app.rooms.room import RoomType, RoomTypeRead, RoomBlock
 from app.bookings.booking import Booking, BookingStatus, Guest
 from app.rate_plans.rates_model import RatePlan, RoomRate
 from app.rate_plans.promo import PromoCode
+from app.rate_plans.promo_usage import usable_at
 from app.core.cache.redis_client import redis_client
 import json
 from app.services.email_service import get_email_service
@@ -369,7 +370,7 @@ async def get_public_seasonal_deal(request: Request, hotel_identifier: str, sess
         select(PromoCode).where(
             PromoCode.auto_apply == True,
             PromoCode.is_active == True,
-            or_(PromoCode.hotel_id == hotel_id, PromoCode.chain_id == chain_id),
+            usable_at(hotel_id, chain_id),
         )
     )).scalars().all()
 

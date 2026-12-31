@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.brand_console.hotel import Hotel
 from app.bookings.booking import Booking, BookingStatus
+from app.rate_plans.promo import PromoCode
 from app.rooms.room import RoomType
 
 pytestmark = pytest.mark.asyncio
@@ -771,7 +772,7 @@ class TestOnlinePaymentVerifyConfirms:
 
             class _Payment:
                 def fetch(self, pid):
-                    return {"id": pid, "amount": expected_paise, "status": "captured", "order_id": order_id}
+                    return {"id": pid, "amount": expected_paise, "currency": paid_in, "status": "captured", "order_id": order_id}
 
             class _FakeClient:
                 def __init__(self, *a, **k):
@@ -781,15 +782,20 @@ class TestOnlinePaymentVerifyConfirms:
 
             monkeypatch.setattr(pay.razorpay, "Client", _FakeClient)
 
-            v = await client.post("/api/v1/public/razorpay/verify", json={
+            proof = {
                 "razorpay_order_id": order_id,
                 "razorpay_payment_id": "pay_TEST12345",
                 "razorpay_signature": "s" * 40,
                 "booking_id": booking_id,
-            })
+            }
+            paid_in = "JPY"  # the right number, in a cheaper currency
+            cheap = await client.post("/api/v1/public/razorpay/verify", json=proof)
+            paid_in = "INR"
+            v = await client.post("/api/v1/public/razorpay/verify", json=proof)
         finally:
             limiter.enabled = prev
 
+        assert cheap.status_code == 400, cheap.text
         assert v.status_code == 200, v.text
         assert v.json()["status"] == "success"
 
@@ -797,3 +803,31 @@ class TestOnlinePaymentVerifyConfirms:
             confirmed = await session.get(Booking, booking_id)
             assert confirmed.status == BookingStatus.CONFIRMED
             assert confirmed.paid_amount == 3000.0
+
+
+class TestOneWayToBook:
+    async def test_python_booking_is_closed_where_go_takes_bookings(self, client: AsyncClient, seeded_hotel: Hotel, monkeypatch):
+        import app.guest_booking.bookings as bookings
+        monkeypatch.setattr(bookings.get_settings(), "PUBLIC_BOOKING_GO_URL", "http://go")
+        for path in ("bookings", "razorpay/create-order", "razorpay/verify"):
+            r = await client.post(f"/api/v1/public/{path}", json={})
+            assert r.status_code == 410, (path, r.text)
+
+    async def test_deal_of_another_hotel_is_not_shown(self, client: AsyncClient, seeded_hotel: Hotel):
+        from tests.conftest import engine
+        other, deal = str(uuid.uuid4()), str(uuid.uuid4())
+        async with AsyncSession(engine) as session:
+            session.add(Hotel(id=other, name="Other", slug=f"other-{other[:8]}"))
+            await session.commit()
+            session.add(PromoCode(
+                id=deal, hotel_id=other, code=f"OTHER{other[:6]}", name="Other hotel's deal",
+                discount_type="percentage", discount_value=90, is_active=True, auto_apply=True,
+            ))
+            await session.commit()
+        try:
+            r = await client.get(f"/api/v1/public/hotels/{seeded_hotel.id}/seasonal-deal")
+            assert r.json().get("name") != "Other hotel's deal"
+        finally:
+            async with AsyncSession(engine) as session:
+                await session.delete(await session.get(PromoCode, deal))
+                await session.commit()

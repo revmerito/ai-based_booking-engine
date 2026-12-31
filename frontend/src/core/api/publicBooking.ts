@@ -8,9 +8,8 @@
 // an Origin check and the `X-Booking-Request` header, and it requires a fresh
 // quote total on every reservation.
 //
-// When the Go route is not present (local dev without Go, or an edge that has
-// not been switched yet) the probe below falls back to the legacy Python API
-// so the booking pages never break.
+// The built website always uses Go. In local dev without Go, the probe below
+// falls back to the legacy Python API.
 
 import { apiClient, ApiClientError } from '@/core/api/client';
 import { formatMoney } from '@/core/utils/money';
@@ -26,7 +25,8 @@ const forcedMode = (): Mode | null => {
     const flag = import.meta.env.VITE_PUBLIC_BOOKING_GO;
     if (flag === 'true') return 'go';
     if (flag === 'false') return 'python';
-    return null;
+    // No probe on the live site: it held up every first request by a second.
+    return import.meta.env.PROD ? 'go' : null;
 };
 
 async function readJson(response: Response): Promise<any> {
@@ -94,10 +94,20 @@ async function goFetch<T>(path: string, init: RequestInit = {}, retried = false)
 const goPost = <T>(path: string, data: unknown, headers?: Record<string, string>) =>
     goFetch<T>(path, { method: 'POST', body: JSON.stringify(data), headers });
 
+const inFlight = new Map<string, Promise<unknown>>();
+
 /** Read-only public endpoint served identically by Go and Python. `path` starts after `/public`. */
 export async function publicGet<T>(path: string): Promise<T> {
-    if ((await publicBookingMode()) === 'go') return goFetch<T>(path);
-    return apiClient.get<T>(`/public${path}`);
+    const load = async () => (await publicBookingMode()) === 'go' ? goFetch<T>(path) : apiClient.get<T>(`/public${path}`);
+    // Prices and availability (paths with a query) are always asked for afresh.
+    if (path.includes('?')) return load();
+    // Several parts of the page ask for the same hotel at once: share the answer.
+    let request = inFlight.get(path) as Promise<T> | undefined;
+    if (!request) {
+        request = load().finally(() => inFlight.delete(path));
+        inFlight.set(path, request);
+    }
+    return request;
 }
 
 /** POST /loyalty-offers — same contract on both backends. */
