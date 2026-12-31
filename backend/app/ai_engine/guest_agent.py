@@ -1,10 +1,10 @@
 from typing import List, Optional, Dict, Any
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 import asyncio
 import json
 import logging
 
-from sqlmodel import select, func, and_
+from sqlmodel import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.bookings.booking import Booking, BookingStatus, Guest
@@ -344,6 +344,16 @@ async def create_guest_agent_graph(
 
     # --- TOOLS (3 tools, down from 5; hotel info + amenities are in system prompt) ---
 
+    async def _offers(c_in: date, c_out: date) -> Dict[str, tuple]:
+        """name → (room, rooms free on every night, price of the stay), night by night as on the Availability page."""
+        from app.ai_engine.tools.rooms import rooms_on_sale
+        nights = {r["id"]: r["availability"] for r in await rooms_on_sale(
+            session, hotel_id, c_in, c_out - timedelta(days=1))}
+        return {
+            rt["name"]: (rt, min(d["availableRooms"] for d in nights[rt["id"]]), sum(d["price"] for d in nights[rt["id"]]))
+            for rt in rooms if rt["id"] in nights
+        }
+
     async def check_availability(check_in_date: str, check_out_date: str, guests: str = "2") -> str:
         """
         Check real room availability for specific dates.
@@ -358,35 +368,13 @@ async def create_guest_agent_graph(
         if c_out <= c_in:
             return "Check-out must be after check-in date."
 
-        booked_counts: Dict[str, int] = {}
-        try:
-            overlap_res = await session.execute(
-                select(Booking).where(
-                    and_(
-                        Booking.hotel_id == hotel_id,
-                        Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.PENDING]),
-                        Booking.check_in < c_out,
-                        Booking.check_out > c_in,
-                    )
-                )
-            )
-            for booking in overlap_res.scalars().all():
-                booking_rooms = booking.rooms if isinstance(booking.rooms, list) else []
-                for rb in booking_rooms:
-                    rt_id = rb.get("room_type_id") if isinstance(rb, dict) else getattr(rb, "room_type_id", None)
-                    if rt_id:
-                        booked_counts[rt_id] = booked_counts.get(rt_id, 0) + 1
-        except Exception as exc:
-            logger.warning("Availability DB query failed: %s", exc)
-
-        available = []
-        for rt in rooms:
-            remaining = rt.get("total_inventory", 0) - booked_counts.get(rt["id"], 0)
-            if remaining > 0:
-                available.append(
-                    f"- {rt['name']}: {remaining} room(s) available | {rt['base_price']} INR/night"
-                )
-
+        if c_in < date.today() or (c_out - c_in).days > 90:
+            return "Please choose dates from today on, for at most 90 nights."
+        offers = await _offers(c_in, c_out)
+        available = [
+            f"- {name}: {free} room(s) available | {total / (c_out - c_in).days:,.0f} INR/night, {total:,.0f} INR for the stay, before tax"
+            for name, (_, free, total) in offers.items() if free > 0
+        ]
         if not available:
             return f"No rooms available for {check_in_date} to {check_out_date}. Please try different dates."
         return f"Available rooms ({check_in_date} → {check_out_date}):\n" + "\n".join(available)
@@ -463,17 +451,25 @@ async def create_guest_agent_graph(
         if not phone or len(phone) < 8:
             return "I need a valid mobile number to prepare your booking link. Could you please provide it?"
 
-        room = next(
-            (rt for rt in rooms if room_type_name.lower() in rt["name"].lower()),
-            rooms[0] if rooms else None,
-        )
-        if not room:
-            return f"Sorry, room type '{room_type_name}' not found."
+        # Never another room than the one asked for.
+        wanted = room_type_name.strip().lower()
+        matches = [rt for rt in rooms if rt["name"].strip().lower() == wanted] or [
+            rt for rt in rooms if wanted and wanted in rt["name"].lower()]
+        if len(matches) != 1:
+            names = ", ".join(rt["name"] for rt in (matches or rooms))
+            return f"Ask the guest which room they mean: {names}."
+        room = matches[0]
 
         try:
-            nights = max(1, (date.fromisoformat(check_out) - date.fromisoformat(check_in)).days)
+            c_in, c_out = date.fromisoformat(check_in), date.fromisoformat(check_out)
         except ValueError:
-            nights = 1
+            return "Dates must be in YYYY-MM-DD format."
+        if c_out <= c_in or c_in < date.today() or (c_out - c_in).days > 90:
+            return "Please choose dates from today on, with check-out after check-in, for at most 90 nights."
+        nights = (c_out - c_in).days
+        _, free, stay_total = (await _offers(c_in, c_out)).get(room["name"], (room, 0, 0))
+        if free < 1:
+            return f"{room['name']} is full for these dates. Offer another room or other dates."
 
         booking_data = {
             "checkInDate": check_in,
@@ -490,13 +486,13 @@ async def create_guest_agent_graph(
                         {
                             "id": "standard",
                             "name": "Standard Rate",
-                            "price_per_night": room["base_price"],
-                            "total_price": room["base_price"] * nights,
+                            "price_per_night": round(stay_total / nights, 2),
+                            "total_price": stay_total,
                         }
                     ],
                 }
             ],
-            "totalRoomPrice": room["base_price"] * nights,
+            "totalRoomPrice": stay_total,
             "guest_info": {
                 "firstName": first_name,
                 "lastName": last_name,
@@ -589,6 +585,9 @@ async def create_guest_agent_graph(
             llm_model = DeepSeek(
                 id=ai_model or "deepseek-flash",
                 api_key=ai_api_key,
+                # Thinking counts as output and is not kept in the page's chat history,
+                # which DeepSeek refuses once tools are used. Off is also faster for guests.
+                use_thinking=False,
                 max_tokens=clamp_max_tokens(ai_max_tokens),
                 cache_response=True,
                 cache_ttl=300,
@@ -630,7 +629,6 @@ async def create_guest_agent_graph(
             # PUBLIC endpoint can't run unbounded billed LLM round-trips.
             tool_call_limit=4,
             max_tool_calls_from_history=2,  # less history tool context = fewer tokens
-            compress_tool_results=True,     # compress tool outputs to save tokens
         )
     except Exception as exc:
         logger.error("Guest agent error: %s", exc)

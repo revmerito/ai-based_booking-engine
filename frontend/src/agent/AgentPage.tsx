@@ -25,6 +25,8 @@ interface Message {
     // Human-in-the-loop: when present, this AI message is asking the hotelier to
     // approve a destructive action. Render Proceed/Cancel until `resolved`.
     confirm?: { runId: string; resolved?: boolean };
+    // Questions the assistant suggests to ask next.
+    followups?: string[];
 }
 
 interface ChatResponse {
@@ -504,6 +506,7 @@ const AgentPage = () => {
             const decoder = new TextDecoder();
             let accumulated = '';
             let doneSessionId = '';
+            let followups: string[] = [];
             // Human-in-the-loop: set when the backend pauses for a destructive action.
             let pendingConfirm: { runId: string; sessionId: string; prompt: string } | null = null;
             // Buffer for partial SSE lines that span multiple network chunks
@@ -534,6 +537,8 @@ const AgentPage = () => {
                                 accumulated += evt.delta;
                                 setStreamingText(accumulated);
                                 setActiveToolName('');
+                            } else if (evt.type === 'followups') {
+                                followups = evt.items ?? [];
                             } else if (evt.type === 'confirmation') {
                                 pendingConfirm = { runId: evt.run_id, sessionId: evt.session_id, prompt: evt.prompt };
                                 setActiveToolName('');
@@ -560,7 +565,7 @@ const AgentPage = () => {
                 if (pc.sessionId) setActiveSessionId(pc.sessionId);
             } else if (accumulated) {
                 // Commit streamed text as a proper message
-                setMessages(prev => [...prev, { role: 'ai', content: accumulated }]);
+                setMessages(prev => [...prev, { role: 'ai', content: accumulated, followups }]);
             }
             // Always update active session when backend returns a session_id
             if (doneSessionId) {
@@ -842,6 +847,21 @@ const AgentPage = () => {
                                                     ))}
                                                 </div>
                                             </div>
+                                        ))}
+                                    </div>
+                                )}
+
+                                {/* What to ask next, under the newest answer only */}
+                                {!isLoading && !!messages[messages.length - 1]?.followups?.length && (
+                                    <div className="ml-11 flex flex-wrap gap-2 max-w-[85%]" aria-label="Suggested questions">
+                                        {messages[messages.length - 1].followups!.map(idea => (
+                                            <button
+                                                key={idea}
+                                                onClick={() => sendMessage(idea)}
+                                                className="text-xs text-left bg-muted/30 hover:bg-muted border border-border text-foreground px-3 py-1.5 rounded-full transition"
+                                            >
+                                                {idea}
+                                            </button>
                                         ))}
                                     </div>
                                 )}

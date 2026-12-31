@@ -132,7 +132,7 @@ async def test_booking_uses_the_price_of_the_date_with_tax_and_never_oversells(h
     assert "₹3,850.00 including ₹350.00 tax" in await make(**ask)
     for _ in range(3):
         assert "SUCCESS" in await make(**ask)
-    assert "full on" in await make(**ask)
+    assert "full or closed on" in await make(**ask)
     saved = (await hotel.session.execute(select(Booking).where(Booking.hotel_id == hotel.id))).scalars().all()
     assert len(saved) == 4 and saved[0].subtotal_amount == 3500
 
@@ -169,3 +169,110 @@ async def test_a_thinking_model_has_room_to_answer(monkeypatch, hotel):
     assert team.model.provider == "DeepSeek"
     assert team.model.max_tokens == 8192
     assert team.model.get_request_params()["extra_body"]["thinking"] == {"type": "enabled"}
+
+
+async def test_prices_and_sales_for_dates(hotel):
+    """Saved like the Availability page saves them, and used by the next answers."""
+    change = hotel.tools["update_calendar"]
+    monday = hotel.today + timedelta(days=(7 - hotel.today.weekday()) % 7 + 7)
+    first, last = monday.isoformat(), (monday + timedelta(days=6)).isoformat()
+    assert "SUCCESS" in await change("Lake", first, last, price=3000, weekdays=[4, 5])
+    saturday = (monday + timedelta(days=5)).isoformat()
+    free = hotel.tools["check_availability_matrix"]
+    assert "₹3,000 a night" in await free(saturday, saturday)
+    assert "₹1,000 a night" in await free(first, first)
+    assert "SUCCESS" in await change("Lake", saturday, saturday, stop_sell=True)
+    assert "0 of 4 free" in await free(saturday, saturday)
+    for wrong in (dict(price=-5), dict(), dict(min_stay=0)):
+        assert "Nothing was changed" in await change("Lake", first, last, **wrong)
+    assert "ERROR" in await change("Lake", "tomorrow", last, price=10)
+
+
+async def test_staff_cannot_change_prices(hotel):
+    from app.ai_engine.tools.actions import logic_update_calendar
+    staff = SimpleNamespace(id="u-staff", hotel_id=hotel.id, role="STAFF")
+    day = hotel.today.isoformat()
+    assert "permission" in await logic_update_calendar(staff, "Lake", day, day, price=1)
+
+
+async def test_booking_steps_and_moving(hotel, monkeypatch):
+    from app.core.utils import tasks
+
+    async def quiet(*_, **__):
+        return None
+    monkeypatch.setattr(tasks, "log_timeline_task", quiet)
+    b = await hotel.book(3, 2, 4000, status=BookingStatus.PENDING)
+    change = hotel.tools["update_booking"]
+    assert "cannot be changed to checked_out" in await change(b.booking_number, status="checked_out")
+    assert "ERROR" in await change(b.booking_number, status="cancelled")
+    assert "is now confirmed" in await change(b.booking_number, status="confirmed")
+    moved = await change(b.booking_number, check_in=(hotel.today + timedelta(days=10)).isoformat(),
+                         check_out=(hotel.today + timedelta(days=13)).isoformat())
+    assert "₹6,000" in moved  # three nights at its own rate
+    from app.ai_engine.tools.actions import logic_update_booking
+    other = SimpleNamespace(id="x", hotel_id="another-hotel", role="OWNER")
+    assert "not found" in await logic_update_booking(other, b.booking_number, "checked_in")
+
+
+async def test_report_takes_its_figures_from_the_hotel(hotel, monkeypatch):
+    from app.ai_engine import agent as engine_module
+    printed = []
+    monkeypatch.setattr(engine_module, "pdf_report", lambda *a: printed.append(a) or "https://link")
+    await hotel.book(3, 1, 4321)
+    day = (hotel.today + timedelta(days=3)).isoformat()
+    assert await hotel.tools["generate_pdf_report"](day, day) == "https://link"
+    assert "₹4,321" in printed[0][1]
+
+
+async def test_report_pdf_is_written(monkeypatch):
+    from datetime import date
+    from app.ai_engine.tools.reporting import pdf_report
+    from app.core.db import supabase
+    saved = {}
+
+    class Bucket:
+        def upload(self, path, file, file_options): saved[path] = file
+        def get_public_url(self, path): return f"https://files/{path}"
+    monkeypatch.setattr(supabase, "get_supabase", lambda: SimpleNamespace(storage=SimpleNamespace(from_=lambda _: Bucket())))
+    link = pdf_report("होटल Lake", "**Period:**\n- Revenue: ₹4,321", date(2027, 1, 31))
+    assert link.startswith("https://files/report_2027-01-31_")
+    assert next(iter(saved.values())).startswith(b"%PDF")
+
+
+async def test_guests_hear_the_price_and_rooms_of_their_dates(hotel):
+    from app.ai_engine.guest_agent import create_guest_agent_graph
+    from app.rate_plans.rates_model import RoomRate as Rate
+    first = hotel.today + timedelta(days=5)
+    for _ in range(3):
+        await hotel.book(5, 1, 1000, status=BookingStatus.CHECKED_IN)
+    hotel.session.add(Rate(hotel_id=hotel.id, room_type_id=hotel.room.id, price=2000,
+                           date_from=first, date_to=first))
+    await hotel.session.commit()
+    guest = await create_guest_agent_graph(hotel.session, hotel.id, "deepseek", "k", "deepseek-flash")
+    tools = {t.__name__: t for t in guest.tools}
+    dates = (first.isoformat(), (first + timedelta(days=2)).isoformat())
+    assert "Lake: 1 room(s) available | 1,500 INR/night, 3,000 INR for the stay" in await tools["check_availability"](*dates)
+    ask = dict(check_in=dates[0], check_out=dates[1], adults="2", children="0",
+               first_name="Ravi", last_name="Shah", phone="9876543210")
+    assert '"totalRoomPrice": 3000' in await tools["prepare_booking"](room_type_name="lake", **ask)
+    assert "which room" in await tools["prepare_booking"](room_type_name="Penthouse", **ask)
+    await hotel.book(5, 1, 1000)
+    assert "No rooms" in await tools["check_availability"](*dates)
+    assert "full" in await tools["prepare_booking"](room_type_name="Lake", **ask)
+    assert guest.model.get_request_params()["extra_body"]["thinking"] == {"type": "disabled"}
+
+
+async def test_memory_belongs_to_one_login_in_one_hotel(hotel):
+    from app.ai_engine import agent as engine_module
+    user = SimpleNamespace(id="u-owner", hotel_id=hotel.id, role="OWNER", hotel=None)
+    team = await engine_module.create_agent_executor(hotel.session, user)
+    assert team.enable_agentic_memory and team.user_id == f"u-owner:{hotel.id}"
+    assert not team.memory_manager.clear_memories
+
+
+async def test_confirmation_says_exactly_what_will_change():
+    from app.ai_assistant.agent import _describe_pending_action as say
+    text = say("update_calendar", {"room_name": "Lake", "start_date": "2027-01-01", "end_date": "2027-01-31",
+                                   "price": 3000, "stop_sell": False, "weekdays": [4, 5]})
+    assert "₹3000" in text and "open for sale" in text and "only Fri, Sat" in text
+    assert "checked in" in say("update_booking", {"booking_number": "BK1", "status": "checked_in"})

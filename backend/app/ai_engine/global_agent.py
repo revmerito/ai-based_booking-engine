@@ -94,6 +94,7 @@ def create_global_concierge_graph(
         llm_model = DeepSeek(
             id=ai_model or "deepseek-flash",
             api_key=ai_api_key,
+            use_thinking=False,  # it would use up the short answer limit
             max_tokens=1024,
             cache_response=True,
             cache_ttl=300,

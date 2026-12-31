@@ -305,6 +305,7 @@ async def chat_with_guest_ai(
                     fallback_llm = DeepSeek(
                         id=ai_model_name or "deepseek-flash",
                         api_key=target_api_key,
+                        use_thinking=False,  # it would use up the short answer limit
                         max_tokens=fallback_max_tokens or 1024,
                     )
                 else:
