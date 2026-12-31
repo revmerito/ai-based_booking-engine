@@ -1,0 +1,70 @@
+/* Theme colours as RGB channels, used by the Tailwind colours set in theme.js. */
+:root {
+    color-scheme: dark;
+    --c-white: 255 255 255;
+    --c-bg: 10 5 5;
+    --c-card: 20 14 14;
+    --c-accent: 244 63 94;
+    --c-slate-100: 241 245 249;
+    --c-slate-200: 226 232 240;
+    --c-slate-300: 203 213 225;
+    --c-slate-400: 148 163 184;
+    --c-slate-500: 100 116 139;
+    --c-slate-600: 71 85 105;
+    --c-emerald-400: 52 211 153;
+    --c-amber-400: 251 191 36;
+    --c-rose-300: 253 164 175;
+    --c-rose-400: 251 113 133;
+}
+:root.light {
+    color-scheme: light;
+    --c-white: 28 18 20;
+    --c-bg: 255 255 255;
+    --c-card: 255 255 255;
+    --c-accent: 225 29 72;
+    --c-slate-100: 45 32 35;
+    --c-slate-200: 58 45 48;
+    --c-slate-300: 72 59 62;
+    --c-slate-400: 94 81 84;
+    --c-slate-500: 112 98 101;
+    --c-slate-600: 112 98 101;
+    --c-emerald-400: 4 120 87;
+    --c-amber-400: 180 83 9;
+    --c-rose-300: 159 18 57;
+    --c-rose-400: 190 18 60;
+}
+/* Text on the red buttons stays white. */
+.light [class*="from-red-600"],
+.light [class*="from-primaryBlue"] { --c-white: 255 255 255; }
+
+.light body { background-color: #fff; color: rgb(var(--c-white)); }
+.light .glass-panel { background: rgba(255, 255, 255, 0.92); border-color: rgba(28, 18, 20, 0.12); }
+.light .glass-card { background: #fff; border-color: rgba(28, 18, 20, 0.12); box-shadow: 0 1px 3px rgba(28, 18, 20, 0.06); }
+.light .glass-card:hover { border-color: rgba(225, 29, 72, 0.4); box-shadow: 0 8px 24px rgba(225, 29, 72, 0.1); }
+.light .bg-grid {
+    background-image: linear-gradient(to right, rgba(28, 18, 20, 0.035) 1px, transparent 1px),
+                      linear-gradient(to bottom, rgba(28, 18, 20, 0.035) 1px, transparent 1px);
+}
+.light [class*="shadow-[0_"] { box-shadow: 0 10px 30px rgba(28, 18, 20, 0.1); }
+.light [class*="bg-red-950"], .light [class*="bg-rose-950"] { background-color: rgba(225, 29, 72, 0.05); }
+.light [class*="bg-[#140E0E]"], .light [class*="bg-[#1a1a1a]"] { background-color: #fff; }
+.light ::-webkit-scrollbar-track { background: #f6f3f3; }
+.light ::-webkit-scrollbar-thumb { background: #cfc4c6; }
+/* The logo has white lettering: the filter in header.html darkens it and keeps the red. */
+.light img[alt="StayBooker Logo"] { filter: url(#logo-on-light); }
+
+/* Header switch: sun on the left, moon on the right, knob over the active one. */
+.theme-switch {
+    position: relative; display: inline-flex; align-items: center; justify-content: space-between;
+    width: 60px; height: 32px; padding: 0 8px; border-radius: 999px; flex-shrink: 0; cursor: pointer;
+    background: rgb(var(--c-white) / 0.08); border: 1px solid rgb(var(--c-white) / 0.2); color: rgb(var(--c-slate-300));
+}
+.theme-switch:focus-visible { outline: 2px solid rgb(var(--c-accent)); outline-offset: 2px; }
+.theme-switch svg { width: 14px; height: 14px; position: relative; z-index: 1; }
+.theme-switch::before {
+    content: ""; position: absolute; top: 2px; left: 2px; width: 26px; height: 26px; border-radius: 50%;
+    background: rgb(var(--c-accent)); transform: translateX(28px); transition: transform 0.2s ease;
+}
+.light .theme-switch::before { transform: none; }
+.light .theme-switch .sun, :root:not(.light) .theme-switch .moon { color: #fff; }
+@media (prefers-reduced-motion: reduce) { .theme-switch::before { transition: none; } }

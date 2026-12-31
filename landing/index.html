@@ -23,6 +23,7 @@
             }
         }
     </script>
+    <script src="theme.js"></script>
     <!-- Google Fonts -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -128,6 +129,7 @@
             transform: translateY(15px);
         }
     </style>
+    <link rel="stylesheet" href="theme.css">
 </head>
 <body class="font-sans antialiased bg-darkBg text-white bg-grid relative selection:bg-accentCyan/30 overflow-x-hidden">
 
@@ -242,18 +244,6 @@
                     </a>
                 </div>
 
-                <!-- Live Notification Feed Hook -->
-                <div id="hero-feed-container" class="pt-6 border-t border-white/10 max-w-md opacity-0">
-                    <div class="flex items-center gap-3">
-                        <div class="relative flex h-3 w-3 shrink-0">
-                            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                            <span class="relative inline-flex rounded-full h-3 w-3 bg-green-500"></span>
-                        </div>
-                        <span id="hero-live-feed" class="text-xs text-slate-400 font-mono">
-                            Live Check: Grand Resort & Spa secured +₹4,120 in direct bookings this hour.
-                        </span>
-                    </div>
-                </div>
             </div>
 
         </div>
@@ -270,7 +260,7 @@
         </div>
 
         <!-- FEATURE 1 -->
-        <div class="py-16 border-b border-white/5 relative">
+        <div id="revenue" class="scroll-mt-24 py-16 border-b border-white/5 relative">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-12 gap-12 items-center">
                 <div class="lg:col-span-5 space-y-6 text-center lg:text-left order-2 lg:order-1 reveal-up">
                     <span class="px-3 py-1 text-xs font-semibold text-accentCyan bg-accentCyan/10 rounded-full border border-accentCyan/20 inline-block">Revenue Control</span>
@@ -283,8 +273,8 @@
                         <span class="text-[11px] sm:text-xs text-emerald-400 bg-emerald-500/10 px-2 py-1 rounded border border-emerald-500/20">✓ Event Trigger Automation</span>
                     </div>
                     <div class="pt-2">
-                        <a href="#revenue-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -351,8 +341,8 @@
                         Stay ahead of the competition with automated rate intelligence. Monitor competitor pricing and OTA rates in real time to identify opportunities and adjust your strategy faster.
                     </p>
                     <div class="pt-2">
-                        <a href="#rate-shopper-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -360,7 +350,7 @@
         </div>
 
         <!-- FEATURE 3 -->
-        <div class="py-16 border-b border-white/5 relative">
+        <div id="reviews" class="scroll-mt-24 py-16 border-b border-white/5 relative">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-12 gap-12 items-center">
                 <div class="lg:col-span-5 space-y-6 text-center lg:text-left order-2 lg:order-1 reveal-up">
                     <span class="px-3 py-1 text-xs font-semibold text-accentCyan bg-accentCyan/10 rounded-full border border-accentCyan/20 inline-block">Reputation AI</span>
@@ -369,8 +359,8 @@
                         Respond to online reviews instantly and professionally. Our AI instantly analyzes customer sentiments, drafting personalized, highly tailored responses for positive and neutral feedback, and tags complex negative reviews for human intervention.
                     </p>
                     <div class="pt-2">
-                        <a href="#reputation-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -428,8 +418,8 @@
                         Build a stronger online reputation without the hassle. Automatically collect Google reviews, generate AI-powered responses for positive and neutral feedback, and escalate negative reviews for management approval.
                     </p>
                     <div class="pt-2">
-                        <a href="#google-reviews-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -437,7 +427,7 @@
         </div>
 
         <!-- FEATURE 5 -->
-        <div class="py-16 border-b border-white/5 relative">
+        <div id="whatsapp" class="scroll-mt-24 py-16 border-b border-white/5 relative">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-12 gap-12 items-center">
                 <div class="lg:col-span-5 space-y-6 text-center lg:text-left order-2 lg:order-1 reveal-up">
                     <span class="px-3 py-1 text-xs font-semibold text-accentCyan bg-accentCyan/10 rounded-full border border-accentCyan/20 inline-block">WhatsApp Business</span>
@@ -446,8 +436,8 @@
                         Turn conversations into bookings around the clock. Handle guest inquiries, collect leads, manage reservations, and communicate seamlessly in multiple languages through WhatsApp.
                     </p>
                     <div class="pt-2">
-                        <a href="#whatsapp-agent-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -471,7 +461,7 @@
         </div>
 
         <!-- FEATURE 6 -->
-        <div class="py-16 border-b border-white/5 relative bg-white/[0.01]">
+        <div id="chat" class="scroll-mt-24 py-16 border-b border-white/5 relative bg-white/[0.01]">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-12 gap-12 items-center">
                 <div class="lg:col-span-7 flex justify-center order-1 lg:order-1 reveal-up w-full">
                     <div class="w-full max-w-[420px] glass-panel rounded-3xl border border-white/10 p-4 sm:p-5 shadow-2xl relative space-y-4">
@@ -495,8 +485,8 @@
                         Engage website visitors instantly with intelligent guest support. Answer questions, recommend rooms, and capture valuable leads automatically before they leave your website.
                     </p>
                     <div class="pt-2">
-                        <a href="#chat-assistant-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -504,7 +494,7 @@
         </div>
 
         <!-- FEATURE 7 -->
-        <div class="py-16 border-b border-white/5 relative">
+        <div id="voice" class="scroll-mt-24 py-16 border-b border-white/5 relative">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-12 gap-12 items-center">
                 <div class="lg:col-span-5 space-y-6 text-center lg:text-left order-2 lg:order-1 reveal-up">
                     <div class="flex items-center justify-center lg:justify-start gap-2">
@@ -516,8 +506,8 @@
                         Automate follow-up calls to unconverted leads with AI-powered voice interactions. Increase conversion opportunities while reducing manual follow-up efforts.
                     </p>
                     <div class="pt-2">
-                        <a href="#voice-agent-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -538,7 +528,7 @@
         </div>
 
         <!-- FEATURE 8 -->
-        <div class="py-16 border-b border-white/5 relative bg-white/[0.01]">
+        <div id="hotel-ads" class="scroll-mt-24 py-16 border-b border-white/5 relative bg-white/[0.01]">
             <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 grid lg:grid-cols-12 gap-12 items-center">
                 <div class="lg:col-span-7 flex justify-center order-1 lg:order-1 reveal-up">
                     <div class="w-full max-w-[550px] bg-[#1a1a1a] border border-white/10 rounded-2xl p-4 sm:p-6 shadow-2xl text-left space-y-4">
@@ -561,8 +551,8 @@
                         Increase direct booking visibility by connecting your property to Google Hotel Ads. Reach travelers at the moment they are searching and drive commission-free bookings.
                     </p>
                     <div class="pt-2">
-                        <a href="#hotel-ads-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -579,8 +569,8 @@
                         Deliver professional guest communication using your own branded email domain. SMTP integration ensures reliable delivery for confirmations, inquiries, and marketing campaigns.
                     </p>
                     <div class="pt-2">
-                        <a href="#email-system-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-[1.03] transition-all">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-[1.03] transition-all">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -627,8 +617,8 @@
                         Create a seamless brand experience with your own booking domain, customized platform branding, and personalized interface themes tailored to your hotel.
                     </p>
                     <div class="pt-2">
-                        <a href="#whitelabel-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -645,8 +635,8 @@
                         Track the metrics that matter most. Access detailed reports on revenue, bookings, occupancy, lead generation, and overall business performance from a single dashboard.
                     </p>
                     <div class="pt-2">
-                        <a href="#analytics-details" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
-                            Read More
+                        <a href="#demo" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Book a Demo
                         </a>
                     </div>
                 </div>
@@ -676,8 +666,112 @@
         </div>
     </section>
 
+    <!-- Channel Manager Section -->
+    <section id="channel-manager" class="py-24 border-t border-white/5 bg-white/[0.01] scroll-mt-24">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 space-y-16">
+            <div class="grid lg:grid-cols-12 gap-12 items-center">
+                <div class="lg:col-span-5 space-y-6 text-center lg:text-left reveal-up">
+                    <span class="px-3 py-1 text-xs font-semibold text-accentCyan bg-accentCyan/10 rounded-full border border-accentCyan/20 inline-block">Channel Manager</span>
+                    <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight">One calendar for your website and your OTAs</h2>
+                    <p class="text-slate-400 text-sm sm:text-base leading-relaxed">
+                        The StayBooker Channel Manager keeps rates, availability and stay rules the same on every connected booking site, and brings OTA reservations into the dashboard your team already uses.
+                    </p>
+                    <div class="pt-2">
+                        <a href="mailto:support@staybooker.ai?subject=Channel%20Manager%20enquiry" class="inline-block px-7 py-3 rounded-2xl bg-gradient-to-r from-red-600 to-rose-500 text-white text-sm font-bold shadow-lg shadow-red-900/20 hover:scale-105 active:scale-95 transition-all duration-300">
+                            Ask about Channel Manager
+                        </a>
+                    </div>
+                </div>
+                <div class="lg:col-span-7 flex justify-center reveal-up">
+                    <div class="w-full max-w-[550px] glass-panel rounded-2xl p-4 sm:p-6 border border-white/10 shadow-2xl">
+                        <div class="flex justify-between items-center gap-2 mb-4">
+                            <span class="text-sm font-semibold text-white">Deluxe Room, tonight</span>
+                            <span class="text-xs text-slate-400">Example data</span>
+                        </div>
+                        <table class="w-full text-xs sm:text-sm">
+                            <thead><tr class="text-slate-400">
+                                <th scope="col" class="pb-2 pr-2 text-left font-medium">Channel</th>
+                                <th scope="col" class="pb-2 px-2 text-right font-medium">Rate</th>
+                                <th scope="col" class="pb-2 px-2 text-right font-medium">Rooms left</th>
+                                <th scope="col" class="pb-2 pl-2 text-right font-medium">Status</th>
+                            </tr></thead>
+                            <tbody>
+                            <tr class="border-t border-white/5">
+                                <th scope="row" class="py-3 pr-2 text-left font-semibold text-white">Your website</th>
+                                <td class="py-3 px-2 text-right font-mono text-slate-300">₹4,500</td>
+                                <td class="py-3 px-2 text-right font-mono text-slate-300">3</td>
+                                <td class="py-3 pl-2 text-right text-emerald-400">Synced</td>
+                            </tr>
+                            <tr class="border-t border-white/5">
+                                <th scope="row" class="py-3 pr-2 text-left font-semibold text-white">OTA one</th>
+                                <td class="py-3 px-2 text-right font-mono text-slate-300">₹4,500</td>
+                                <td class="py-3 px-2 text-right font-mono text-slate-300">3</td>
+                                <td class="py-3 pl-2 text-right text-emerald-400">Synced</td>
+                            </tr>
+                            <tr class="border-t border-white/5">
+                                <th scope="row" class="py-3 pr-2 text-left font-semibold text-white">OTA two</th>
+                                <td class="py-3 px-2 text-right font-mono text-slate-300">₹4,500</td>
+                                <td class="py-3 px-2 text-right font-mono text-slate-300">3</td>
+                                <td class="py-3 pl-2 text-right text-emerald-400">Synced</td>
+                            </tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+
+            <div class="grid sm:grid-cols-2 lg:grid-cols-3 gap-5">
+                <div class="glass-card rounded-2xl p-6 text-left space-y-2 reveal-up">
+                    <h3 class="text-base font-bold text-white">Rates in sync</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">Change a price in StayBooker and every connected channel gets the same update. You can also add your room tax on top of the rates sent to OTAs.</p>
+                </div>
+                <div class="glass-card rounded-2xl p-6 text-left space-y-2 reveal-up">
+                    <h3 class="text-base font-bold text-white">Live availability</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">A booking on your website, at the front desk or on an OTA reduces the rooms left everywhere else.</p>
+                </div>
+                <div class="glass-card rounded-2xl p-6 text-left space-y-2 reveal-up">
+                    <h3 class="text-base font-bold text-white">Stay rules</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">Send minimum and maximum stay, closed to arrival, closed to departure and stop-sell for each night.</p>
+                </div>
+                <div class="glass-card rounded-2xl p-6 text-left space-y-2 reveal-up">
+                    <h3 class="text-base font-bold text-white">OTA bookings in one place</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">New, changed and cancelled OTA reservations arrive in your StayBooker calendar, matched to your rooms.</p>
+                </div>
+                <div class="glass-card rounded-2xl p-6 text-left space-y-2 reveal-up">
+                    <h3 class="text-base font-bold text-white">Overbooking alerts</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">If two bookings land on the last room, your team is told which booking and which nights need attention.</p>
+                </div>
+                <div class="glass-card rounded-2xl p-6 text-left space-y-2 reveal-up">
+                    <h3 class="text-base font-bold text-white">One switch to stop selling</h3>
+                    <p class="text-slate-400 text-sm leading-relaxed">Close all connected OTAs at once, and open them again when you are ready. A sync history shows every update.</p>
+                </div>
+            </div>
+
+            <div class="reveal-up">
+                <h3 class="text-2xl font-bold tracking-tight mb-8 text-center lg:text-left">How it works</h3>
+                <ol class="grid md:grid-cols-3 gap-8">
+                <li class="space-y-2">
+                    <span class="flex w-9 h-9 rounded-full bg-accentCyan/10 border border-accentCyan/30 text-accentCyan font-bold text-sm items-center justify-center">1</span>
+                    <h4 class="font-bold text-white text-sm sm:text-base">Set up rooms and rates</h4>
+                    <p class="text-slate-400 text-sm leading-relaxed">Your StayBooker rooms, rate plans and calendar are the single source.</p>
+                </li>
+                <li class="space-y-2">
+                    <span class="flex w-9 h-9 rounded-full bg-accentCyan/10 border border-accentCyan/30 text-accentCyan font-bold text-sm items-center justify-center">2</span>
+                    <h4 class="font-bold text-white text-sm sm:text-base">Connect your OTA accounts</h4>
+                    <p class="text-slate-400 text-sm leading-relaxed">You approve each connection from your own OTA account and match your rooms.</p>
+                </li>
+                <li class="space-y-2">
+                    <span class="flex w-9 h-9 rounded-full bg-accentCyan/10 border border-accentCyan/30 text-accentCyan font-bold text-sm items-center justify-center">3</span>
+                    <h4 class="font-bold text-white text-sm sm:text-base">Sell everywhere</h4>
+                    <p class="text-slate-400 text-sm leading-relaxed">StayBooker sends changes automatically and brings OTA bookings back.</p>
+                </li>
+                </ol>
+            </div>
+        </div>
+    </section>
+
     <!-- FAQ Section (Accordion) -->
-    <section class="py-24 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
+    <section id="faq" class="py-24 max-w-4xl mx-auto px-4 sm:px-6 lg:px-8">
         <div class="text-center mb-16 space-y-4 reveal-up">
             <span class="text-xs text-accentCyan uppercase tracking-widest font-semibold font-mono">Common Queries</span>
             <h2 class="text-3xl font-extrabold">Frequently Asked Questions</h2>
@@ -724,144 +818,39 @@
                     The StayBooker Hotel Revenue Management System uses real-time data, demand forecasting, and dynamic pricing recommendations to help hotels optimize rates, maximize occupancy, and increase RevPAR.
                 </div>
             </div>
+
+            <div class="glass-card rounded-2xl border border-white/5 overflow-hidden reveal-up">
+                <button onclick="toggleFaq(5)" class="w-full px-4 sm:px-6 py-4 sm:py-5 text-left font-bold text-sm sm:text-base flex items-center justify-between hover:text-accentCyan transition-colors gap-4">
+                    <span>5. What does the StayBooker Channel Manager do?</span>
+                    <span id="faq-icon-5" class="text-slate-400 transition-transform duration-300 shrink-0">+</span>
+                </button>
+                <div id="faq-content-5" class="hidden px-4 sm:px-6 pb-5 text-xs sm:text-sm text-slate-400 leading-relaxed transition-all duration-300">
+                    It sends your rates, availability and stay rules to the OTAs you connect, and brings their new, changed and cancelled bookings into StayBooker, so you manage every channel from one calendar.
+                </div>
+            </div>
+
+            <div class="glass-card rounded-2xl border border-white/5 overflow-hidden reveal-up">
+                <button onclick="toggleFaq(6)" class="w-full px-4 sm:px-6 py-4 sm:py-5 text-left font-bold text-sm sm:text-base flex items-center justify-between hover:text-accentCyan transition-colors gap-4">
+                    <span>6. Which OTAs can I connect?</span>
+                    <span id="faq-icon-6" class="text-slate-400 transition-transform duration-300 shrink-0">+</span>
+                </button>
+                <div id="faq-content-6" class="hidden px-4 sm:px-6 pb-5 text-xs sm:text-sm text-slate-400 leading-relaxed transition-all duration-300">
+                    It depends on your property and on each OTA's own approval. Write to us with your hotel name and the OTAs you use, and we will confirm what is available for you.
+                </div>
+            </div>
         </div>
     </section>
    
-    <!-- Testimonials Section -->
-    <section id="testimonials" class="py-24 bg-darkBg relative overflow-hidden border-t border-white/5">
-        <div class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[500px] h-[500px] bg-primaryBlue/5 rounded-full blur-[120px] pointer-events-none"></div>
-
-        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 relative z-10">
-            <div class="text-center max-w-3xl mx-auto mb-16 space-y-4 reveal-up">
-                <span class="text-xs text-accentCyan uppercase tracking-widest font-semibold px-3 py-1.5 bg-accentCyan/5 rounded-full border border-accentCyan/15">
-                    Client Success
-                </span>
-                <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight">
-                    Trusted by Leading Hoteliers
-                </h2>
-                <p class="text-slate-400 text-sm">
-                    See how independent luxury properties and boutique resort groups are scaling their direct revenue.
-                </p>
-            </div>
-
-            <div class="relative overflow-hidden px-4 py-8 max-w-3xl mx-auto" id="testimonial-slider-container">
-                <div id="testimonial-track" class="flex transition-transform duration-500 ease-out cursor-grab active:cursor-grabbing">
-                    
-                    <!-- Slide 1 -->
-                    <div class="w-full shrink-0 px-4">
-                        <div class="glass-card p-6 sm:p-8 rounded-3xl h-full flex flex-col justify-between relative overflow-hidden group">
-                            <div class="absolute top-0 right-0 bg-emerald-500/10 text-emerald-400 text-[9px] sm:text-[10px] font-bold uppercase px-3 py-1.5 rounded-bl-xl tracking-wider border-l border-b border-emerald-500/15">
-                                +34% Direct Bookings
-                            </div>
-                            <div class="space-y-6 pt-8 sm:pt-4">
-                                <div class="flex items-center gap-1 text-accentCyan">
-                                    <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
-                                </div>
-                                <p class="text-slate-300 text-xs sm:text-sm italic leading-relaxed">
-                                    "Switching to StayBooker AI was a turning point for our resort. We saw a drastic drop in OTA commissions within the first 30 days. The automated WhatsApp agent handles guest queries effortlessly."
-                                </p>
-                            </div>
-                            <div class="flex items-center gap-4 pt-6 border-t border-white/5 mt-6">
-                                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-accentCyan/20 flex items-center justify-center font-bold text-white text-xs sm:text-sm border border-accentCyan/30 shrink-0">
-                                    RM
-                                </div>
-                                <div class="text-left min-w-0">
-                                    <h4 class="text-xs sm:text-sm font-bold text-white truncate">Rohan Malhotra</h4>
-                                    <p class="text-[10px] sm:text-[11px] text-slate-400 truncate">General Manager, Vera Vista Resorts</p>
-                                    <p class="text-[9px] sm:text-[10px] text-slate-500 font-mono">Goa, India</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Slide 2 -->
-                    <div class="w-full shrink-0 px-4">
-                        <div class="glass-card p-6 sm:p-8 rounded-3xl h-full flex flex-col justify-between relative overflow-hidden group">
-                            <div class="absolute top-0 right-0 bg-accentCyan/10 text-accentCyan text-[9px] sm:text-[10px] font-bold uppercase px-3 py-1.5 rounded-bl-xl tracking-wider border-l border-b border-accentCyan/15">
-                                Saved ₹4.2L In Commissions
-                            </div>
-                            <div class="space-y-6 pt-8 sm:pt-4">
-                                <div class="flex items-center gap-1 text-accentCyan">
-                                    <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
-                                </div>  
-                                <p class="text-slate-300 text-xs sm:text-sm italic leading-relaxed">
-                                    "The dynamic rate shopper and automated review replies have saved our team hours of manual work. Our direct booking share has grown from 12% to over 45% now."
-                                </p>
-                            </div>
-                            <div class="flex items-center gap-4 pt-6 border-t border-white/5 mt-6">
-                                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-accentCyan/20 flex items-center justify-center font-bold text-white text-xs sm:text-sm border border-accentCyan/30 shrink-0">
-                                    AD
-                                </div>
-                                <div class="text-left min-w-0">
-                                    <h4 class="text-xs sm:text-sm font-bold text-white truncate">Ananya Deshmukh</h4>
-                                    <p class="text-[10px] sm:text-[11px] text-slate-400 truncate">Revenue Director, Luminary Suites</p>
-                                    <p class="text-[9px] sm:text-[10px] text-slate-500 font-mono">Mumbai, India</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Slide 3 -->
-                    <div class="w-full shrink-0 px-4">
-                        <div class="glass-card p-6 sm:p-8 rounded-3xl h-full flex flex-col justify-between relative overflow-hidden group">
-                            <div class="absolute top-0 right-0 bg-emerald-500/10 text-emerald-400 text-[9px] sm:text-[10px] font-bold uppercase px-3 py-1.5 rounded-bl-xl tracking-wider border-l border-b border-emerald-500/15">
-                                64% Loyalty Rate
-                            </div>
-                            <div class="space-y-6 pt-8 sm:pt-4">
-                                <div class="flex items-center gap-1 text-accentCyan">
-                                    <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
-                                </div>
-                                <p class="text-slate-300 text-xs sm:text-sm italic leading-relaxed">
-                                    "Our guests love the custom-branded booking process. URL masking keeps our identity intact, and the direct Google Ads integration brings high-quality booking intents."
-                                </p>
-                            </div>
-                            <div class="flex items-center gap-4 pt-6 border-t border-white/5 mt-6">
-                                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-accentCyan/20 flex items-center justify-center font-bold text-white text-xs sm:text-sm border border-accentCyan/30 shrink-0">
-                                    VS
-                                </div>
-                                <div class="text-left min-w-0">
-                                    <h4 class="text-xs sm:text-sm font-bold text-white truncate">Vikram Singh</h4>
-                                    <p class="text-[10px] sm:text-[11px] text-slate-400 truncate">Owner, Aethelgard Heritage Hotels</p>
-                                    <p class="text-[9px] sm:text-[10px] text-slate-500 font-mono">Udaipur, India</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                    <!-- Slide 4 -->
-                    <div class="w-full shrink-0 px-4">
-                        <div class="glass-card p-6 sm:p-8 rounded-3xl h-full flex flex-col justify-between relative overflow-hidden group">
-                            <div class="absolute top-0 right-0 bg-emerald-500/10 text-emerald-400 text-[9px] sm:text-[10px] font-bold uppercase px-3 py-1.5 rounded-bl-xl tracking-wider border-l border-b border-emerald-500/15">
-                                +2.8x ROI Achieved
-                            </div>
-                            <div class="space-y-6 pt-8 sm:pt-4">
-                                <div class="flex items-center gap-1 text-accentCyan">
-                                    <span>★</span><span>★</span><span>★</span><span>★</span><span>★</span>
-                                </div>
-                                <p class="text-slate-300 text-xs sm:text-sm italic leading-relaxed">
-                                    "The seamless integration with our PMS was completed in just 4 days. Having a flat pricing model with no booking commissions has increased our profit margins instantly."
-                                </p>
-                            </div>
-                            <div class="flex items-center gap-4 pt-6 border-t border-white/5 mt-6">
-                                <div class="w-10 h-10 sm:w-12 sm:h-12 rounded-full bg-accentCyan/20 flex items-center justify-center font-bold text-white text-xs sm:text-sm border border-accentCyan/30 shrink-0">
-                                    KL
-                                </div>
-                                <div class="text-left min-w-0">
-                                    <h4 class="text-xs sm:text-sm font-bold text-white truncate">Kunal Luthra</h4>
-                                    <p class="text-[10px] sm:text-[11px] text-slate-400 truncate">Operations Head, The Sonder Inn</p>
-                                    <p class="text-[9px] sm:text-[10px] text-slate-500 font-mono">Bangalore, India</p>
-                                </div>
-                            </div>
-                        </div>
-                    </div>
-
-                </div>
-
-                <!-- Navigation Indicator Dots -->
-                <div class="flex justify-center items-center gap-2 mt-10" id="testimonial-dots">
-                    <!-- Dots generated dynamically by JS -->
-                </div>
-            </div>
+    <!-- About Section -->
+    <section id="about" class="py-24 bg-darkBg border-t border-white/5 scroll-mt-24">
+        <div class="max-w-3xl mx-auto px-4 sm:px-6 lg:px-8 text-center space-y-6 reveal-up">
+            <h2 class="text-3xl sm:text-4xl font-extrabold tracking-tight">About StayBooker</h2>
+            <p class="text-slate-300 text-sm sm:text-base leading-relaxed">
+                StayBooker helps hotels, resorts and villas take more bookings on their own website. One dashboard brings together the booking engine, rates and availability, guest chat and reviews.
+            </p>
+            <p class="text-slate-400 text-sm leading-relaxed">
+                StayBooker is a product of Transinterface Digiserv Pvt. Ltd., a company registered in Maharashtra, India.
+            </p>
         </div>
     </section>
 
@@ -888,30 +877,35 @@
                 Schedule an exploratory session with our technical integrations team to walk through custom dashboard flows and see how StayBooker AI can fit into your operations.
             </p>
 
-            <!-- Dynamic Mock Calendar Demo Booker -->
+            <!-- Demo request form, sent by forms.js -->
             <div class="glass-panel p-5 sm:p-6 rounded-2xl border border-white/10 shadow-2xl max-w-lg mx-auto text-left space-y-4 reveal-up" id="demo-form-panel">
                 <h4 class="text-xs sm:text-sm font-semibold uppercase text-slate-400 font-mono">Request demo consultation</h4>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <input type="text" placeholder="Full Name" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
-                    <input type="email" placeholder="Business Email" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
-                </div>
-                <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                    <input type="text" placeholder="Hotel Name" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
-                    <select class="bg-[#140E0E] border border-white/10 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-accentCyan/50 text-slate-300 w-full transition-colors">
-                        <option value="">Property Count: 1-5 units</option>
-                        <option value="">Property Count: 6-25 units</option>
-                        <option value="">Property Count: 26-100 units</option>
-                        <option value="">Property Count: 100+ units</option>
-                    </select>
-                </div>
-                <button onclick="alert('Thank you for your interest! The StayBooker team will reach out shortly to schedule your demo.')" class="w-full py-4 rounded-xl bg-gradient-to-r from-primaryBlue to-accentCyan text-white font-bold text-sm tracking-wide shadow-lg shadow-red-500/20 hover:shadow-red-500/40 transition-all duration-300">
-                    Schedule Free Demo Consultation
-                </button>
+                <form class="space-y-4" data-send-to="demo-request" data-email="hello@revmerito.com" data-done="Thank you! Your request has reached our team. We will write to you soon to fix a time.">
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <input type="text" name="name" required maxlength="100" autocomplete="name" aria-label="Full Name" placeholder="Full Name" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
+                        <input type="email" name="email" required maxlength="200" autocomplete="email" aria-label="Business Email" placeholder="Business Email" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
+                    </div>
+                    <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                        <input type="text" name="hotel" required maxlength="150" autocomplete="organization" aria-label="Hotel Name" placeholder="Hotel Name" class="bg-white/5 border border-white/10 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-accentCyan/50 text-white w-full transition-colors">
+                        <select name="rooms" aria-label="Property count" class="bg-[#140E0E] border border-white/10 rounded-lg px-4 py-3 text-sm focus:outline-none focus:border-accentCyan/50 text-slate-300 w-full transition-colors">
+                            <option value="1-5 units">Property Count: 1-5 units</option>
+                            <option value="6-25 units">Property Count: 6-25 units</option>
+                            <option value="26-100 units">Property Count: 26-100 units</option>
+                            <option value="100+ units">Property Count: 100+ units</option>
+                        </select>
+                    </div>
+                    <input type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" class="hidden">
+                    <button type="submit" class="w-full py-4 rounded-xl bg-gradient-to-r from-primaryBlue to-accentCyan text-white font-bold text-sm tracking-wide shadow-lg shadow-red-500/20 hover:shadow-red-500/40 transition-all duration-300 disabled:opacity-60">
+                        Schedule Free Demo Consultation
+                    </button>
+                    <p class="form-status text-sm text-slate-300" role="status"></p>
+                </form>
             </div>
         </div>
     </section>
 
     <!-- FOOTER PLACEHOLDER -->
+    <div id="contact"></div>
     <div id="footer-placeholder"></div>
 
    <!-- Interactive Script Actions -->
@@ -1117,8 +1111,7 @@
             tl.to("#hero-badge", { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" })
               .to("#hero-title", { opacity: 1, y: 0, duration: 0.8, ease: "power3.out" }, "-=0.4")
               .to("#hero-desc", { opacity: 1, y: 0, duration: 0.8, ease: "power3.out" }, "-=0.6")
-              .to("#hero-ctas", { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, "-=0.6")
-              .to("#hero-feed-container", { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, "-=0.4");
+              .to("#hero-ctas", { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, "-=0.6");
 
             gsap.to("#hero-dashboard", {
                 opacity: 1,
@@ -1209,136 +1202,8 @@
             }
         }
 
-        const luxuryNames = ["Grand Palace Resort", "Aethelgard Suites", "The Luminary Retreat", "Sonder Private Villas"];
-        const values = ["₹3,120", "₹4,850", "₹6,200", "₹1,450"];
-        let feedIndex = 0;
-        setInterval(() => {
-            const liveFeed = document.getElementById('hero-live-feed');
-            if (liveFeed) {
-                feedIndex = (feedIndex + 1) % luxuryNames.length;
-                gsap.to(liveFeed, {
-                    opacity: 0,
-                    y: -5,
-                    duration: 0.2,
-                    onComplete: () => {
-                        liveFeed.textContent = `Live Check: ${luxuryNames[feedIndex]} secured +${values[feedIndex]} in direct bookings this hour.`;
-                        gsap.to(liveFeed, { opacity: 1, y: 0, duration: 0.2 });
-                    }
-                });
-            }
-        }, 8000);
     </script>
     
-    <!-- Testimonials slider logic -->
-    <script>
-        const track = document.getElementById('testimonial-track');
-        const dotsContainer = document.getElementById('testimonial-dots');
-        let slides = Array.from(track.children);
-        let currentIndex = 0;
-        let slideInterval;
-
-        function updateSliderPosition() {
-            slides.forEach(slide => {
-                slide.style.width = '100%';
-            });
-
-            const amountToMove = currentIndex * 100;
-            track.style.transform = `translateX(-${amountToMove}%)`;
-            
-            updateActiveDots();
-        }
-
-        function setupDots() {
-            dotsContainer.innerHTML = '';
-            const totalDots = slides.length;
-
-            if (totalDots <= 1) return;
-
-            for (let i = 0; i < totalDots; i++) {
-                const dot = document.createElement('button');
-                dot.className = `w-2 h-2 rounded-full transition-all duration-300 ${i === currentIndex ? 'bg-accentCyan w-6' : 'bg-white/20'}`;
-                dot.setAttribute('aria-label', `Go to slide ${i + 1}`);
-                dot.addEventListener('click', () => {
-                    currentIndex = i;
-                    updateSliderPosition();
-                    resetInterval();
-                });
-                dotsContainer.appendChild(dot);
-            }
-        }
-
-        function updateActiveDots() {
-            const dots = Array.from(dotsContainer.children);
-            dots.forEach((dot, idx) => {
-                if (idx === currentIndex) {
-                    dot.classList.add('bg-accentCyan', 'w-6');
-                    dot.classList.remove('bg-white/20');
-                } else {
-                    dot.classList.remove('bg-accentCyan', 'w-6');
-                    dot.classList.add('bg-white/20');
-                }
-            });
-        }
-
-        function nextSlide() {
-            const maxIndex = slides.length - 1;
-
-            if (currentIndex >= maxIndex) {
-                currentIndex = 0;
-            } else {
-                currentIndex++;
-            }
-            updateSliderPosition();
-        }
-
-        function startInterval() {
-            slideInterval = setInterval(nextSlide, 5000);
-        }
-
-        function resetInterval() {
-            clearInterval(slideInterval);
-            startInterval();
-        }
-
-        window.addEventListener('resize', () => {
-            updateSliderPosition();
-        });
-
-        let startX = 0;
-        let isDragging = false;
-
-        track.addEventListener('touchstart', (e) => {
-            startX = e.touches[0].clientX;
-            isDragging = true;
-            clearInterval(slideInterval);
-        });
-
-        track.addEventListener('touchmove', (e) => {
-            if (!isDragging) return;
-            const diff = startX - e.touches[0].clientX;
-            if (Math.abs(diff) > 50) {
-                if (diff > 0) {
-                    nextSlide();
-                } else {
-                    if (currentIndex > 0) {
-                        currentIndex--;
-                    } else {
-                        currentIndex = slides.length - 1;
-                    }
-                    updateSliderPosition();
-                }
-                isDragging = false;
-                resetInterval();
-            }
-        });
-
-        track.addEventListener('touchend', () => isDragging = false);
-
-        document.addEventListener('DOMContentLoaded', () => {
-            setupDots();
-            updateSliderPosition();
-            startInterval();
-        });
-    </script>
+    <script src="forms.js"></script>
 </body>
 </html>
