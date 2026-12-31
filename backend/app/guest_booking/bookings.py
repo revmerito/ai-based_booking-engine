@@ -11,7 +11,7 @@ import time
 from datetime import date, timedelta
 from typing import List, Optional
 
-from fastapi import APIRouter, BackgroundTasks, HTTPException, Request, status
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Request, status
 from sqlalchemy import func
 from sqlmodel import select, and_, or_
 
@@ -26,7 +26,7 @@ from app.brand_console.hotel import Hotel
 from app.loyalty.loyalty_model import GuestLoyalty, LoyaltyProgram, LoyaltyOffer
 from app.bookings.guest_lookup import find_guest
 from app.rate_plans.promo import PromoCode
-from app.rate_plans.promo_usage import release_promo
+from app.rate_plans.promo_usage import release_promo, usable_at
 from app.calendar.rate_calendar import RateCalendar
 from app.rate_plans.rates_model import RatePlan
 from app.rooms.room import RoomBlock, RoomType
@@ -67,6 +67,19 @@ def _require_verified_guest_route() -> None:
         )
 
 
+def python_booking_only() -> None:
+    """Close these routes where the Go service takes bookings and payments.
+
+    They would be a second way in that skips Go's checks (guest session, payment
+    mode, order currency).
+    """
+    if get_settings().PUBLIC_BOOKING_GO_URL:
+        raise HTTPException(
+            status_code=status.HTTP_410_GONE,
+            detail="Please book on the hotel's booking page.",
+        )
+
+
 def _mint_booking_token() -> str:
     """Short-lived HMAC token proving a booking request came from a freshly
     loaded widget/checkout (anti-automation defence in depth). Format: 'ts.sig'."""
@@ -97,7 +110,7 @@ async def issue_booking_token(request: Request):
     return {"token": _mint_booking_token(), "ttl": app_settings.BOOKING_TOKEN_TTL_SECONDS}
 
 
-@router.post("/bookings", response_model=PublicBookingResponse)
+@router.post("/bookings", response_model=PublicBookingResponse, dependencies=[Depends(python_booking_only)])
 @limiter.limit("5/minute")
 async def create_public_booking(
     request: Request,
@@ -307,9 +320,9 @@ async def create_public_booking(
 
         # Validate payment mode
         hotel_payment_mode = settings.get("payment_mode", "both")
-        if booking_data.payment_method == "pay_at_property" and hotel_payment_mode == "online":
+        if booking_data.payment_method == "pay_at_property" and hotel_payment_mode in ("online", "online_only"):
             raise HTTPException(status_code=400, detail="This property requires online payment.")
-        if booking_data.payment_method == "online" and hotel_payment_mode == "property":
+        if booking_data.payment_method == "online" and hotel_payment_mode in ("property", "property_only"):
             raise HTTPException(status_code=400, detail="This property only accepts payment at property.")
 
         # Tax calculation
@@ -404,7 +417,7 @@ async def create_public_booking(
             promo = (await session.execute(
                 select(PromoCode).where(
                     PromoCode.code == booking_data.promo_code,
-                    or_(PromoCode.hotel_id == hotel_id, PromoCode.chain_id == chain_id),
+                    usable_at(hotel_id, chain_id),
                     PromoCode.is_active == True,
                 ).with_for_update()
             )).scalar_one_or_none()
@@ -432,7 +445,7 @@ async def create_public_booking(
                 select(PromoCode).where(
                     PromoCode.auto_apply == True,
                     PromoCode.is_active == True,
-                    or_(PromoCode.hotel_id == hotel_id, PromoCode.chain_id == chain_id),
+                    usable_at(hotel_id, chain_id),
                 ).with_for_update()
             )).scalars().all()
             best_promo = None
@@ -923,7 +936,7 @@ async def check_guest_loyalty(request: Request, data: LoyaltyCheckRequest, sessi
         if just_hit_milestone:
             promo = (await session.execute(
                 select(PromoCode).where(
-                    or_(PromoCode.hotel_id == data.hotel_id, PromoCode.chain_id == chain_id),
+                    usable_at(data.hotel_id, chain_id),
                     PromoCode.code.like("LOYAL-%"),
                     PromoCode.description.like(f"%{data.email}%"),
                     PromoCode.is_active == True,

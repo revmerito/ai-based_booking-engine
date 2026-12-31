@@ -563,7 +563,12 @@ export default function BookingSelection() {
                     promo_code: urlPromo || ''
                 }).toString();
 
-                // Rooms + hotel are critical; add-ons are an optional upsell.
+                // Rooms + hotel are critical; add-ons are an optional upsell and
+                // must never blank the page if their endpoint fails.
+                const addonsRequest = publicGet<AddOn[]>(`/hotels/${hotelSlug}/addons`).catch((addonErr): AddOn[] => {
+                    console.error('Failed to fetch add-ons:', addonErr);
+                    return [];
+                });
                 const [roomsData, hotelData] = await Promise.all([
                     publicGet<PublicRoomSearchResult[]>(`/hotels/${hotelSlug}/rooms?${query}`),
                     publicGet<Hotel>(`/hotels/${hotelSlug}`)
@@ -575,14 +580,7 @@ export default function BookingSelection() {
                     setBaseCurrency(hotelData.settings.currency as any);
                 }
 
-                // Add-ons must never blank the page if their endpoint fails.
-                try {
-                    const addonsData = await publicGet<AddOn[]>(`/hotels/${hotelSlug}/addons`);
-                    setAddons(addonsData.filter(a => a.is_active !== false));
-                } catch (addonErr) {
-                    console.error('Failed to fetch add-ons:', addonErr);
-                    setAddons([]);
-                }
+                setAddons((await addonsRequest).filter(a => a.is_active !== false));
 
                 if (roomsData.length === 0) {
                     try {

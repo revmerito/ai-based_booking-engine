@@ -3,6 +3,7 @@ package booking
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"fmt"
 	"sort"
 	"strings"
@@ -40,6 +41,39 @@ func rewardLabel(kind string, value float64, currency string) string {
 		return currency + " " + fmtNum(value) + " off"
 	}
 	return fmtNum(value) + "% off"
+}
+
+// awardStays gives points and rewards for stays that have ended. Never earlier:
+// a guest could earn them on a pay-at-property or refundable booking, cancel it,
+// and spend them on another room.
+func (s *Service) awardStays(ctx context.Context) error {
+	for range 100 {
+		found, err := s.awardNextStay(ctx)
+		if err != nil || !found {
+			return err
+		}
+	}
+	return nil
+}
+
+func (s *Service) awardNextStay(ctx context.Context) (bool, error) {
+	tx, err := s.begin(ctx, pgx.TxOptions{})
+	if err != nil {
+		return false, err
+	}
+	defer rollback(ctx, tx)
+	var id string
+	err = tx.QueryRow(ctx, `SELECT b.id FROM bookings b JOIN hotels h ON h.id=b.hotel_id WHERE lower(b.status::text)='checked_out' AND b.updated_at>now()-interval '30 days' AND NOT EXISTS(SELECT 1 FROM public_loyalty_awards a WHERE a.booking_id=b.id) AND EXISTS(SELECT 1 FROM loyalty_programs p WHERE p.is_active=true AND (p.hotel_id=h.id OR p.chain_id=h.chain_id)) ORDER BY b.updated_at,b.id LIMIT 1 FOR UPDATE OF b SKIP LOCKED`).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if err = awardLoyalty(ctx, tx, id); err != nil {
+		return false, err
+	}
+	return true, tx.Commit(ctx)
 }
 
 func awardLoyalty(ctx context.Context, tx pgx.Tx, id string) error {

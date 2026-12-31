@@ -19,7 +19,7 @@ _migration_logger = logging.getLogger(__name__)
 # Bump this integer whenever new inline patches are added below.
 # First boot after a bump re-runs the full patch loop; all subsequent boots
 # read this version from _staybooker_schema_version and return in < 1 s.
-_SCHEMA_PATCH_VERSION = 16
+_SCHEMA_PATCH_VERSION = 17
 
 
 def _is_idempotent_migration_error(err: Exception) -> bool:
@@ -526,7 +526,7 @@ async def init_db():
         import logging
         logging.getLogger(__name__).warning(f"Database auto-heal for AI integration settings failed: {e}")
 
-    triggers_ok = True
+    patches_ok = True
     if not is_sqlite:
         try:
             from app.channel_manager.triggers import TRIGGER_SQL
@@ -536,11 +536,28 @@ async def init_db():
                 for statement in TRIGGER_SQL:
                     await conn.execute(text(statement))
         except Exception as e:
-            triggers_ok = False
+            patches_ok = False
             _migration_logger.error("Channel sync triggers not installed, retrying on next boot: %s", e)
 
+    if not is_sqlite:
+        # Supabase serves every public table to its browser roles. The website only
+        # signs in there and never reads tables, but a signed-in user could: change
+        # their own role in `users`, or link themselves to another hotel and edit
+        # its prices. All data goes through the APIs, which use other roles.
+        try:
+            async with engine.begin() as conn:
+                for role in ("anon", "authenticated"):
+                    if (await conn.execute(text("SELECT 1 FROM pg_roles WHERE rolname = :r"), {"r": role})).first():
+                        for kind in ("TABLES", "SEQUENCES"):
+                            await conn.execute(text(f"REVOKE ALL ON ALL {kind} IN SCHEMA public FROM {role}"))
+                            await conn.execute(text(
+                                f"ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON {kind} FROM {role}"))
+        except Exception as e:  # e.g. two web workers doing this at once
+            patches_ok = False
+            _migration_logger.error("Direct table access not closed, retrying on next boot: %s", e)
+
     # All inline patches done — persist version so next boot skips this entire block.
-    if not is_sqlite and triggers_ok:
+    if not is_sqlite and patches_ok:
         try:
             async with engine.begin() as conn:
                 await conn.execute(text(

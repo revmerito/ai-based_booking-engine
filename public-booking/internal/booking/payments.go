@@ -303,9 +303,6 @@ func (s *Service) verifyPayment(ctx context.Context, v Verification, checkSignat
 	case "pending":
 		_, err = tx.Exec(ctx, `UPDATE bookings SET status='CONFIRMED',paid_amount=$2,updated_at=now() WHERE id=$1`, v.BookingID, expected.amount())
 		if err == nil {
-			err = awardLoyalty(ctx, tx, v.BookingID)
-		}
-		if err == nil {
 			err = emit(ctx, tx, v.BookingID, "booking_confirmed")
 		}
 	case "cancelled", "cancel_requested":

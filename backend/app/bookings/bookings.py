@@ -545,15 +545,7 @@ async def update_booking(
             message=f"Booking status updated from {old_status} to {new_status}",
             changed_by=str(current_user.id)
         )
-        if new_status == BookingStatus.CHECKED_OUT:
-            from app.core.utils.tasks import process_loyalty_checkout_task
-            from app.core.utils.tasks import safe_background
-            bid = booking.id
-            safe_background(
-                background_tasks,
-                lambda: process_loyalty_checkout_task(booking_id=bid),
-                task_name="loyalty_checkout",
-            )
+        # Loyalty for a finished stay is awarded by the booking service (loyalty.go).
         
     booking.updated_at = datetime.utcnow()
     session.add(booking)

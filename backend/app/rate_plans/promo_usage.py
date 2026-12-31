@@ -6,14 +6,20 @@ from app.brand_console.hotel import Hotel
 from app.rate_plans.promo import PromoCode
 
 
+def usable_at(hotel_id, chain_id):
+    """The hotel's own codes and its chain's. A hotel outside any chain has no
+    chain_id, and comparing with NULL would match every other hotel's codes."""
+    if not chain_id:
+        return PromoCode.hotel_id == hotel_id
+    return or_(PromoCode.hotel_id == hotel_id, PromoCode.chain_id == chain_id)
+
+
 async def _change(session, booking, delta: int) -> None:
     # A code that gave no discount was never counted.
     if not booking.promo_code or not (booking.discount_amount or 0) > 0:
         return
     hotel = await session.get(Hotel, booking.hotel_id)
-    scope = PromoCode.hotel_id == booking.hotel_id
-    if hotel and hotel.chain_id:
-        scope = or_(scope, PromoCode.chain_id == hotel.chain_id)
+    scope = usable_at(booking.hotel_id, hotel.chain_id if hotel else None)
     query = select(PromoCode.id).where(PromoCode.code == booking.promo_code, scope)
     if delta < 0:
         query = query.where(PromoCode.current_usage > 0)

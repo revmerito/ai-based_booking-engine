@@ -117,6 +117,10 @@ func TestDailyInventoryAndSearchPrice(t *testing.T) {
 	if num(rate, "total_price", 0) != 2400 {
 		t.Fatalf("wrong child price: %v", rate)
 	}
+	r["base_price"] = 0.0
+	if _, err = snap.price(r, object{}, 2, 0); err == nil {
+		t.Fatal("a room without a price was sold for free")
+	}
 }
 
 func TestSignatureValidation(t *testing.T) {

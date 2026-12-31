@@ -18,6 +18,7 @@ import (
 type database interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
+	SendBatch(context.Context, *pgx.Batch) pgx.BatchResults
 }
 
 // Service owns the bounded database pool and the payment gateway client.
@@ -34,21 +35,26 @@ func New(pool *pgxpool.Pool, pendingTTL time.Duration) *Service {
 }
 
 func (s *Service) begin(ctx context.Context, options pgx.TxOptions) (pgx.Tx, error) {
-	tx, err := s.pool.BeginTx(ctx, options)
-	if err != nil {
-		return nil, err
-	}
 	// Transaction-local settings work with Supabase/PgBouncer transaction pools
 	// and keep legacy timezone-naive timestamps compatible with Python's UTC.
-	if _, err = tx.Exec(ctx, `SET LOCAL TIME ZONE 'UTC'; SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='15s'`); err != nil {
-		rollback(ctx, tx)
-		return nil, err
+	// Sent with BEGIN: the database is in another region, so each trip counts.
+	begin := "BEGIN"
+	if options.IsoLevel != "" {
+		begin += " ISOLATION LEVEL " + string(options.IsoLevel)
 	}
-	return tx, nil
+	if options.AccessMode != "" {
+		begin += " " + string(options.AccessMode)
+	}
+	options.BeginQuery = begin + `; SET LOCAL TIME ZONE 'UTC'; SET LOCAL lock_timeout='5s'; SET LOCAL statement_timeout='15s'`
+	return s.pool.BeginTx(ctx, options)
 }
 
 func objects(ctx context.Context, db database, query string, args ...any) ([]object, error) {
 	rows, err := db.Query(ctx, query, args...)
+	return collect(rows, err)
+}
+
+func collect(rows pgx.Rows, err error) ([]object, error) {
 	if err != nil {
 		return nil, fmt.Errorf("query records: %w", err)
 	}
@@ -189,7 +195,7 @@ func (s *Service) Addons(ctx context.Context, id string) ([]object, error) {
 type snapshot struct {
 	hotel                                        hotel
 	rooms, plans, rates, rules, bookings, blocks []object
-	restrictions                                 []object
+	restrictions, offers                         []object
 	in, out, today, now                          time.Time
 	taken                                        map[string]map[string]int
 }
@@ -199,6 +205,10 @@ func loadSnapshot(ctx context.Context, db database, id, in, out string, now time
 	if err != nil {
 		return snapshot{}, err
 	}
+	return h.snapshot(ctx, db, in, out, now, lockIDs)
+}
+
+func (h hotel) snapshot(ctx context.Context, db database, in, out string, now time.Time, lockIDs []string) (snapshot, error) {
 	a, b, err := dates(in, out)
 	if err != nil {
 		return snapshot{}, err
@@ -223,27 +233,26 @@ func loadSnapshot(ctx context.Context, db database, id, in, out string, now time
 	if len(lockIDs) > 0 {
 		query += ` FOR UPDATE`
 	}
-	if snap.rooms, err = objects(ctx, db, query, args...); err != nil {
-		return snapshot{}, err
+	// A fixed number of hotel-scoped queries, independent of room/night count, in
+	// one trip. They run in this order, so a booking's room locks come first.
+	batch := &pgx.Batch{}
+	read := func(into *[]object, query string, args ...any) {
+		batch.Queue(query, args...).Query(func(rows pgx.Rows) error {
+			found, err := collect(rows, nil)
+			*into = found
+			return err
+		})
 	}
-	// A fixed number of hotel-scoped queries, independent of room/night count.
-	if snap.plans, err = objects(ctx, db, `SELECT to_jsonb(p) FROM rate_plans p WHERE hotel_id=$1 AND is_active=true ORDER BY id`, h.ID); err != nil {
-		return snapshot{}, err
-	}
-	if snap.rates, err = objects(ctx, db, `SELECT to_jsonb(r) FROM room_rates r WHERE hotel_id=$1 AND date_from<$3 AND date_to>=$2 ORDER BY date_from,id`, h.ID, a, b); err != nil {
-		return snapshot{}, err
-	}
+	read(&snap.rooms, query, args...)
+	read(&snap.plans, `SELECT to_jsonb(p) FROM rate_plans p WHERE hotel_id=$1 AND is_active=true ORDER BY id`, h.ID)
+	read(&snap.rates, `SELECT to_jsonb(r) FROM room_rates r WHERE hotel_id=$1 AND date_from<$3 AND date_to>=$2 ORDER BY date_from,id`, h.ID, a, b)
 	// Through check-out day: a plan can be closed to departure on that date.
-	if snap.restrictions, err = objects(ctx, db, `SELECT to_jsonb(r) FROM rate_restrictions r WHERE hotel_id=$1 AND date_from<=$3 AND date_to>=$2 ORDER BY date_from,id`, h.ID, a, b); err != nil {
-		return snapshot{}, err
-	}
-	if snap.rules, err = objects(ctx, db, `SELECT to_jsonb(r) FROM pricing_rules r WHERE hotel_id=$1 AND is_active=true ORDER BY priority,id`, h.ID); err != nil {
-		return snapshot{}, err
-	}
-	if snap.bookings, err = objects(ctx, db, `SELECT jsonb_build_object('check_in',check_in,'check_out',check_out,'rooms',rooms) FROM bookings WHERE hotel_id=$1 AND status::text IN ('PENDING','CONFIRMED','CHECKED_IN','CANCEL_REQUESTED','pending','confirmed','checked_in','cancel_requested') AND check_in<$3 AND check_out>$2`, h.ID, a, b); err != nil {
-		return snapshot{}, err
-	}
-	if snap.blocks, err = objects(ctx, db, `SELECT to_jsonb(b) FROM room_blocks b WHERE hotel_id=$1 AND start_date<$3 AND end_date>=$2`, h.ID, a, b); err != nil {
+	read(&snap.restrictions, `SELECT to_jsonb(r) FROM rate_restrictions r WHERE hotel_id=$1 AND date_from<=$3 AND date_to>=$2 ORDER BY date_from,id`, h.ID, a, b)
+	read(&snap.rules, `SELECT to_jsonb(r) FROM pricing_rules r WHERE hotel_id=$1 AND is_active=true ORDER BY priority,id`, h.ID)
+	read(&snap.bookings, `SELECT jsonb_build_object('check_in',check_in,'check_out',check_out,'rooms',rooms) FROM bookings WHERE hotel_id=$1 AND status::text IN ('PENDING','CONFIRMED','CHECKED_IN','CANCEL_REQUESTED','pending','confirmed','checked_in','cancel_requested') AND check_in<$3 AND check_out>$2`, h.ID, a, b)
+	read(&snap.blocks, `SELECT to_jsonb(b) FROM room_blocks b WHERE hotel_id=$1 AND start_date<$3 AND end_date>=$2`, h.ID, a, b)
+	read(&snap.offers, `SELECT to_jsonb(o) FROM loyalty_offers o WHERE hotel_id=$1 AND is_active=true ORDER BY id`, h.ID)
+	if err = db.SendBatch(ctx, batch).Close(); err != nil {
 		return snapshot{}, err
 	}
 	snap.indexInventory()
@@ -353,6 +362,10 @@ func (snap snapshot) price(room, plan object, adults, children int) (object, err
 		}
 		total += max(0, nightly) + money(float64(extraAdults)*adultPrice+float64(extraChildren)*childPrice)
 	}
+	// A rate nobody has priced yet must not be sold for free.
+	if total <= 0 {
+		return nil, fault(409, "Rate plan is unavailable for this stay")
+	}
 	terms := cancellationTerms(override, plan, snap.hotel.Settings, snap.in, snap.now)
 	if pid == "" {
 		pid = "virtual-standard-" + str(room, "id", "")
@@ -380,10 +393,6 @@ func (s *Service) Search(ctx context.Context, id, in, out string, adults, childr
 		return nil, err
 	}
 	if err = snap.validateStay(); err != nil {
-		return nil, err
-	}
-	offers, err := objects(ctx, tx, `SELECT to_jsonb(o) FROM loyalty_offers o WHERE hotel_id=$1 AND is_active=true ORDER BY id`, snap.hotel.ID)
-	if err != nil {
 		return nil, err
 	}
 	result := make([]object, 0)
@@ -427,7 +436,7 @@ func (s *Service) Search(ctx context.Context, id, in, out string, adults, childr
 			item["price_starting_at"] = lowest
 			roomOffers := make([]object, 0)
 			nights := int(snap.out.Sub(snap.in).Hours() / 24)
-			for _, o := range offers {
+			for _, o := range snap.offers {
 				if rid := str(o, "room_type_id", ""); rid != "" && rid != str(r, "id", "") {
 					continue
 				}
