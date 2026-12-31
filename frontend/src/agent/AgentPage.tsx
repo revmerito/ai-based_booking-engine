@@ -651,7 +651,8 @@ const AgentPage = () => {
                             New Chat
                         </Button>
                     </div>
-                    <ScrollArea className="flex-1">
+                    {/* The scroll area grows with long chat names by default, pushing rename and delete out of view. */}
+                    <ScrollArea className="flex-1 [&>[data-radix-scroll-area-viewport]>div]:!block">
                         <div className="p-2 space-y-1">
                             {sessions.map(s => (
                                 <div
@@ -677,7 +678,7 @@ const AgentPage = () => {
                                             onClick={e => e.stopPropagation()}
                                         />
                                     ) : (
-                                        <span className="flex-1 truncate">{s.session_name}</span>
+                                        <span className="flex-1 min-w-0 truncate" title={s.session_name}>{s.session_name}</span>
                                     )}
                                     {editingSessionId === s.session_id ? (
                                         <div className="flex items-center gap-0.5 shrink-0">
