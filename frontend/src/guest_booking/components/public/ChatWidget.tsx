@@ -196,67 +196,67 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
         }
     };
 
-    const handleSend = async () => {
-        if (!input.trim() || isLoading) return;
-
-        const userMsg = input.trim();
-        setInput('');
-        setMessages(prev => [...prev, { role: 'user', content: userMsg }]);
+    // Shows the answer while it is written. The last message is the one being written.
+    const ask = async (text: string) => {
+        const question = text.trim();
+        if (!question || isLoading) return;
+        const history = messages.map(m => ({ role: m.role, content: m.content }));
+        setMessages(prev => [...prev, { role: 'user', content: question }]);
         setIsLoading(true);
 
-        try {
-            const history = messages.map(m => ({ role: m.role, content: m.content }));
+        let shown = '';
+        const show = (content: string) => {
+            const started = !!shown;
+            shown = content;
+            setMessages(prev => {
+                const kept = started ? prev.slice(0, -1) : prev;
+                return content ? [...kept, { role: 'assistant', content }] : kept;
+            });
+        };
 
-            const res = await fetch(`${getApiUrl()}/public/chat/guest`, {
+        try {
+            const res = await fetch(`${getApiUrl()}/public/chat/guest/stream`, {
                 method: 'POST',
                 headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    hotel_slug: hotelSlug,
-                    message: userMsg,
-                    history: history
-                })
+                body: JSON.stringify({ hotel_slug: hotelSlug, message: question, history }),
             });
+            if (res.status === 429) {
+                show('Too many messages at the moment. Please try again in a while, or contact the hotel directly.');
+                return;
+            }
+            if (!res.ok || !res.body) throw new Error('Failed to fetch');
 
-            if (!res.ok) throw new Error('Failed to fetch');
-
-            const data = await res.json();
-            setMessages(prev => [...prev, { role: 'assistant', content: data.response }]);
+            const reader = res.body.getReader();
+            const decoder = new TextDecoder();
+            let buffer = '';
+            let complete = false;
+            for (;;) {
+                const { done, value } = await reader.read();
+                buffer += decoder.decode(value, { stream: !done });
+                const lines = buffer.split('\n');
+                buffer = lines.pop() || '';
+                for (const line of lines) {
+                    if (!line.startsWith('data: ') || line === 'data: [DONE]') continue;
+                    const evt = JSON.parse(line.slice(6));
+                    if (evt.reset) show('');
+                    // A booking card comes only from the server's final answer, never from the model's own text.
+                    else if (evt.token) show((shown + evt.token).split('ACTION:BOOKING_LINK|')[0]);
+                    else if (evt.final) { complete = true; show(evt.final); }
+                }
+                if (done) break;
+            }
+            if (!complete) throw new Error('Answer was cut off');
         } catch (error) {
             console.error(error);
-            setMessages(prev => [...prev, { role: 'assistant', content: "I'm having trouble connecting. Please try again or reach out directly!" }]);
+            show("I'm having trouble connecting. Please try again or contact the hotel directly.");
         } finally {
             setIsLoading(false);
         }
     };
 
-    const triggerQuickAsk = async (promptText: string) => {
-        if (isLoading) return;
-        setMessages(prev => [...prev, { role: 'user', content: promptText }]);
-        setIsLoading(true);
-
-        try {
-            const history = messages.map(m => ({ role: m.role, content: m.content }));
-
-            const res = await fetch(`${getApiUrl()}/public/chat/guest`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify({
-                    hotel_slug: hotelSlug,
-                    message: promptText,
-                    history: history
-                })
-            });
-
-            if (!res.ok) throw new Error('Failed to fetch');
-
-            const data = await res.json();
-            setMessages(prev => [...prev, { role: 'assistant', content: data.response }]);
-        } catch (error) {
-            console.error(error);
-            setMessages(prev => [...prev, { role: 'assistant', content: "I'm having trouble connecting. Please try again or reach out directly!" }]);
-        } finally {
-            setIsLoading(false);
-        }
+    const handleSend = () => {
+        setInput('');
+        ask(input);
     };
 
     if (status !== 'ready') return null;
@@ -368,6 +368,8 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                                                             >
                                                                 <div className="max-w-none break-words">
                                                                     <ReactMarkdown
+                                                                        // Answers can quote web pages: no picture of theirs loads by itself.
+                                                                        disallowedElements={['img']}
                                                                         components={{
                                                                             p: ({ children }) => <p className="m-0 mb-1.5 last:mb-0 leading-relaxed">{children}</p>,
                                                                             strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
@@ -516,7 +518,7 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                                                     <button
                                                         key={label}
                                                         type="button"
-                                                        onClick={() => triggerQuickAsk(prompt)}
+                                                        onClick={() => ask(prompt)}
                                                         className="inline-flex items-center gap-1.5 text-[13px] font-medium px-3 py-1.5 rounded-full border bg-white transition-colors hover:bg-slate-50 active:scale-[0.98]"
                                                         style={{ borderColor: `${primaryColor}40`, color: primaryColor }}
                                                     >
@@ -527,7 +529,7 @@ export function ChatWidget({ hotelSlug, primaryColor: initialPrimaryColor = '#d1
                                             </div>
                                         )}
 
-                                        {isLoading && (
+                                        {isLoading && messages[messages.length - 1]?.role === 'user' && (
                                             <div className="flex items-start gap-2 flex-row animate-in fade-in slide-in-from-bottom-1 duration-300">
                                                 <div className="w-7 h-7 rounded-full shrink-0" style={{ backgroundColor: `${primaryColor}14` }} />
                                                 <div className="bg-slate-100 rounded-2xl rounded-tl-md px-4 py-3">

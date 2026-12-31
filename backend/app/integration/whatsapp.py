@@ -288,7 +288,7 @@ async def whatsapp_webhook_receive(
                     ]
 
                     try:
-                        from app.ai_engine.guest_agent import create_guest_agent_graph
+                        from app.ai_engine.guest_agent import create_guest_agent_graph, plain_text
                         from app.ai_engine.ai_usage import enforce_ai_token_quota, persist_ai_usage_db
                         # Enforce per-hotel WhatsApp AI daily token budget before running agent
                         await enforce_ai_token_quota("whatsapp", resolved_hotel.id, session)
@@ -304,38 +304,15 @@ async def whatsapp_webhook_receive(
                                 result = await agent.arun(input_messages)
                                 # sender_phone identifies the guest -> real unique-guest count
                                 await persist_ai_usage_db(resolved_hotel.id, result, agent_type="whatsapp", user_identifier=sender_phone)
-                                agent_reply = answer_text(result)
-
-                            if "ACTION:BOOKING_LINK|" in agent_reply:
-                                try:
-                                    action_data = json.loads(agent_reply.split("ACTION:BOOKING_LINK|")[1].strip())
-                                    frontend_url = config.FRONTEND_URL
-                                    guest_info = action_data.get("guest_info", {})
-                                    rooms_list = action_data.get("rooms", [])
-                                    room_id = rooms_list[0].get("id", "") if rooms_list else ""
-                                    booking_url = (
-                                        f"{frontend_url}/book/{resolved_hotel.slug}/rooms"
-                                        f"?checkIn={action_data.get('checkInDate', '')}"
-                                        f"&checkOut={action_data.get('checkOutDate', '')}"
-                                        f"&adults={action_data.get('adults', 1)}"
-                                        f"&children={action_data.get('children', 0)}"
-                                        f"&roomTypeId={room_id}"
-                                        f"&firstName={guest_info.get('firstName', '')}"
-                                        f"&lastName={guest_info.get('lastName', '')}"
-                                        f"&email={guest_info.get('email', '')}"
-                                        f"&phone={guest_info.get('phone', sender_phone)}"
-                                    )
-                                    agent_reply = (
-                                        f"I have prepared your booking details for {resolved_hotel.name}. "
-                                        f"Please click the link below to complete your booking:\n\n👉 {booking_url}"
-                                    )
-                                except Exception as e:
-                                    logger.warning(
-                                        "Failed to parse ACTION:BOOKING_LINK from AI reply "
-                                        "(hotel=%s phone=***%s): %s — guest will not receive booking link.",
-                                        resolved_hotel.id if resolved_hotel else "unknown",
-                                        sender_phone[-4:] if sender_phone and len(sender_phone) >= 4 else "?",
-                                        e,
+                                agent_reply = plain_text(answer_text(result))
+                                booking = agent.attachments.get("booking")
+                                if booking:
+                                    # The link the booking page reads. No name or phone: links get shared and logged.
+                                    agent_reply += "\n\n" + (
+                                        f"{config.FRONTEND_URL}/book/{resolved_hotel.slug}/rooms"
+                                        f"?check_in={booking['checkInDate']}&check_out={booking['checkOutDate']}"
+                                        f"&adults={booking['adults']}&children={booking['children']}"
+                                        f"&rooms={len(booking['rooms'])}"
                                     )
 
                             history.append(["user", user_message])

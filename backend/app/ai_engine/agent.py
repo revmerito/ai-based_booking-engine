@@ -438,6 +438,29 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         city = (city or "").strip()
         return hotel_place if not city or city.lower() == hotel_city.lower() else city
 
+    async def get_guest_enquiries(days: int = 14) -> str:
+        """People who asked the guest chat for a booking or left a message: who to call back, newest first."""
+        from app.brand_console.lead import Lead
+        since = utcnow() - timedelta(days=min(90, max(1, days)))
+        leads = (await session.execute(
+            select(Lead).where(Lead.hotel_id == user.hotel_id, Lead.created_at >= since)
+            .order_by(Lead.created_at.desc()).limit(40)
+        )).scalars().all()
+        if not leads:
+            return f"No enquiry from the guest chat in the last {days} days."
+        phones = {re.sub(r"\D", "", lead.guest_phone or "")[-10:] for lead in leads}
+        booked = {re.sub(r"\D", "", phone or "")[-10:] for phone in (await session.execute(
+            select(Guest.phone).join(Booking, Booking.guest_id == Guest.id).where(
+                Booking.hotel_id == user.hotel_id, Booking.created_at >= since, Booking.status != BookingStatus.CANCELLED)
+        )).scalars().all()} & phones
+        lines = [f"{len(leads)} enquiries in the last {days} days, newest first:"]
+        for lead in leads:
+            state = "BOOKED since" if re.sub(r"\D", "", lead.guest_phone or "")[-10:] in booked else f"not booked, {lead.status}"
+            stay = f"{lead.room_type_preference}, {lead.check_in} to {lead.check_out}, " if lead.check_in else ""
+            lines.append(f"- {local_date(lead.created_at, zone)} {lead.guest_name}, {lead.guest_phone}: {stay}"
+                         f"{lead.ai_conversation_summary or ''} ({state})")
+        return "\n".join(lines)
+
     async def search_web(query: str) -> str:
         """Search the web: news, trends, prices. Include place and year."""
         return await web_search(query, hotel_place)
@@ -539,7 +562,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         create_quick_booking, check_availability_matrix, get_room_inventory,
         update_room_price, update_calendar, update_booking, create_promo_code, block_room_dates,
         get_pending_payments, get_today,
-        find_guest, get_pending_approvals,
+        find_guest, get_pending_approvals, get_guest_enquiries,
         get_revenue_trend, get_occupancy_trend, get_booking_source_breakdown, get_room_performance,
         get_revenue_forecast, get_smart_alerts, get_vip_guests,
         get_at_risk_bookings, get_upsell_opportunities,

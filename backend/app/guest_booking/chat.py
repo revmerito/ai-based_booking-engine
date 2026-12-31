@@ -1,5 +1,5 @@
 from typing import List, Optional, Any, Dict
-from datetime import date, datetime
+from datetime import date
 from fastapi import APIRouter, HTTPException, Query, Depends, status, BackgroundTasks
 from sqlmodel import select, and_, or_
 from pydantic import BaseModel, EmailStr
@@ -10,6 +10,7 @@ from app.core.auth.deps import DbSession
 from app.ai_engine.ai_usage import (
     enforce_ai_token_quota,
     persist_ai_usage_db as _persist_ai_usage_db,
+    record_usage_soon,
 )
 from app.brand_console.hotel import Hotel, HotelRead
 from app.rooms.room import RoomType, RoomTypeRead, RoomBlock
@@ -151,7 +152,6 @@ class GuestChatRequest(BaseModel):
     hotel_slug: str
     message: str
     history: List[Dict[str, str]] = [] # [{"role": "user", "content": "Hi"}, {"role": "assistant", "content": "Hello"}]
-    guest_email: Optional[str] = None
 
 class GuestChatResponse(BaseModel):
     response: str
@@ -166,7 +166,8 @@ from app.core.utils.limiter import limiter, get_real_ip
 # ---------------------------------------------------------------------------
 
 @router.post("/chat/warm/{hotel_slug}", status_code=204)
-async def prewarm_guest_agent_cache(hotel_slug: str, session: DbSession):
+@limiter.limit("30/minute")
+async def prewarm_guest_agent_cache(request: Request, hotel_slug: str, session: DbSession):
     """
     Pre-warm the hotel data cache for a given slug.
     Call this on widget load so the first guest message hits cache, not DB.
@@ -176,310 +177,188 @@ async def prewarm_guest_agent_cache(hotel_slug: str, session: DbSession):
     await _fetch_hotel_data(session, hotel_id)
 
 
+_OFFLINE = "The AI concierge is offline for this hotel. Please contact the front desk directly."
+_FAILED = "I can't answer right now. Please try again in a while, or contact the hotel directly."
+
+
+class _GuestChat:
+    """One message to a hotel's concierge: who answers, and what it reads."""
+
+    def __init__(self, session, hotel, config: dict, messages: list, agent):
+        self.session, self.hotel, self.config = session, hotel, config
+        self.messages, self.agent = messages, agent
+
+    @classmethod
+    async def open(cls, payload: GuestChatRequest, session) -> "_GuestChat":
+        from agno.agent import Message
+        from app.ai_engine.guest_agent import create_guest_agent_graph, plain_text
+        from app.core.auth.deps import check_hotel_feature
+        from app.core.auth.vault import get_hotel_ai_key
+        from app.integration.integration import IntegrationSettings
+
+        hotel = (await session.execute(select(Hotel).where(
+            or_(Hotel.slug == payload.hotel_slug, Hotel.id == payload.hotel_slug)
+        ))).scalars().first()
+        if not hotel:
+            raise HTTPException(status_code=404, detail="Hotel not found")
+        assert_hotel_not_paused(hotel)
+        # Deactivated hotels must be indistinguishable from non-existent ones.
+        if not getattr(hotel, "is_active", True):
+            raise HTTPException(status_code=404, detail="Hotel not found")
+        check_hotel_feature(hotel, "feature_guest_bot")
+        # The hotel's own daily AI budget: the limit per address can be spoofed.
+        await enforce_ai_token_quota("guest", hotel.id, session)
+
+        settings = (await session.execute(
+            select(IntegrationSettings).where(IntegrationSettings.hotel_id == hotel.id)
+        )).scalar_one_or_none()
+
+        def configured(name: str):
+            return getattr(settings, name, None) or getattr(hotel, name, None)
+
+        config = {
+            "provider": configured("ai_provider"),
+            "key": await get_hotel_ai_key(session, settings, hotel),
+            "model": configured("ai_model"),
+            "base_url": configured("ai_base_url"),
+            "max_tokens": configured("ai_max_tokens"),
+        }
+        # The page sends the chat so far: bound it like the message itself.
+        messages = []
+        for msg in payload.history[-20:]:
+            role, text = msg.get("role"), plain_text(_bound_guest_text(msg.get("content")))
+            if role in ("user", "assistant") and text:
+                messages.append(Message(role=role, content=text))
+        messages.append(Message(role="user", content=_bound_guest_text(payload.message)))
+
+        agent = await create_guest_agent_graph(
+            session, hotel.id, config["provider"], config["key"], config["model"],
+            config["base_url"], hotel.name, config["max_tokens"])
+        return cls(session, hotel, config, messages, agent)
+
+    async def answer_without_tools(self):
+        """For when the provider refuses the tools or a tool breaks. Raises when it fails too."""
+        from agno.agent import Agent
+        from app.ai_engine.guest_agent import get_guest_system_prompt_content
+        from app.ai_engine.providers import (
+            clamp_max_tokens, normalize_provider, resolve_base_url, resolve_default_model,
+        )
+
+        provider = normalize_provider(self.config["provider"] or "", self.config["key"])
+        limit = clamp_max_tokens(self.config["max_tokens"])
+        if provider in ("gemini", "google"):
+            from agno.models.google import Gemini
+            model = Gemini(id=self.config["model"] or "gemini-1.5-flash", api_key=self.config["key"],
+                           max_output_tokens=limit)
+        elif provider == "deepseek":
+            from agno.models.deepseek import DeepSeek
+            model = DeepSeek(id=self.config["model"] or "deepseek-flash", api_key=self.config["key"],
+                             use_thinking=False, max_tokens=limit)
+        else:
+            from agno.models.openai import OpenAILike
+            model = OpenAILike(id=self.config["model"] or resolve_default_model(provider), api_key=self.config["key"],
+                               base_url=resolve_base_url(provider, self.config["base_url"]), max_tokens=limit)
+        prompt = await get_guest_system_prompt_content(self.session, self.hotel.id, self.hotel.name)
+        prompt += ("\nYour tools are not working right now: do not state free rooms or prices for dates, and do not "
+                   "take a booking. Point the guest to the search on this page or to the hotel's contact.")
+        return await Agent(model=model, instructions=prompt).arun(self.messages)
+
+
 @router.post("/chat/guest", response_model=GuestChatResponse)
-@limiter.limit("5/minute")
+@limiter.limit("15/minute;200/day")  # one visitor must not use up the hotel's day
 async def chat_with_guest_ai(
     request: Request,
     payload: GuestChatRequest,
     session: DbSession
 ):
-    """
-    Chat endpoint for hotel guests.
-    Uses LLM with tools to answer guest questions.
-    """
+    """The guests' concierge, answer in one piece."""
+    from app.ai_engine.guest_agent import with_attachments
     try:
-        import uuid
-        is_uuid = False
+        chat = await _GuestChat.open(payload, session)
+        if not chat.agent:
+            return GuestChatResponse(response=_OFFLINE)
+        # The address tells real visitors apart in the usage report.
+        visitor = get_real_ip(request)
         try:
-            uuid.UUID(payload.hotel_slug)
-            is_uuid = True
-        except ValueError:
-            pass
-            
-        if is_uuid:
-            query = select(Hotel).where(or_(Hotel.slug == payload.hotel_slug, Hotel.id == payload.hotel_slug))
-        else:
-            query = select(Hotel).where(Hotel.slug == payload.hotel_slug)
-            
-        result = await session.execute(query)
-        hotel = result.scalar_one_or_none()
-        
-        if not hotel:
-            # Fallback: Check if it's a valid ID but passed as slug
-            # (This logic is now covered by the OR condition above)
-            raise HTTPException(status_code=404, detail="Hotel not found")
-            
-        assert_hotel_not_paused(hotel)
-
-        # Deactivated hotels must be indistinguishable from non-existent ones.
-        if not getattr(hotel, "is_active", True):
-            raise HTTPException(status_code=404, detail="Hotel not found")
-
-        # Enforce SaaS feature flag guard centrally
-        from app.core.auth.deps import check_hotel_feature
-        check_hotel_feature(hotel, "feature_guest_bot")
-
-        # Bound the prompt-injection / cost surface: cap guest input length.
-        payload.message = _bound_guest_text(payload.message)
-
-        # AI-01: enforce per-agent daily token budget from subscription (IP limit is spoofable).
-        await enforce_ai_token_quota("guest", hotel.id, session)
-
-        # Fetch integration settings for dynamic AI provider/keys
-        from app.integration.integration import IntegrationSettings
-        int_query = select(IntegrationSettings).where(IntegrationSettings.hotel_id == hotel.id)
-        int_res = await session.execute(int_query)
-        integration_settings = int_res.scalar_one_or_none()
-
-        # 2. Prepare History (limit to last 20 messages to prevent context blowup)
-        from agno.agent import Message
-        chat_history = []
-        for msg in payload.history[-20:]:
-            if msg["role"] == "user":
-                chat_history.append(Message(role="user", content=msg["content"]))
-            elif msg["role"] == "assistant":
-                chat_history.append(Message(role="assistant", content=msg["content"]))
-
-        # Add current message
-        messages = chat_history + [Message(role="user", content=payload.message)]
-
-        # 3. Initialize Agent
-        from app.ai_engine.guest_agent import create_guest_agent_graph
-        _max_tokens = (
-            getattr(integration_settings, 'ai_max_tokens', None) or getattr(hotel, 'ai_max_tokens', None)
-        )
-        from app.core.auth.vault import get_hotel_ai_key
-        _ai_key = await get_hotel_ai_key(session, integration_settings, hotel)
-        agent = await create_guest_agent_graph(
-            session,
-            hotel.id,
-            (getattr(integration_settings, 'ai_provider', None) or getattr(hotel, 'ai_provider', None)),
-            _ai_key,
-            (getattr(integration_settings, 'ai_model', None) or getattr(hotel, 'ai_model', None)),
-            (getattr(integration_settings, 'ai_base_url', None) or getattr(hotel, 'ai_base_url', None)),
-            hotel.name,
-            _max_tokens,
-            payload.guest_email,
-        )
-        if not agent:
-            return GuestChatResponse(response="AI Concierge is currently offline for this hotel. Please contact the front desk directly.")
-
-        # 4. Invoke Agent
-        try:
-            result = await agent.arun(messages)
-            # Identify the guest by email if shared, else by client IP, so we
-            # can report real distinct-visitor counts (not token estimates).
-            _guest_id = payload.guest_email or get_real_ip(request)
-            await _persist_ai_usage_db(hotel.id, result, agent_type="guest", user_identifier=_guest_id)
-            ai_response = answer_text(result)
-            return GuestChatResponse(response=ai_response)
-        except Exception as invoke_err:
-            # Always retry without tools on any agent error (tool failures, model errors, etc.)
-            logger.warning(f"Guest agent failed for hotel {hotel.id}, retrying without tools: {invoke_err}")
-            try:
-                from agno.agent import Agent
-                from app.ai_engine.guest_agent import get_guest_system_prompt_content
-
-                effective_provider = (getattr(integration_settings, 'ai_provider', None) or getattr(hotel, 'ai_provider', None) or "")
-                target_api_key = _ai_key  # already resolved from Vault above
-                ai_model_name = (getattr(integration_settings, 'ai_model', None) or getattr(hotel, 'ai_model', None))
-                ai_base_url_val = (getattr(integration_settings, 'ai_base_url', None) or getattr(hotel, 'ai_base_url', None))
-                from app.ai_engine.providers import clamp_max_tokens
-                fallback_max_tokens = clamp_max_tokens(_max_tokens)
-
-                from app.ai_engine.providers import (
-                    normalize_provider, resolve_base_url, resolve_default_model,
-                )
-
-                effective_provider = normalize_provider(effective_provider, target_api_key)
-
-                if effective_provider in ("gemini", "google"):
-                    from agno.models.google import Gemini
-                    fallback_llm = Gemini(
-                        id=ai_model_name or "gemini-1.5-flash",
-                        api_key=target_api_key,
-                        max_output_tokens=fallback_max_tokens or 1024,
-                    )
-                elif effective_provider == "deepseek":
-                    from agno.models.deepseek import DeepSeek
-                    fallback_llm = DeepSeek(
-                        id=ai_model_name or "deepseek-flash",
-                        api_key=target_api_key,
-                        use_thinking=False,  # it would use up the short answer limit
-                        max_tokens=fallback_max_tokens or 1024,
-                    )
-                else:
-                    from agno.models.openai import OpenAILike
-                    fallback_llm = OpenAILike(
-                        # AI-FIX: the no-tools fallback runs AFTER a failed paid
-                        # call, so it must stay on the CHEAP 8B model. It used to
-                        # default to the ~10x pricier 70B model, which meant every
-                        # transient error doubled spend AND jumped to a costlier
-                        # model — exactly the wrong direction during an error storm.
-                        id=ai_model_name or resolve_default_model(effective_provider),
-                        api_key=target_api_key,
-                        base_url=resolve_base_url(effective_provider, ai_base_url_val),
-                        max_tokens=fallback_max_tokens,
-                    )
-
-                system_prompt_str = await get_guest_system_prompt_content(session, hotel.id, hotel.name, payload.guest_email)
-                fallback_agent = Agent(model=fallback_llm, instructions=system_prompt_str)
-                # Pass full conversation so context isn't lost
-                fallback_result = await fallback_agent.arun(messages)
-                ai_response = answer_text(fallback_result)
-                return GuestChatResponse(response=ai_response)
-            except Exception as fallback_err:
-                logger.error(f"Fallback also failed: {fallback_err}")
-                return GuestChatResponse(response="I can't answer right now. Please try again in a while, or contact the hotel directly.")
-
+            result = await chat.agent.arun(chat.messages)
+            await _persist_ai_usage_db(chat.hotel.id, result, agent_type="guest", user_identifier=visitor)
+            return GuestChatResponse(response=with_attachments(chat.agent, answer_text(result)))
+        except Exception as problem:
+            logger.warning("Guest agent failed for hotel %s, retrying without tools: %s", chat.hotel.id, problem)
+            result = await chat.answer_without_tools()
+            await _persist_ai_usage_db(chat.hotel.id, result, agent_type="guest", user_identifier=visitor)
+            return GuestChatResponse(response=answer_text(result))
     except HTTPException:
         raise
-    except Exception as e:
-        import traceback
-        logger.error(f"Guest AI Error: {traceback.format_exc()}")
-        return GuestChatResponse(response="I'm having trouble connecting. Please try again or reach out directly!")
+    except Exception:
+        logger.exception("Guest chat failed for %s", payload.hotel_slug)
+        return GuestChatResponse(response=_FAILED)
 
-
-# ---------------------------------------------------------------------------
-# Streaming chat endpoint (SSE)
-# ---------------------------------------------------------------------------
 
 @router.post("/chat/guest/stream")
-@limiter.limit("5/minute")
+@limiter.limit("15/minute;200/day")  # one visitor must not use up the hotel's day
 async def stream_guest_ai(
     request: Request,
     payload: GuestChatRequest,
     session: DbSession,
 ):
     """
-    Streaming SSE version of the guest chat endpoint.
-    Returns tokens as they are generated so the UI can display them progressively.
-
-    SSE format: each event is  data: {"token": "..."}\n\n
-    Final event:               data: [DONE]\n\n
+    The same as server-sent events, so the answer appears while it is written:
+    {"token"} more text, {"reset"} the text so far was only an introduction to a lookup,
+    {"final"} the whole answer with its pictures and booking card, then [DONE].
     """
-    # --- Setup (mirrors regular endpoint) ---
+    from app.ai_engine.guest_agent import with_attachments
     try:
-        import uuid as _uuid
-
-        is_uuid = False
-        try:
-            _uuid.UUID(payload.hotel_slug)
-            is_uuid = True
-        except ValueError:
-            pass
-
-        query = (
-            select(Hotel).where(or_(Hotel.slug == payload.hotel_slug, Hotel.id == payload.hotel_slug))
-            if is_uuid
-            else select(Hotel).where(Hotel.slug == payload.hotel_slug)
-        )
-        result = await session.execute(query)
-        hotel = result.scalar_one_or_none()
-        if not hotel:
-            raise HTTPException(status_code=404, detail="Hotel not found")
-            
-        assert_hotel_not_paused(hotel)
-
-        # Deactivated hotels must be indistinguishable from non-existent ones.
-        if not getattr(hotel, "is_active", True):
-            raise HTTPException(status_code=404, detail="Hotel not found")
-
-        from app.core.auth.deps import check_hotel_feature
-        check_hotel_feature(hotel, "feature_guest_bot")
-
-        # Bound the prompt-injection / cost surface: cap guest input length.
-        payload.message = _bound_guest_text(payload.message)
-
-        # AI-01: enforce per-agent daily token budget from subscription (IP limit is spoofable).
-        await enforce_ai_token_quota("guest", hotel.id, session)
-
-        from app.integration.integration import IntegrationSettings
-        int_res = await session.execute(
-            select(IntegrationSettings).where(IntegrationSettings.hotel_id == hotel.id)
-        )
-        integration_settings = int_res.scalar_one_or_none()
-
-        from agno.agent import Message as AgnoMessage
-        chat_history_stream = []
-        for msg in payload.history[-20:]:
-            if msg["role"] == "user":
-                chat_history_stream.append(AgnoMessage(role="user", content=msg["content"]))
-            elif msg["role"] == "assistant":
-                chat_history_stream.append(AgnoMessage(role="assistant", content=msg["content"]))
-        messages = chat_history_stream + [AgnoMessage(role="user", content=payload.message)]
-
-        from app.ai_engine.guest_agent import create_guest_agent_graph
-        from app.core.auth.vault import get_hotel_ai_key
-        _stream_max_tokens = (
-            getattr(integration_settings, "ai_max_tokens", None) or getattr(hotel, "ai_max_tokens", None)
-        )
-        _stream_ai_key = await get_hotel_ai_key(session, integration_settings, hotel)
-        agent = await create_guest_agent_graph(
-            session,
-            hotel.id,
-            (getattr(integration_settings, "ai_provider", None) or getattr(hotel, "ai_provider", None)),
-            _stream_ai_key,
-            (getattr(integration_settings, "ai_model", None) or getattr(hotel, "ai_model", None)),
-            (getattr(integration_settings, "ai_base_url", None) or getattr(hotel, "ai_base_url", None)),
-            hotel.name,
-            _stream_max_tokens,
-            payload.guest_email,
-        )
+        chat = await _GuestChat.open(payload, session)
     except HTTPException:
         raise
-    except Exception as exc:
-        import traceback
-        logger.error("Stream setup error: %s", traceback.format_exc())
+    except Exception:
+        logger.exception("Guest chat could not start for %s", payload.hotel_slug)
         raise HTTPException(status_code=500, detail="Failed to initialize AI agent")
+    visitor = get_real_ip(request)
 
-    if not agent:
-        import json as _json
+    def event(**data) -> str:
+        return f"data: {json.dumps(data)}\n\n"
 
-        async def _offline():
-            yield f"data: {_json.dumps({'token': 'AI Concierge is currently offline. Please contact the front desk directly.'})}\n\n"
+    async def events():
+        if not chat.agent:
+            yield event(final=_OFFLINE)
             yield "data: [DONE]\n\n"
-
-        return StreamingResponse(_offline(), media_type="text/event-stream")
-
-    import json as _json
-
-    # Capture the guest identity for usage accounting before entering the
-    # generator (request object is still in scope here).
-    _stream_guest_id = payload.guest_email or get_real_ip(request)
-
-    async def _event_gen():
-        _final = None
+            return
+        answer, finished = "", None
         try:
-            from agno.agent import RunContentEvent
-            from agno.run.agent import RunCompletedEvent, RunErrorEvent
-            async for event in await agent.arun(messages, stream=True, stream_events=True):
-                if isinstance(event, RunErrorEvent):
-                    raise AgentRunFailed(event.content or "AI run failed")
-                if isinstance(event, RunCompletedEvent):
-                    _final = event
-                if isinstance(event, RunContentEvent) and event.content:
-                    yield f"data: {_json.dumps({'token': event.content})}\n\n"
-        except Exception as exc:
-            logger.error("Stream event error: %s", exc)
-            yield f"data: {_json.dumps({'error': 'Stream interrupted'})}\n\n"
-        finally:
-            # The last event of the run carries its token count.
+            async for evt in chat.agent.arun(chat.messages, stream=True, stream_events=True):
+                kind = getattr(evt, "event", "")
+                if kind == "RunError":
+                    raise AgentRunFailed(getattr(evt, "content", None) or "AI run failed")
+                if kind == "ToolCallStarted":
+                    answer = ""
+                    yield event(reset=True)
+                elif kind == "RunContent" and isinstance(evt.content, str) and evt.content:
+                    answer += evt.content
+                    yield event(token=evt.content)
+                elif kind == "RunCompleted":
+                    finished = evt
+            text = answer.strip() or str(getattr(finished, "content", None) or "")
+            if not text:
+                raise AgentRunFailed("The AI gave no answer")
+            yield event(final=with_attachments(chat.agent, text))
+        except Exception as problem:
+            logger.warning("Guest agent failed for hotel %s, retrying without tools: %s", chat.hotel.id, problem)
             try:
-                await _persist_ai_usage_db(hotel.id, _final, agent_type="guest", user_identifier=_stream_guest_id)
+                finished = await chat.answer_without_tools()
+                yield event(final=answer_text(finished))
             except Exception:
-                pass
-            yield "data: [DONE]\n\n"
+                logger.exception("Guest chat failed for hotel %s", chat.hotel.id)
+                yield event(final=_FAILED)
+        finally:
+            # Also when the guest closes the page half way.
+            if finished is not None:
+                record_usage_soon(chat.hotel.id, finished, agent_type="guest", user_identifier=visitor)
+        yield "data: [DONE]\n\n"
 
     return StreamingResponse(
-        _event_gen(),
+        events(),
         media_type="text/event-stream",
-        headers={
-            "Cache-Control": "no-cache",
-            "Connection": "keep-alive",
-            "X-Accel-Buffering": "no",
-        },
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
     )
-
-
-

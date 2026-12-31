@@ -297,6 +297,8 @@ const AgentUsageCard = ({
 
 const QUICK_ASKS = [
     { group: "Operations", items: [
+        { label: "☀️ Daily Briefing", prompt: "Give me today's briefing: arrivals, departures, pending bookings, unpaid amounts, guest chat enquiries to call back, empty nights in the next 7 days, and the 3 most useful things to do today" },
+        { label: "📞 Enquiries to Call Back", prompt: "Which guest chat enquiries have not booked yet? List who to call back first, with a short WhatsApp message I can send to each" },
         { label: "⚠️ Smart Alerts", prompt: "Check smart alerts — what needs my immediate attention?" },
         { label: "📋 Pending Bookings", prompt: "Show me all pending bookings waiting for confirmation" },
         { label: "🛬 Today's Arrivals", prompt: "Who is checking in today?" },
