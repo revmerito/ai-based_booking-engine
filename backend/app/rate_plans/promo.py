@@ -4,7 +4,7 @@ Promo Code Model
 from sqlmodel import SQLModel, Field
 from typing import Optional
 from datetime import datetime, date
-from pydantic import field_validator
+from pydantic import field_validator, model_validator
 import uuid
 import re
 
@@ -76,3 +76,14 @@ class PromoCodeCreate(SQLModel):
     def sanitize_strings(cls, v):
         return strip_html_tags(v)
 
+    @model_validator(mode="after")
+    def check_deal(self):
+        if self.discount_type not in ("percentage", "fixed_amount"):
+            raise ValueError("Choose a percentage or a fixed amount")
+        if self.discount_value <= 0:
+            raise ValueError("Discount must be more than 0")
+        if self.discount_type == "percentage" and self.discount_value > 100:
+            raise ValueError("Discount cannot be more than 100%")
+        if self.start_date and self.end_date and self.end_date < self.start_date:
+            raise ValueError("End date must be on or after the start date")
+        return self

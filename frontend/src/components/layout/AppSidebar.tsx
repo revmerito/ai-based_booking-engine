@@ -1,62 +1,82 @@
 // Main Application Sidebar — Professional Light Design with Dark Mode
+import { useEffect, useState } from 'react';
 import { canOpenPath } from '@/core/lib/rolePermissions';
 import { useHotelPath } from '@/core/lib/hotelPath';
 import {
   LayoutDashboard, Bed, IndianRupee, Calendar, BookOpen,
   Users, CreditCard, Settings, LogOut, Building2, Plug,
-  Sparkles, Link2, Coffee, TrendingUp, Bot, LineChart, Percent, Star, Gift,
-  Zap, Send, FileBarChart2,
+  Sparkles, Link2, TrendingUp, Bot, LineChart, Percent, Star, Gift,
+  Zap, Send, FileBarChart2, ChevronRight, type LucideIcon,
 } from 'lucide-react';
 import { NavLink } from '@/components/layout/NavLink';
 import { useAuth } from '@/core/contexts/AuthContext';
 import { cn } from '@/core/lib/utils';
 import {
   Sidebar, SidebarContent, SidebarFooter, SidebarGroup,
-  SidebarGroupContent, SidebarGroupLabel, SidebarHeader,
-  SidebarMenu, SidebarMenuButton, SidebarMenuItem, useSidebar,
+  SidebarGroupContent, SidebarHeader,
+  SidebarMenu, SidebarMenuButton, SidebarMenuItem,
+  SidebarMenuSub, SidebarMenuSubButton, SidebarMenuSubItem, useSidebar,
 } from '@/components/ui/sidebar';
+import {
+  DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu';
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar';
 import { Button } from '@/components/ui/button';
 
-const mainNavItems = [
-  { title: 'Dashboard',       url: '/dashboard',        icon: LayoutDashboard },
-  { title: 'Analytics',       url: '/analytics',        icon: LineChart },
-  { title: 'BI Report',       url: '/reports',          icon: FileBarChart2 },
-  { title: 'AI Assistant',    url: '/agent',            icon: Bot },
-  { title: 'Rooms',           url: '/rooms',            icon: Bed },
-  { title: 'Rate Plans',      url: '/rates',            icon: IndianRupee },
-  { title: 'Rate Shopper',     url: '/rate-shopper',     icon: TrendingUp },
-  { title: 'Calendar',        url: '/availability',     icon: Calendar },
-  { title: 'Bookings',        url: '/bookings',         icon: BookOpen },
-  { title: 'Taxes',           url: '/taxes',            icon: Percent },
-  { title: 'Guests',          url: '/guests',           icon: Users },
-  { title: 'Payments',        url: '/payments',         icon: CreditCard },
-  { title: 'Google Reviews',  url: '/reviews',           icon: Star },
-  { title: 'Channel Manager', url: '/channel-settings', icon: Link2 },
+type NavItem = { title: string; url: string; icon: LucideIcon };
+type NavGroup = { title: string; icon: LucideIcon; items: NavItem[] };
+
+// The menu stays short: pages used all day are direct links, the rest sit
+// inside a group. A group with a single allowed page shows as that page.
+const NAV: (NavItem | NavGroup)[] = [
+  { title: 'Brand Console', url: '/chain/dashboard', icon: Building2 },
+  { title: 'Dashboard', url: '/dashboard', icon: LayoutDashboard },
+  { title: 'AI Assistant', url: '/agent', icon: Bot },
+  { title: 'Bookings', icon: BookOpen, items: [
+    { title: 'All Bookings', url: '/bookings', icon: BookOpen },
+    { title: 'Calendar', url: '/availability', icon: Calendar },
+    { title: 'Guests', url: '/guests', icon: Users },
+    { title: 'Payments', url: '/payments', icon: CreditCard },
+  ] },
+  { title: 'Rooms & Rates', icon: Bed, items: [
+    { title: 'Rooms', url: '/rooms', icon: Bed },
+    { title: 'Rate Plans', url: '/rates', icon: IndianRupee },
+    { title: 'Dynamic Pricing', url: '/revenue/pricing', icon: Zap },
+    { title: 'Rate Shopper', url: '/rate-shopper', icon: TrendingUp },
+    { title: 'Taxes', url: '/taxes', icon: Percent },
+    { title: 'Channel Manager', url: '/channel-settings', icon: Link2 },
+  ] },
+  { title: 'Marketing', icon: Gift, items: [
+    { title: 'Loyalty & Upsells', url: '/loyalty', icon: Gift },
+    { title: 'Add-on Upsells', url: '/addons', icon: Sparkles },
+    { title: 'Guest Recovery', url: '/revenue/recovery', icon: Send },
+    { title: 'Google Reviews', url: '/reviews', icon: Star },
+  ] },
+  { title: 'Reports', icon: LineChart, items: [
+    { title: 'Analytics', url: '/analytics', icon: LineChart },
+    { title: 'BI Report', url: '/reports', icon: FileBarChart2 },
+  ] },
+  { title: 'Settings', icon: Settings, items: [
+    { title: 'Hotel Settings', url: '/settings', icon: Settings },
+    { title: 'Integration', url: '/integration', icon: Plug },
+  ] },
 ];
 
-// Revenue tools — features whose job is to grow bookings & revenue, grouped so
-// the hotelier can find them together instead of hunting across the menu.
-const revenueNavItems = [
-  { title: 'Loyalty & Upsells', url: '/loyalty',           icon: Gift },
-  { title: 'Add-on Upsells',    url: '/addons',            icon: Sparkles },
-  { title: 'Dynamic Pricing',   url: '/revenue/pricing',   icon: Zap },
-  { title: 'Guest Recovery',    url: '/revenue/recovery',  icon: Send },
-];
-
-const settingsNavItems = [
-  { title: 'Integration', url: '/integration', icon: Plug },
-  { title: 'Settings',    url: '/settings',    icon: Settings },
-];
-
+const rowClass = (active: boolean) => cn(
+  'h-9 rounded-lg transition-colors px-2.5 gap-2.5 text-sm font-medium',
+  active
+    ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-400'
+    : 'text-muted-foreground hover:bg-muted/30 dark:hover:bg-slate-800 hover:text-foreground dark:hover:text-slate-200',
+);
 
 export function AppSidebar() {
-  const { state } = useSidebar();
+  const { state, isMobile } = useSidebar();
   const { page, to } = useHotelPath();
   const { user, hotel, logout } = useAuth();
-  const collapsed = state === 'collapsed';
+  // On phones the menu opens as a full panel, never as icons only.
+  const collapsed = state === 'collapsed' && !isMobile;
 
-  const isActive = (path: string) => page === path;
+  const isActive = (path: string) => page === path || page.startsWith(path + '/');
 
   const userInitials = user?.name
     ?.split(' ')
@@ -65,14 +85,18 @@ export function AppSidebar() {
     .toUpperCase()
     .slice(0, 2) || 'U';
 
-  const isItemAllowed = (item: typeof mainNavItems[0]) => canOpenPath(user, hotel, item.url);
+  const isAllowed = (item: NavItem) =>
+    item.url.startsWith('/chain') ? !!user?.chain_id : canOpenPath(user, hotel, item.url);
+  const nav = NAV.flatMap((entry): (NavItem | NavGroup)[] => {
+    if ('url' in entry) return isAllowed(entry) ? [entry] : [];
+    const items = entry.items.filter(isAllowed);
+    return items.length > 1 ? [{ ...entry, items }] : items;
+  });
 
-  const allowedMainNavItems = [
-    ...(user?.chain_id ? [{ title: 'Brand Console', url: '/chain/dashboard', icon: Building2 }] : []),
-    ...mainNavItems.filter(isItemAllowed)
-  ];
-  const allowedRevenueNavItems = revenueNavItems.filter(isItemAllowed);
-  const allowedSettingsNavItems = settingsNavItems.filter(isItemAllowed);
+  // One group is open at a time; opening a page opens its group.
+  const currentGroup = NAV.find((e) => 'items' in e && e.items.some((i) => isActive(i.url)))?.title ?? null;
+  const [openGroup, setOpenGroup] = useState(currentGroup);
+  useEffect(() => setOpenGroup(currentGroup), [currentGroup]);
 
   return (
     <Sidebar
@@ -104,137 +128,72 @@ export function AppSidebar() {
 
       {/* Main Navigation */}
       <SidebarContent className="px-2 py-3 scrollbar-thin overflow-y-auto">
-        <SidebarGroup>
-          {!collapsed && (
-            <SidebarGroupLabel className="px-2 mb-1 text-[10px] font-bold text-muted-foreground dark:text-muted-foreground uppercase tracking-widest">
-              Main Menu
-            </SidebarGroupLabel>
-          )}
+        <SidebarGroup className="p-0">
           <SidebarGroupContent>
             <SidebarMenu className="gap-0.5">
-              {allowedMainNavItems.map((item) => {
-                const active = isActive(item.url);
-                return (
-                  <SidebarMenuItem key={item.title}>
-                    <SidebarMenuButton
-                      asChild
-                      isActive={active}
-                      tooltip={collapsed ? item.title : undefined}
-                      className={cn(
-                        'h-9 rounded-lg transition-all px-2.5 group',
-                        active
-                          ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-400'
-                          : 'text-muted-foreground dark:text-muted-foreground hover:bg-muted/30 dark:hover:bg-slate-800 hover:text-foreground dark:hover:text-slate-200'
-                      )}
-                    >
-                      <NavLink to={to(item.url)} className="flex items-center gap-2.5 w-full">
-                        <item.icon
-                          className={cn(
-                            'h-4 w-4 shrink-0 transition-colors',
-                            active
-                              ? 'text-indigo-600 dark:text-indigo-400'
-                              : 'text-muted-foreground dark:text-muted-foreground group-hover:text-muted-foreground dark:group-hover:text-slate-300'
-                          )}
-                        />
-                        {!collapsed && (
-                          <span className="flex-1 text-sm font-medium">{item.title}</span>
-                        )}
-                        {active && !collapsed && (
-                          <div className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />
-                        )}
-                      </NavLink>
-                    </SidebarMenuButton>
-                  </SidebarMenuItem>
-                );
-              })}
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
-
-        {allowedRevenueNavItems.length > 0 && (
-          <SidebarGroup className="mt-2">
-            {!collapsed && (
-              <SidebarGroupLabel className="px-2 mb-1 text-[10px] font-bold text-muted-foreground dark:text-muted-foreground uppercase tracking-widest">
-                Revenue
-              </SidebarGroupLabel>
-            )}
-            <SidebarGroupContent>
-              <SidebarMenu className="gap-0.5">
-                {allowedRevenueNavItems.map((item) => {
-                  const active = isActive(item.url);
+              {nav.map((entry) => {
+                if ('url' in entry) {
+                  const active = isActive(entry.url);
                   return (
-                    <SidebarMenuItem key={item.title}>
-                      <SidebarMenuButton
-                        asChild
-                        isActive={active}
-                        tooltip={collapsed ? item.title : undefined}
-                        className={cn(
-                          'h-9 rounded-lg transition-all px-2.5 group',
-                          active
-                            ? 'bg-indigo-50 dark:bg-indigo-950/50 text-indigo-700 dark:text-indigo-400'
-                            : 'text-muted-foreground dark:text-muted-foreground hover:bg-muted/30 dark:hover:bg-slate-800 hover:text-foreground dark:hover:text-slate-200'
-                        )}
-                      >
-                        <NavLink to={to(item.url)} className="flex items-center gap-2.5 w-full">
-                          <item.icon
-                            className={cn(
-                              'h-4 w-4 shrink-0 transition-colors',
-                              active
-                                ? 'text-indigo-600 dark:text-indigo-400'
-                                : 'text-muted-foreground dark:text-muted-foreground group-hover:text-muted-foreground dark:group-hover:text-slate-300'
-                            )}
-                          />
-                          {!collapsed && (
-                            <span className="flex-1 text-sm font-medium">{item.title}</span>
-                          )}
-                          {active && !collapsed && (
-                            <div className="w-1.5 h-1.5 rounded-full bg-indigo-500 shrink-0" />
-                          )}
+                    <SidebarMenuItem key={entry.title}>
+                      <SidebarMenuButton asChild isActive={active} tooltip={entry.title} className={rowClass(active)}>
+                        <NavLink to={to(entry.url)}>
+                          <entry.icon className="h-4 w-4 shrink-0" />
+                          <span>{entry.title}</span>
                         </NavLink>
                       </SidebarMenuButton>
                     </SidebarMenuItem>
                   );
-                })}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        )}
-
-        <SidebarGroup className="mt-2">
-          {!collapsed && (
-            <SidebarGroupLabel className="px-2 mb-1 text-[10px] font-bold text-muted-foreground dark:text-muted-foreground uppercase tracking-widest">
-              System
-            </SidebarGroupLabel>
-          )}
-          <SidebarGroupContent>
-            <SidebarMenu className="gap-0.5">
-              {allowedSettingsNavItems.map((item) => {
-                const active = isActive(item.url);
+                }
+                const active = entry.title === currentGroup;
+                if (collapsed) {
+                  return (
+                    <SidebarMenuItem key={entry.title}>
+                      <DropdownMenu>
+                        <DropdownMenuTrigger asChild>
+                          <SidebarMenuButton isActive={active} aria-label={entry.title} title={entry.title} className={rowClass(active)}>
+                            <entry.icon className="h-4 w-4 shrink-0" />
+                          </SidebarMenuButton>
+                        </DropdownMenuTrigger>
+                        <DropdownMenuContent side="right" align="start">
+                          <DropdownMenuLabel>{entry.title}</DropdownMenuLabel>
+                          {entry.items.map((item) => (
+                            <DropdownMenuItem key={item.url} asChild>
+                              <NavLink to={to(item.url)} className={cn('gap-2', isActive(item.url) && 'text-indigo-700 dark:text-indigo-400')}>
+                                <item.icon className="h-4 w-4" />
+                                {item.title}
+                              </NavLink>
+                            </DropdownMenuItem>
+                          ))}
+                        </DropdownMenuContent>
+                      </DropdownMenu>
+                    </SidebarMenuItem>
+                  );
+                }
+                const open = openGroup === entry.title;
                 return (
-                  <SidebarMenuItem key={item.title}>
+                  <SidebarMenuItem key={entry.title}>
                     <SidebarMenuButton
-                      asChild
-                      isActive={active}
-                      tooltip={collapsed ? item.title : undefined}
-                      className={cn(
-                        'h-9 rounded-lg transition-all px-2.5 group',
-                        active
-                          ? 'bg-muted dark:bg-slate-800 text-foreground dark:text-white'
-                          : 'text-muted-foreground dark:text-muted-foreground hover:bg-muted/30 dark:hover:bg-slate-800 hover:text-foreground dark:hover:text-slate-200'
-                      )}
+                      aria-expanded={open}
+                      onClick={() => setOpenGroup(open ? null : entry.title)}
+                      // The page itself is marked inside the open group.
+                      className={rowClass(active && !open)}
                     >
-                      <NavLink to={to(item.url)} className="flex items-center gap-2.5 w-full">
-                        <item.icon
-                          className={cn(
-                            'h-4 w-4 shrink-0',
-                            active ? 'text-foreground dark:text-slate-200' : 'text-muted-foreground dark:text-muted-foreground'
-                          )}
-                        />
-                        {!collapsed && (
-                          <span className="flex-1 text-sm font-medium">{item.title}</span>
-                        )}
-                      </NavLink>
+                      <entry.icon className="h-4 w-4 shrink-0" />
+                      <span className="flex-1">{entry.title}</span>
+                      <ChevronRight className={cn('h-4 w-4 shrink-0 transition-transform', open && 'rotate-90')} />
                     </SidebarMenuButton>
+                    {open && (
+                      <SidebarMenuSub className="mr-0 pr-0 py-1">
+                        {entry.items.map((item) => (
+                          <SidebarMenuSubItem key={item.url}>
+                            <SidebarMenuSubButton asChild isActive={isActive(item.url)} className={cn(rowClass(isActive(item.url)), 'h-8')}>
+                              <NavLink to={to(item.url)}><span>{item.title}</span></NavLink>
+                            </SidebarMenuSubButton>
+                          </SidebarMenuSubItem>
+                        ))}
+                      </SidebarMenuSub>
+                    )}
                   </SidebarMenuItem>
                 );
               })}

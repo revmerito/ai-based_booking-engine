@@ -116,7 +116,11 @@ export function EmailTab({ formData, handleUpdate, handleSave, isSaving, hotel }
                                 rows={6}
                                 placeholder="<p>Dear {GUEST_NAME}, Thanks for booking with us! Reference: {BOOKING_REFERENCE}</p>"
                                 value={formData.settings.email_template_booking_confirmed || formData.settings.email_template || ''}
-                                onChange={(e) => handleUpdate('settings', 'email_template_booking_confirmed', e.target.value)}
+                                onChange={(e) => {
+                                    handleUpdate('settings', 'email_template_booking_confirmed', e.target.value);
+                                    // The older single template would come back when this one is emptied.
+                                    handleUpdate('settings', 'email_template', '');
+                                }}
                             />
                             <p className="text-xs text-muted-foreground">
                                 Available tags: {"{GUEST_NAME}"}, {"{BOOKING_REFERENCE}"}, {"{CHECK_IN}"}, {"{CHECK_OUT}"}, {"{TOTAL_AMOUNT}"}

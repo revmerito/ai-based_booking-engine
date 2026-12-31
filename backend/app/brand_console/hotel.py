@@ -265,6 +265,13 @@ class HotelUpdate(SQLModel):
             return re.sub(r'<[^>]*>', '', v)
         return v
 
+    @field_validator("primary_color")
+    @classmethod
+    def check_color(cls, v: Optional[str]) -> Optional[str]:
+        if v and not re.fullmatch(r"#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6})", v):
+            raise ValueError("Color must look like #1a2b3c")
+        return v
+
     @field_validator("videos")
     @classmethod
     def _cap_property_videos(cls, v):

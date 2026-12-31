@@ -78,6 +78,11 @@ export function GeneralTab({ formData, handleUpdate, handleSave, isSaving, hotel
                   <p className="text-[11px] text-muted-foreground leading-relaxed">
                     Customize your direct booking URL matching your hotel's actual branding (e.g. <code className="font-bold text-violet-700 dark:text-violet-400 bg-violet-50 dark:bg-violet-950 px-1 py-0.5 rounded">grand-plaza</code> or <code className="font-bold text-violet-700 dark:text-violet-400 bg-violet-50 dark:bg-violet-950 px-1 py-0.5 rounded">lagoona-resort</code>). Only lowercase letters, numbers, and hyphens allowed.
                   </p>
+                  {formData.slug !== hotel?.slug && (
+                    <p role="alert" className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                      If you save this, your old booking link, QR codes and website widgets stop working until you replace them with the new link.
+                    </p>
+                  )}
                 </div>
 
                 <div className="space-y-2 pt-2 border-t mt-4">

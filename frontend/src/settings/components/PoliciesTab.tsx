@@ -96,6 +96,11 @@ export function PoliciesTab({ formData, handleUpdate, handleSave, isSaving, hote
                     <p className="text-xs text-muted-foreground">
                       Control how guests can pay on the public booking page. "Both" lets guests choose between paying online now or at the property.
                     </p>
+                    {formData.settings.payment_mode === 'online_only' && !hotel?.settings?.razorpay_key_id && (
+                      <p role="alert" className="text-xs font-medium text-amber-700 dark:text-amber-400">
+                        Razorpay is not connected for this hotel, so guests cannot book with this option. Ask Staybooker to connect it first.
+                      </p>
+                    )}
                   </div>
 
                   <div className="space-y-2">

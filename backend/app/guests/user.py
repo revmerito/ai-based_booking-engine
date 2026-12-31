@@ -69,5 +69,6 @@ class UserRead(UserBase):
     id: str
     hotel_id: Optional[str]
     chain_id: Optional[str]
+    is_active: bool = True
     created_at: datetime
     updated_at: datetime
