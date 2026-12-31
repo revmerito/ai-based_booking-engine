@@ -4,12 +4,15 @@ Uses slowapi/limits to prevent brute-force attacks.
 """
 from ipaddress import ip_address, ip_network
 from typing import Optional
+import logging
 
 from slowapi import Limiter, _rate_limit_exceeded_handler
 from slowapi.errors import RateLimitExceeded
 from fastapi import Request
 
 from app.core.utils.config import get_settings
+
+logger = logging.getLogger(__name__)
 
 # https://www.cloudflare.com/ips/
 _CLOUDFLARE = [ip_network(n) for n in (
@@ -28,22 +31,13 @@ def _address(value: Optional[str]):
         return None
 
 
-def get_real_ip(request: Request) -> str:
-    # Behind Cloudflare the last proxy records Cloudflare's own address, which many
-    # visitors share. Cloudflare names the visitor in CF-Connecting-IP and overwrites
-    # any value they send. Believed only when Cloudflare really is the last hop.
-    hops = request.headers.get("X-Forwarded-For") or ""
-    last = _address(hops.split(",")[-1])
-    if last and any(last.version == n.version and last in n for n in _CLOUDFLARE):
-        visitor = _address(request.headers.get("CF-Connecting-IP"))
-        if visitor:
-            return str(visitor)
-
+def _last_hop(request: Request) -> str:
+    """Who connected to our own proxy."""
     # RL-2: X-Forwarded-For is "client, proxy1, proxy2, ...". The left-most entry
     # is client-supplied and trivially spoofable, so trusting it lets an attacker
     # dodge IP rate limits by rotating a fake header. When TRUSTED_PROXY_COUNT is
     # configured we instead take the entry added by our own outermost trusted
-    # proxy (the real client as that proxy saw it). Default 0 = legacy behavior.
+    # proxy (the real client as that proxy saw it). 0 = legacy behavior.
     x_forwarded_for = request.headers.get("X-Forwarded-For")
     if x_forwarded_for:
         parts = [p.strip() for p in x_forwarded_for.split(",") if p.strip()]
@@ -55,6 +49,21 @@ def get_real_ip(request: Request) -> str:
                 return parts[-(trusted + 1)]
             return parts[0]
     return request.client.host if request.client else "127.0.0.1"
+
+
+def get_real_ip(request: Request) -> str:
+    """The visitor's address. For the public API our proxy sees Cloudflare, whose addresses
+    many visitors share. Cloudflare names the visitor in CF-Connecting-IP and overwrites any
+    value they send, so it is believed only when Cloudflare is the one that connected."""
+    hop = _last_hop(request)
+    address = _address(hop)
+    if address and any(address.version == n.version and address in n for n in _CLOUDFLARE):
+        visitor = _address(request.headers.get("CF-Connecting-IP"))
+        if visitor:
+            return str(visitor)
+        logger.warning("Cloudflare did not name the visitor: rate limits count its own address")
+    return hop
+
 
 def _rate_key(request: Request) -> str:
     """One visitor. An IPv6 user has a whole /64 to pick addresses from: count it as one."""

@@ -60,12 +60,15 @@ def test_visitors_behind_cloudflare_are_told_apart(monkeypatch):
     _patch_trusted(monkeypatch, 1)
     assert limiter.get_real_ip(_cf("172.71.202.166", "203.0.113.5")) == "203.0.113.5"
     assert limiter.get_real_ip(_cf("172.71.202.166", "203.0.113.6")) == "203.0.113.6"
+    # Railway adds its own hop after Cloudflare's; what the visitor sent comes first.
+    assert limiter.get_real_ip(_cf("172.71.202.166, 10.0.0.1", "203.0.113.6")) == "203.0.113.6"
+    assert limiter.get_real_ip(_cf("6.6.6.6, 172.71.202.166, 10.0.0.1", "203.0.113.6")) == "203.0.113.6"
 
 
 def test_cloudflare_header_is_ignored_when_cloudflare_is_bypassed(monkeypatch):
     _patch_trusted(monkeypatch, 1)
     assert limiter.get_real_ip(_cf("198.51.100.7", "203.0.113.5")) == "198.51.100.7"
-    assert limiter.get_real_ip(_cf("172.71.202.166, 198.51.100.7", "203.0.113.5")) != "203.0.113.5"
+    assert limiter.get_real_ip(_cf("172.71.202.166, 198.51.100.7, 10.0.0.1", "203.0.113.5")) == "198.51.100.7"
     assert limiter.get_real_ip(_cf("172.71.202.166", "nonsense")) == "172.71.202.166"
 
 
