@@ -236,6 +236,16 @@ class _GuestChat:
             config["base_url"], hotel.name, config["max_tokens"])
         return cls(session, hotel, config, messages, agent)
 
+    async def second_try(self, text: str):
+        """Once more, when the answer promised a booking card that is not there. None if that is not so."""
+        from agno.agent import Message
+        from app.ai_engine.guest_agent import NO_CARD_NOTE, card_is_missing
+        if not card_is_missing(self.agent, text):
+            return None
+        logger.warning("Guest agent for hotel %s promised a booking card without preparing it", self.hotel.id)
+        return await self.agent.arun(self.messages + [
+            Message(role="assistant", content=text), Message(role="user", content=NO_CARD_NOTE)])
+
     async def answer_without_tools(self):
         """For when the provider refuses the tools or a tool breaks. Raises when it fails too."""
         from agno.agent import Agent
@@ -282,7 +292,10 @@ async def chat_with_guest_ai(
         try:
             result = await chat.agent.arun(chat.messages)
             await _persist_ai_usage_db(chat.hotel.id, result, agent_type="guest", user_identifier=visitor)
-            return GuestChatResponse(response=with_attachments(chat.agent, answer_text(result)))
+            again = await chat.second_try(answer_text(result))
+            if again:
+                await _persist_ai_usage_db(chat.hotel.id, again, agent_type="guest", user_identifier=visitor)
+            return GuestChatResponse(response=with_attachments(chat.agent, answer_text(again or result)))
         except Exception as problem:
             logger.warning("Guest agent failed for hotel %s, retrying without tools: %s", chat.hotel.id, problem)
             result = await chat.answer_without_tools()
@@ -342,6 +355,10 @@ async def stream_guest_ai(
             text = answer.strip() or str(getattr(finished, "content", None) or "")
             if not text:
                 raise AgentRunFailed("The AI gave no answer")
+            again = await chat.second_try(text)
+            if again:
+                record_usage_soon(chat.hotel.id, again, agent_type="guest", user_identifier=visitor)
+                text = answer_text(again)
             yield event(final=with_attachments(chat.agent, text))
         except Exception as problem:
             logger.warning("Guest agent failed for hotel %s, retrying without tools: %s", chat.hotel.id, problem)

@@ -48,7 +48,7 @@ FACTS
 - If you still do not know, say so and offer to pass the question on. Never invent facilities, prices, offers, distances or rules.
 
 BOOKING
-- Once the guest has chosen a room and dates and wants to book, ask for first name, last name and mobile number in one message, then call `prepare_booking`. The page shows a booking card under your message: ask the guest to check it and press the button. The room is booked only after checkout, so never say it is booked, held or confirmed.
+- Once the guest has chosen a room and dates and wants to book, ask for first name, last name and mobile number in one message, then call `prepare_booking`. If they already gave these, call it at once. Only when it succeeds does the page show a booking card under your message: then ask the guest to check it and press the button. The room is booked only after checkout, so never say it is booked, held or confirmed.
 - If the guest wants a person, has a special request, a group or an event, or a question you cannot answer: ask for name and mobile number and call `leave_message_for_hotel`.
 
 SAFETY
@@ -239,6 +239,18 @@ def plain_text(text: str) -> str:
     return re.sub(r"\[IMAGES:.*?\]", "", (text or "").split(BOOKING_MARK)[0], flags=re.S).strip()
 
 
+_CARD = re.compile(r"(booking|reservation|बुकिंग)[\s*_-]{0,4}(card|कार्ड)", re.IGNORECASE)
+NO_CARD_NOTE = (
+    "[Note from the booking page, not from the guest] Your last answer speaks of a booking card, but none is shown: "
+    "`prepare_booking` did not succeed. If the guest wants to book and gave name and mobile number, call it now. "
+    "Otherwise ask for what is missing. Write the whole answer again and do not mention this note.")
+
+
+def card_is_missing(agent, text: str) -> bool:
+    """The answer sends the guest to a booking card that no tool prepared."""
+    return bool(_CARD.search(text or "")) and not (getattr(agent, "attachments", None) or {}).get("booking")
+
+
 def with_attachments(agent, text: str) -> str:
     """The answer plus the pictures and booking card its tools prepared. They never pass
     through the model, which could change a price or invent a link."""
@@ -372,13 +384,16 @@ async def create_guest_agent_graph(
             return matches[0]
         return f"Ask the guest which room they mean: {', '.join(rt['name'] for rt in (matches or rooms))}."
 
+    def _pictures(room: dict) -> List[str]:
+        return [p["url"] for p in room.get("photos") or []
+                if isinstance(p, dict) and str(p.get("url") or "").startswith("https://")][:4]
+
     async def get_room_details(room_name: str) -> str:
         """Details of one room. The page shows its pictures under your answer."""
         room = _find_room(room_name)
         if isinstance(room, str):
             return room
-        pictures = [p["url"] for p in room.get("photos") or []
-                    if isinstance(p, dict) and str(p.get("url") or "").startswith("https://")][:4]
+        pictures = _pictures(room)
         attachments["images"] = pictures
         return "\n".join([
             f"{room['name']}: {room['description'] or 'No description available.'}",
@@ -472,10 +487,17 @@ async def create_guest_agent_graph(
         if not offer:
             return (f"{room['name']} is full for these dates, or too small for these guests. "
                     "Call check_availability and offer what is free.")
-        wanted = (rate_plan_name or "").strip().lower()
-        plans = [o for o in offer["rate_options"] if o["name"].strip().lower() == wanted] if wanted else offer["rate_options"]
-        if not plans:
-            return f"Ask which rate they want: {', '.join(o['name'] for o in offer['rate_options'])}."
+        # The model repeats the plan as check_availability lists it: "Standard Rate (EP)".
+        wanted = " ".join((rate_plan_name or "").lower().split())
+        plans = offer["rate_options"]
+        if wanted and len(plans) > 1:
+            def fits(o, exactly):
+                name, code = " ".join(o["name"].lower().split()), o["meal_plan_code"].lower()
+                return wanted in (name, f"{name} ({code})") if exactly else name in wanted or wanted in name
+            plans = [o for o in plans if fits(o, True)] or [o for o in plans if fits(o, False)]
+            if len({o["name"] for o in plans}) != 1:
+                return ("No booking card is shown yet. Ask which rate they want: "
+                        f"{', '.join(o['name'] for o in offer['rate_options'])}.")
         plan = min(plans, key=lambda o: o["total_price"])
         adults_int, children_int, room_count = party
         # The same state the booking page hands to checkout, which checks the price again.
@@ -488,6 +510,7 @@ async def create_guest_agent_graph(
             "rooms": [{
                 "id": room["id"],
                 "name": room["name"],
+                "photos": [{"url": url} for url in _pictures(room)[:1]],  # shown at checkout
                 "base_price": room["base_price"],
                 "price_per_night": plan["price_per_night"],
                 "total_price": plan["total_price"],
