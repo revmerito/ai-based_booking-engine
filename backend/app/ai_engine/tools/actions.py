@@ -29,6 +29,33 @@ def _role_allows_destructive(user) -> bool:
     return role in _DESTRUCTIVE_ALLOWED_ROLES
 
 
+async def find_room_type(session, hotel_id: str, name: str):
+    """(room, None) for the one room type meant by `name`, else (None, why not).
+
+    Never guesses: "Deluxe" must not change "Deluxe Suite" when both could match.
+    """
+    wanted = (name or "").strip().lower()
+    rooms = (await session.execute(select(RoomType).where(RoomType.hotel_id == hotel_id))).scalars().all()
+    exact = [r for r in rooms if r.name.strip().lower() == wanted]
+    matches = exact or [r for r in rooms if wanted and wanted in r.name.lower()]
+    if len(matches) == 1:
+        return matches[0], None
+    names = ", ".join(sorted(r.name for r in (matches or rooms))) or "none"
+    if matches:
+        return None, f"ERROR: '{name}' matches more than one room type ({names}). Ask which one."
+    return None, f"ERROR: Room '{name}' not found. Room types: {names}."
+
+
+def _clear_room_caches(hotel_id: str) -> None:
+    from app.ai_engine.guest_agent import invalidate_guest_agent_cache
+    from app.calendar import clear_availability_cache
+    from app.core.cache.cache import invalidate_cache
+    clear_availability_cache(hotel_id)
+    invalidate_cache(f"rooms:{hotel_id}:*")
+    invalidate_cache(f"room:{hotel_id}:*")
+    invalidate_guest_agent_cache(hotel_id)
+
+
 # Logic functions to be wrapped as @tool in agent.py
 
 
@@ -119,27 +146,22 @@ async def logic_update_room_price(session, user, room_name: str, new_price: floa
     if not _role_allows_destructive(user):
         return _PERMISSION_DENIED
     # SECURITY: Input validation
-    if new_price < 0:
-        return "ERROR: Price cannot be negative."
+    if not new_price > 0:  # also refuses NaN
+        return "ERROR: Price must be more than zero."
     if new_price > 1000000:
         return "ERROR: Price seems unreasonably high. Maximum allowed is 10,00,000."
     
-    query = select(RoomType).where(
-        RoomType.hotel_id == user.hotel_id,
-        RoomType.name.ilike(f"%{room_name}%")
-    )
-    result = await session.execute(query)
-    room = result.scalars().first()
-    
+    room, problem = await find_room_type(session, user.hotel_id, room_name)
     if not room:
-        return f"Room '{room_name}' not found."
+        return problem
     
     old_price = room.base_price
     room.base_price = new_price
     session.add(room)
     await session.commit()
     await session.refresh(room)
-    
+    _clear_room_caches(user.hotel_id)
+
     logger.info(f"Room price updated: {room.name} from {old_price} to {new_price} by hotel {user.hotel_id}")
     return f"SUCCESS: Updated {room.name} price from {old_price} to {new_price}."
 

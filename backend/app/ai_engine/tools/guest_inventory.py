@@ -1,7 +1,7 @@
 from typing import List, Dict, Any, Optional
 from datetime import date
 from sqlmodel import select, or_
-from app.rooms.room import RoomBlock, RoomType
+from app.rooms.room import RoomBlock
 from app.bookings.booking import Guest, Booking, BookingStatus
 
 async def logic_find_guest(session, user_id, query_str: str) -> List[Dict[str, Any]]:
@@ -45,13 +45,17 @@ async def logic_block_room(session, user_id, room_type_name: str, start_date: da
     """
     Logic to block a room type for maintenance.
     """
+    from app.ai_engine.tools.actions import _clear_room_caches, find_room_type
+    if end_date < start_date:
+        return "Error: The end date is before the start date."
+    if end_date < date.today():
+        return "Error: These dates are in the past."
+
     # 1. Find Room Type ID
-    rt_res = await session.execute(select(RoomType).where(RoomType.hotel_id == user_id, RoomType.name.ilike(f"%{room_type_name}%")))
-    room_type = rt_res.scalars().first()
-    
+    room_type, problem = await find_room_type(session, user_id, room_type_name)
     if not room_type:
-        return f"Error: Room Type '{room_type_name}' not found."
-        
+        return problem
+
     # 2. Create Block
     block = RoomBlock(
         hotel_id=user_id,
@@ -63,5 +67,6 @@ async def logic_block_room(session, user_id, room_type_name: str, start_date: da
     )
     session.add(block)
     await session.commit()
+    _clear_room_caches(user_id)
     
     return f"Success: Blocked 1 '{room_type.name}' from {start_date} to {end_date} for '{reason}'."

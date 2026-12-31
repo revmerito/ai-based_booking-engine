@@ -1,5 +1,6 @@
 import React, { useState, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useHotelPath } from '@/core/lib/hotelPath';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useHotelWebSocket } from '@/core/hooks/useHotelWebSocket';
 import { XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, BarChart, Bar } from 'recharts';
@@ -142,6 +143,7 @@ export const AnalyticsDashboard: React.FC = () => {
   const { tab } = useParams<{ tab?: string }>();
   const activeTab = TABS.some(t => t.value === tab) ? tab! : 'overview';
   const navigate = useNavigate();
+  const { to } = useHotelPath();
 
   // One request holds every tab, so the cards and all tabs always agree and
   // switching tabs is instant.
@@ -308,7 +310,7 @@ export const AnalyticsDashboard: React.FC = () => {
         )}
 
         {/* ── Tabs ──────────────────────────────────────────────────────── */}
-        <Tabs value={activeTab} onValueChange={(val) => navigate(`/analytics/${val}`)} className="space-y-6">
+        <Tabs value={activeTab} onValueChange={(val) => navigate(to(`/analytics/${val}`))} className="space-y-6">
           <TabsList className="bg-muted border border-border p-0.5 rounded-xl flex h-auto w-full justify-start gap-0.5 overflow-x-auto [scrollbar-width:none] sm:inline-flex sm:w-auto">
             {TABS.map(tab => (
               <TabsTrigger

@@ -12,6 +12,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { PageShell } from '@/components/layout/PageShell';
 import { useAuth } from '@/core/contexts/AuthContext';
+import { useNavigate } from 'react-router-dom';
 import { useToast } from '@/core/hooks/use-toast';
 import apiClient from '@/core/api/client';
 import { BookingsTab } from './channels/BookingsTab';
@@ -25,11 +26,11 @@ const SUBTITLE = 'One calendar for Booking.com, Airbnb, Agoda, Expedia and your 
 const ago = (value: string) => formatDistanceToNow(parseUtc(value), { addSuffix: true });
 
 export default function ChannelSettings() {
-    const { user, hotel, refreshHotel } = useAuth();
+    const { user, hotel } = useAuth();
     const { toast } = useToast();
     const queryClient = useQueryClient();
     const [busy, setBusy] = useState(false);
-    const [switchingId, setSwitchingId] = useState<string | null>(null);
+    const navigate = useNavigate();
     const [tab, setTab] = useState('channels');
     // Keyed by hotel, so one hotel's data never shows under another's name.
     const key = ['channel-manager', hotel?.id];
@@ -75,26 +76,15 @@ export default function ChannelSettings() {
     const setPreference = (preference: Partial<Pick<ChannelStatus, 'sales_paused' | 'add_tax'>>, success: string) =>
         run(() => apiClient.patch<ChannelStatus>('/channel-manager/preferences', preference), success);
 
-    const openProperty = async (hotelId: string) => {
-        setSwitchingId(hotelId);
-        try {
-            await apiClient.post(`/properties/switch/${hotelId}`, {});
-            await refreshHotel();
-            await queryClient.invalidateQueries();
-            setTab('channels');
-        } catch (e) {
-            toast({ variant: 'destructive', title: 'Could not open the property', description: errorMessage(e) });
-        } finally {
-            setSwitchingId(null);
-        }
-    };
+    // Opening another hotel is opening its address; HotelGate does the switch.
+    const openProperty = (hotelId: string) => navigate(`/${hotelId}/channel-settings`);
 
     // The current hotel's card follows its status, which refreshes more often.
     const shownProperties = properties.map((p) => (p.hotel_id === hotel?.id && status
         ? { ...p, state: status.state, last_synced_at: status.last_synced_at, needs_attention: status.needs_attention }
         : p));
     const propertyList = properties.length > 1 && (
-        <PropertyList properties={shownProperties} switchingId={switchingId} onOpen={openProperty} />
+        <PropertyList properties={shownProperties} onOpen={openProperty} />
     );
 
     if (!status) {

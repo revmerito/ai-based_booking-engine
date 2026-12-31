@@ -24,6 +24,7 @@ import { Hotel } from '@/core/types/api';
 
 import { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useHotelPath } from '@/core/lib/hotelPath';
 import { PromoManager } from './components/PromoManager';
 import { PropertyGallery } from './components/PropertyGallery';
 import { VideoUploader, MediaVideo } from '@/components/common/VideoUploader';
@@ -42,6 +43,7 @@ const TABS = ['hotel', 'team', 'notifications', 'promos', 'branding', 'email', '
 export function SettingsPage() {
   const { tab } = useParams<{ tab?: string }>();
   const navigate = useNavigate();
+  const { to } = useHotelPath();
   // An old or mistyped link opens the hotel profile, not an empty page.
   const activeTab = tab && TABS.includes(tab) ? tab : 'hotel';
 
@@ -173,7 +175,7 @@ export function SettingsPage() {
       subtitle="Manage your hotel profile and preferences"
     >
 
-      <Tabs value={activeTab} onValueChange={(val) => navigate('/settings/' + val)} orientation="vertical" className="flex flex-col md:flex-row gap-6">
+      <Tabs value={activeTab} onValueChange={(val) => navigate(to('/settings/' + val))} orientation="vertical" className="flex flex-col md:flex-row gap-6">
         <TabsList className="flex flex-row md:flex-col h-auto md:w-64 justify-start items-stretch gap-1 bg-muted/30 p-2 rounded-xl border">
           <TabsTrigger 
             value="hotel" 

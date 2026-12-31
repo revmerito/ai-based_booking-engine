@@ -6,7 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/com
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { useToast } from "@/components/ui/use-toast";
-import { apiClient, ApiClientError, tokenStorage } from "@/core/api/client";
+import { apiClient, ApiClientError, getHeaders, noticeOtherHotel } from "@/core/api/client";
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { useSearchParams } from 'react-router-dom';
@@ -460,7 +460,6 @@ const AgentPage = () => {
         setActiveToolName('');
 
         try {
-            const token = tokenStorage.getAccessToken();
             const baseUrl = (() => {
                 const h = window.location.hostname;
                 if (h.includes('staybooker.ai') || h.includes('pages.dev')) return 'https://api.staybooker.ai/api/v1';
@@ -470,14 +469,15 @@ const AgentPage = () => {
 
             const res = await fetch(`${baseUrl}/agent/chat/stream`, {
                 method: 'POST',
-                headers: {
-                    'Content-Type': 'application/json',
-                    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-                },
+                headers: getHeaders(),
                 body: JSON.stringify({ message: userMessage, session_id: activeSessionId }),
             });
 
-            if (!res.ok || !res.body) throw new Error(`Server error ${res.status}`);
+            if (!res.ok || !res.body) {
+                const detail = (await res.json().catch(() => null))?.detail;
+                noticeOtherHotel(res.status, detail);
+                throw new Error(typeof detail === 'string' ? detail : `Server error ${res.status}`);
+            }
 
             const reader = res.body.getReader();
             const decoder = new TextDecoder();
@@ -765,7 +765,11 @@ const AgentPage = () => {
                                                             <div className="prose dark:prose-invert max-w-none text-sm break-words">
                                                                 <ReactMarkdown
                                                                     remarkPlugins={[remarkGfm]}
+                                                                    // Answers can quote guests and web pages. A picture in
+                                                                    // them would load by itself and could send hotel data out.
+                                                                    disallowedElements={['img']}
                                                                     components={{
+                                                                        a: ({ node, ...props }) => <a className="underline" {...props} target="_blank" rel="noopener noreferrer nofollow" />,
                                                                         p: ({ node, ...props }) => <p className="mb-2 last:mb-0 leading-relaxed" {...props} />,
                                                                         ul: ({ node, ...props }) => <ul className="list-disc ml-4 mb-2 space-y-1" {...props} />,
                                                                         ol: ({ node, ...props }) => <ol className="list-decimal ml-4 mb-2 space-y-1" {...props} />,

@@ -1,6 +1,7 @@
 /** The first screen of Analytics: how am I doing, what should I do, what is coming. */
 import React from 'react';
 import { Link } from 'react-router-dom';
+import { useHotelPath } from '@/core/lib/hotelPath';
 import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts';
 import { ArrowDown, ArrowRight, ArrowUp, CheckCircle2 } from 'lucide-react';
 import { useAuth } from '@/core/contexts/AuthContext';
@@ -53,6 +54,7 @@ const Figure: React.FC<{
 );
 
 export const Overview: React.FC<{ data: OverviewData; days: number }> = ({ data, days }) => {
+  const { to } = useHotelPath();
   const { money, shortMoney } = useMoney();
   const { user, hotel } = useAuth();
   const advice = getAdvice(data, days);
@@ -90,7 +92,7 @@ export const Overview: React.FC<{ data: OverviewData; days: number }> = ({ data,
                     </div>
                   </div>
                   {canOpenPath(user, hotel, a.to) && (
-                    <Link to={a.to} className="ml-9 inline-flex shrink-0 items-center gap-1 self-start rounded-lg border border-border px-3 py-2 text-sm font-semibold text-foreground hover:bg-muted sm:ml-0 sm:self-center">
+                    <Link to={to(a.to)} className="ml-9 inline-flex shrink-0 items-center gap-1 self-start rounded-lg border border-border px-3 py-2 text-sm font-semibold text-foreground hover:bg-muted sm:ml-0 sm:self-center">
                       {a.action} <ArrowRight className="h-4 w-4" aria-hidden />
                     </Link>
                   )}

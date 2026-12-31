@@ -15,11 +15,13 @@ import { Input } from "@/components/ui/input";
 import { Select, SelectTrigger, SelectValue, SelectContent, SelectItem } from "@/components/ui/select";
 import { cn } from '@/core/lib/utils';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useHotelPath } from '@/core/lib/hotelPath';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 
 export default function AdminDashboard() {
     const { section = 'overview' } = useParams<{ section?: string }>();
     const navigate = useNavigate();
+    const { to } = useHotelPath();
     const queryClient = useQueryClient();
 
     const [isSubDialogOpen, setIsSubDialogOpen] = useState(false);
@@ -169,7 +171,7 @@ export default function AdminDashboard() {
                 </div>
             </div>
 
-            <Tabs value={section} onValueChange={(val) => navigate(`/admin/${val}`)} className="space-y-8">
+            <Tabs value={section} onValueChange={(val) => navigate(to(`/admin/${val}`))} className="space-y-8">
                 <div className="sticky top-6 z-40 flex justify-center">
                     <TabsList className="h-16 p-2 bg-background/60 backdrop-blur-2xl border border-indigo-100/50 rounded-[24px] shadow-xl">
                         <TabsTrigger value="overview" className="rounded-2xl px-8 font-black uppercase tracking-widest text-[10px] data-[state=active]:bg-indigo-600 data-[state=active]:text-white data-[state=active]:shadow-lg transition-all">Overview</TabsTrigger>

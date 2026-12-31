@@ -21,7 +21,7 @@ from app.ai_engine.tools.weather import get_weather_forecast
 from app.ai_engine.tools.events import get_local_events
 from app.ai_engine.tools.reporting import generate_pdf_report
 
-from app.ai_engine.tools.actions import logic_update_room_price, logic_create_promo_code, logic_cancel_booking
+from app.ai_engine.tools.actions import logic_update_room_price, logic_create_promo_code, logic_cancel_booking, find_room_type
 from app.ai_engine.tools.analytics import (
     logic_get_revenue_trend,
     logic_get_occupancy_trend,
@@ -42,6 +42,16 @@ import re
 # selector) but never defined, so any non-empty hotelier query raised a
 # NameError and the assistant 500'd on every message. Define it once here.
 logger = logging.getLogger(__name__)
+
+
+def chat_owner(user) -> str:
+    """Whose chat this is: this login in this hotel.
+
+    A login can work in several hotels. Chats, memories and paused actions are
+    stored under this key, so "Proceed" on a price change asked for in one hotel
+    can never run in another after switching.
+    """
+    return f"{user.id}:{user.hotel_id}"
 
 
 def _has_cancel_intent(query: str) -> bool:
@@ -158,7 +168,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
 
     # --- TOOLS ---
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_dashboard_stats(days: int = 30) -> Dict[str, Any]:
         """
         Get consolidated dashboard stats (Revenue, Occupancy, Bookings) for the last N days.
@@ -471,9 +481,11 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
             summary += f"- **{p['guest_name']}** ({p['dates']}). Amt: ₹{p['amount']}. Src: {p['source']}\n"
         return summary
 
+    @tool(requires_confirmation=True)
     async def create_quick_booking(guest_name: str, guest_email: str, room_type_name: str, check_in_str: str, nights: int = 1) -> str:
         """
-        Creates a quick booking for a guest.
+        Creates a quick booking for a guest. The system will require the
+        hotelier's explicit confirmation before it runs.
         Format dates as YYYY-MM-DD.
         Example: "Book a Deluxe room for Amit (amit@email.com) for 2 nights starting 2026-05-10"
         """
@@ -481,16 +493,16 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
             from datetime import date, timedelta, datetime
             import uuid
             start_date = date.fromisoformat(check_in_str)
+            if start_date < date.today():
+                return "Error: The check-in date is in the past."
+            if not 1 <= nights <= 90:
+                return "Error: Nights must be between 1 and 90."
             end_date = start_date + timedelta(days=nights)
 
             # 1. Find Room Type
-            rt_res = await session.execute(select(RoomType).where(
-                RoomType.hotel_id == user.hotel_id,
-                RoomType.name.ilike(f"%{room_type_name}%")
-            ))
-            room_type = rt_res.scalars().first()
+            room_type, problem = await find_room_type(session, user.hotel_id, room_type_name)
             if not room_type:
-                return f"Error: Room type '{room_type_name}' not found."
+                return problem
 
             # 2. Find/Create Guest
             from app.bookings.guest_lookup import find_guest
@@ -540,7 +552,9 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
             return f"✅ Booking Created Successfully! Number: **{booking_num}**. Status: Pending Approval."
 
         except Exception as e:
-            return f"❌ Failed to create booking: {str(e)}"
+            await session.rollback()
+            logger.error("create_quick_booking failed: %s", e, exc_info=True)
+            return "❌ Failed to create the booking. Nothing was saved."
 
     async def check_availability_matrix(start_date_str: str, end_date_str: str) -> str:
         """
@@ -632,7 +646,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
 
     # --- ADVANCED ANALYTICS TOOLS ---
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_revenue_trend(days: int = 30) -> str:
         """
         Get daily revenue trend for the last N days as a chart.
@@ -640,7 +654,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         """
         return await logic_get_revenue_trend(session, user.hotel_id, days)
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_occupancy_trend(days: int = 30) -> str:
         """
         Get daily occupancy percentage trend for the last N days as a chart.
@@ -648,7 +662,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         """
         return await logic_get_occupancy_trend(session, user.hotel_id, days)
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_booking_source_breakdown(days: int = 30) -> str:
         """
         Get breakdown of bookings by source (OTA, direct, walk-in, etc.) as a pie chart.
@@ -656,7 +670,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         """
         return await logic_get_booking_source_breakdown(session, user.hotel_id, days)
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_room_performance(days: int = 30) -> str:
         """
         Get revenue and booking count per room type as a bar chart.
@@ -664,7 +678,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         """
         return await logic_get_room_performance(session, user.hotel_id, days)
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_revpar_analysis(days: int = 30) -> str:
         """
         Calculate RevPAR (Revenue per Available Room), ADR (Average Daily Rate),
@@ -673,7 +687,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         """
         return await logic_get_revpar(session, user.hotel_id, days)
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_revenue_forecast(forecast_days: int = 30) -> str:
         """
         Forecast revenue for the next N days based on historical day-of-week patterns.
@@ -681,7 +695,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         """
         return await logic_get_revenue_forecast(session, user.hotel_id, forecast_days)
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_smart_alerts() -> str:
         """
         Get proactive operational alerts: low occupancy windows, high demand periods,
@@ -690,7 +704,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         """
         return await logic_get_smart_alerts(session, user.hotel_id)
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_vip_guests(limit: int = 10) -> str:
         """
         Get top guests ranked by total lifetime spend, with visit count and tier labels.
@@ -698,7 +712,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         """
         return await logic_get_vip_guests(session, user.hotel_id, limit)
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_at_risk_bookings() -> str:
         """
         Identify bookings that are at risk: imminent check-ins still pending,
@@ -707,7 +721,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         """
         return await logic_get_at_risk_bookings(session, user.hotel_id)
 
-    @cached_tool(ttl=300)
+    @cached_tool(user.hotel_id)
     async def get_upsell_opportunities() -> str:
         """
         Find current in-house or upcoming guests who could be upgraded to a higher room category.
@@ -1015,7 +1029,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         model=llm_model,
         tools=finance_tools,
         instructions="You are a hotel finance specialist. Always use tables/charts for revenue data. Never start responses with 'Let me check/fetch/search' — jump directly to the result." + CURRENCY_RULE,
-        user_id=str(user.id),
+        user_id=chat_owner(user),
         **agent_caps,
     )
 
@@ -1034,7 +1048,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
             "Never start responses with 'Let me check/fetch/search' — jump directly to the result."
             + CURRENCY_RULE
         ),
-        user_id=str(user.id),
+        user_id=chat_owner(user),
         **agent_caps,
     )
 
@@ -1051,7 +1065,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
             "Never start responses with 'Let me check/fetch/search' — jump directly to the result."
             + CURRENCY_RULE
         ),
-        user_id=str(user.id),
+        user_id=chat_owner(user),
         **agent_caps,
     )
 
@@ -1061,7 +1075,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         model=llm_model,
         tools=general_tools,
         instructions="You are a general assistant." + CURRENCY_RULE,
-        user_id=str(user.id),
+        user_id=chat_owner(user),
         **agent_caps,
     )
 
@@ -1091,6 +1105,6 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         ) + "\n\nROUTE INSTRUCTIONS:\n- Route financial/revenue/payment questions to the Finance Agent.\n- Route reservation/booking/availability questions to the Booking Agent.\n- Route operations/arrivals/inventory/alerts to the Operations Agent.\n- Route weather/events/reports/general queries to the General Assistant.",
         markdown=True,
         show_members_responses=False,
-        user_id=str(user.id),
+        user_id=chat_owner(user),
     )
     return hotel_team

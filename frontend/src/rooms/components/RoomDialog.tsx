@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useHotelPath } from '@/core/lib/hotelPath';
 import { useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { zodResolver } from '@hookform/resolvers/zod';
@@ -95,6 +96,7 @@ interface RoomDialogProps {
 export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomDialogProps) {
     const { symbol } = useMoney();
     const navigate = useNavigate();
+    const { to } = useHotelPath();
     const { toast } = useToast();
     const isEditing = !!initialData;
     const [activeTab, setActiveTab] = useState('basic');
@@ -755,7 +757,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                             {availableAmenities.filter(a => a.scope === 'room').length === 0 && (
                                                 <div className="text-center py-12 bg-muted/30 rounded-2xl border border-dashed border-border">
                                                     <p className="text-sm text-muted-foreground font-medium">No amenities available.</p>
-                                                    <Button variant="link" className="text-indigo-600 font-bold" onClick={() => navigate('/addons')}>Add Amenities</Button>
+                                                    <Button variant="link" className="text-indigo-600 font-bold" onClick={() => navigate(to('/addons'))}>Add Amenities</Button>
                                                 </div>
                                             )}
                                             <FormMessage />
@@ -777,7 +779,7 @@ export function RoomDialog({ open, onOpenChange, onSuccess, initialData }: RoomD
                                     {ratePlans.length === 0 ? (
                                         <div className="text-center py-12 bg-muted/30 rounded-2xl border border-dashed border-border">
                                             <p className="text-sm text-muted-foreground font-medium">No rate plans found.</p>
-                                            <Button type="button" variant="link" className="text-indigo-600 font-bold" onClick={() => navigate('/finance/rates')}>
+                                            <Button type="button" variant="link" className="text-indigo-600 font-bold" onClick={() => navigate(to('/rates'))}>
                                                 Manage Rate Plans
                                             </Button>
                                         </div>

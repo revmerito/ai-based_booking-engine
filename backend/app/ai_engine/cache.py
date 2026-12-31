@@ -8,9 +8,11 @@ from app.core.cache.redis_client import redis_client
 
 logger = logging.getLogger(__name__)
 
-def cached_tool(ttl: int = 300):
+def cached_tool(hotel_id: str, ttl: int = 300):
     """
     A robust caching decorator for AI tools.
+    hotel_id is part of the key: the tools read it from a closure, so without it
+    one hotel would be shown another hotel's cached revenue and guests.
     Uses the existing RedisClient which has an in-memory fallback.
     """
     def decorator(func: Callable):
@@ -25,12 +27,12 @@ def cached_tool(ttl: int = 300):
                 key_kwargs = [f"{k}={v}" for k, v in kwargs.items()]
                 
                 # Combine them
-                key_str = f"tool:{func.__name__}:{'-'.join(key_args)}:{'-'.join(key_kwargs)}"
+                key_str = f"tool:{hotel_id}:{func.__name__}:{'-'.join(key_args)}:{'-'.join(key_kwargs)}"
                 
                 # Hash it to keep it clean
                 import hashlib
                 key_hash = hashlib.md5(key_str.encode()).hexdigest()
-                cache_key = f"agno:cache:{func.__name__}:{key_hash}"
+                cache_key = f"agno:cache:{hotel_id}:{func.__name__}:{key_hash}"
                 
                 cached_val = redis_client.get_value(cache_key)
                 if cached_val:

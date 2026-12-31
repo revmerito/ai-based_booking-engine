@@ -2,7 +2,7 @@
 import React, { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { User, Hotel, LoginRequest } from '@/core/types/api';
 import { authApi } from '@/core/api/auth';
-import { apiClient, tokenStorage } from '@/core/api/client';
+import { apiClient, setTabHotel, tokenStorage } from '@/core/api/client';
 import { endImpersonation, impersonationToken } from '@/core/api/impersonation';
 import { supabase } from '@/core/lib/supabase';
 import { useToast } from '@/core/hooks/use-toast';
@@ -16,7 +16,8 @@ interface AuthContextType {
   logout: () => Promise<void>;
   setHotel: (hotel: Hotel) => void;
   setUser: (user: User | null) => void;
-  refreshHotel: () => Promise<void>;
+  /** False when the login or hotel could not be loaded. */
+  refreshHotel: () => Promise<boolean>;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -24,7 +25,12 @@ const AuthContext = createContext<AuthContextType | undefined>(undefined);
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const { toast } = useToast();
   const [user, setUser] = useState<User | null>(null);
-  const [hotel, setHotel] = useState<Hotel | null>(null);
+  const [hotel, setHotelState] = useState<Hotel | null>(null);
+  // Every request names this tab's hotel, from the first render that shows it.
+  const setHotel = useCallback((next: Hotel | null) => {
+    setTabHotel(next?.id);
+    setHotelState(next);
+  }, []);
   const [isLoading, setIsLoading] = useState(true);
 
   // Check for existing session on mount
@@ -173,7 +179,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser((prev) => prev ? { ...prev, is_active: false } : null);
     };
     const handleHotelDeactivated = () => {
-      setHotel((prev) => prev ? { ...prev, is_active: false } : null);
+      setHotelState((prev) => prev ? { ...prev, is_active: false } : null);
     };
 
     window.addEventListener('user-deactivated', handleUserDeactivated);
@@ -251,8 +257,9 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       setUser(currentUser);
       const hotelData = await apiClient.get<Hotel>('/hotels/me');
       setHotel(hotelData);
+      return true;
     } catch {
-      // silently fail
+      return false;
     }
   }, []);
 

@@ -8,12 +8,11 @@ import { parseUtc, type PropertyStatus } from './types';
 
 interface Props {
     properties: PropertyStatus[];
-    switchingId: string | null;
     onOpen: (hotelId: string) => void;
 }
 
 /** Every hotel of a multi-property owner, with its channel health. */
-export function PropertyList({ properties, switchingId, onOpen }: Props) {
+export function PropertyList({ properties, onOpen }: Props) {
     const live = properties.filter((p) => p.state === 'live').length;
     return (
         <Card>
@@ -58,10 +57,9 @@ export function PropertyList({ properties, switchingId, onOpen }: Props) {
                                 <span className="font-medium text-foreground">Viewing</span>
                             ) : (
                                 <Button
-                                    size="sm" variant="outline" disabled={!!switchingId}
+                                    size="sm" variant="outline"
                                     onClick={() => onOpen(property.hotel_id)}
                                 >
-                                    {switchingId === property.hotel_id && <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />}
                                     {property.state === 'off' ? 'Set up' : 'Open'}
                                 </Button>
                             )}

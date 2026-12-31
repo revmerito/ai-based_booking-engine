@@ -75,6 +75,39 @@ const queryClient = new QueryClient({
 
 import { isSuperAdminSubdomain } from "@/core/utils/subdomain";
 
+// Dashboard pages, relative to the hotel in the address: /hibiscus/rooms
+const dashboardPages = (
+  <>
+    <Route path="dashboard" element={<DashboardPage />} />
+    <Route path="rooms" element={<RoomsPage />} />
+    <Route path="rates" element={<RatesPage />} />
+    <Route path="rate-shopper" element={<RateShopperPage />} />
+    <Route path="availability" element={<AvailabilityPage />} />
+    <Route path="analytics" element={<AnalyticsDashboard />} />
+    <Route path="analytics/:tab" element={<AnalyticsDashboard />} />
+    <Route path="reports" element={<HotelReport />} />
+    <Route path="bookings" element={<BookingsPage />} />
+    <Route path="guests" element={<GuestsPage />} />
+    <Route path="payments" element={<PaymentsPage />} />
+    <Route path="addons" element={<AddonsPage />} />
+    <Route path="taxes" element={<TaxesPage />} />
+    <Route path="channel-settings" element={<ChannelSettings />} />
+    <Route path="settings" element={<SettingsPage />} />
+    <Route path="settings/:tab" element={<SettingsPage />} />
+    <Route path="integration" element={<IntegrationPage />} />
+    <Route path="integration/:tab" element={<IntegrationPage />} />
+    <Route path="admin" element={<AdminDashboard />} />
+    <Route path="admin/:section" element={<AdminDashboard />} />
+    <Route path="reviews" element={<GoogleReviewsPage />} />
+    <Route path="loyalty" element={<LoyaltyProgramPage />} />
+    <Route path="revenue/pricing" element={<DynamicPricingPage />} />
+    <Route path="revenue/recovery" element={<GuestRecoveryPage />} />
+    <Route path="agent" element={<AgentPage />} />
+    <Route path="settings/profile" element={<ProfilePage />} />
+    <Route path="chain/dashboard" element={<ChainDashboard />} />
+  </>
+);
+
 const App = () => {
   const isSuperAdmin = isSuperAdminSubdomain();
 
@@ -111,37 +144,13 @@ const App = () => {
                 ) : (
                   <>
                     {/* Protected Dashboard Routes */}
-                    <Route element={<DashboardLayout />}>
-                      <Route path="/dashboard" element={<DashboardPage />} />
-                      <Route path="/rooms" element={<RoomsPage />} />
-                      <Route path="/rates" element={<RatesPage />} />
-                      <Route path="/rate-shopper" element={<RateShopperPage />} />
-                      <Route path="/availability" element={<AvailabilityPage />} />
-                      <Route path="/analytics" element={<AnalyticsDashboard />} />
-                      <Route path="/analytics/:tab" element={<AnalyticsDashboard />} />
-                      <Route path="/reports" element={<HotelReport />} />
-                      <Route path="/bookings" element={<BookingsPage />} />
-                      <Route path="/guests" element={<GuestsPage />} />
-                      <Route path="/payments" element={<PaymentsPage />} />
-                      <Route path="/addons" element={<AddonsPage />} />
-                      <Route path="/taxes" element={<TaxesPage />} />
-                      <Route path="/channel-settings" element={<ChannelSettings />} />
-                      <Route path="/settings" element={<SettingsPage />} />
-                      <Route path="/settings/:tab" element={<SettingsPage />} />
-                      <Route path="/integration" element={<IntegrationPage />} />
-                      <Route path="/integration/:tab" element={<IntegrationPage />} />
-                      <Route path="/admin" element={<AdminDashboard />} />
-                      <Route path="/admin/:section" element={<AdminDashboard />} />
-                      <Route path="/reviews" element={<GoogleReviewsPage />} />
-                      <Route path="/loyalty" element={<LoyaltyProgramPage />} />
-                      <Route path="/revenue/pricing" element={<DynamicPricingPage />} />
-                      <Route path="/revenue/recovery" element={<GuestRecoveryPage />} />
-                      <Route path="/agent" element={<AgentPage />} />
-                      <Route path="/settings/profile" element={<ProfilePage />} />
-                      <Route path="/chain/dashboard" element={<ChainDashboard />} />
-                    
-                    {/* Note: /superadmin is only available on the admin subdomain above */}
-                  </Route>
+                    {/* Links from before hotels were part of the address; the layout
+                        forwards them. First, so /settings/taxes is never a hotel. */}
+                    <Route element={<DashboardLayout />}>{dashboardPages}</Route>
+                    <Route path="/:hotelSlug" element={<DashboardLayout />}>
+                      <Route index element={<Navigate to="dashboard" replace />} />
+                      {dashboardPages}
+                    </Route>
 
                     {/* Public Booking Engine Routes */}
                     <Route path="/book/:hotelSlug" element={<PublicBookingLayout />}>

@@ -2,6 +2,7 @@
 import { useCallback } from 'react';
 import { AlertTriangle, Phone } from 'lucide-react';
 import { Link } from 'react-router-dom';
+import { useHotelPath } from '@/core/lib/hotelPath';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useHotelWebSocket } from '@/core/hooks/useHotelWebSocket';
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert';
@@ -147,6 +148,7 @@ export function DashboardPage() {
   });
 
   const pending = stats?.pending_bookings ?? 0;
+  const { to } = useHotelPath();
   const seesBookings = canOpenPath(user, hotel, '/bookings');
   // One guest can arrive and leave today (day use): count the balance once.
   const toCollect = today && [...new Map([...today.arrivals, ...today.departures].map(s => [s.id, s.balance])).values()]
@@ -171,7 +173,7 @@ export function DashboardPage() {
         <Alert className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/30 dark:text-amber-200">
           <AlertDescription className="flex flex-wrap items-center justify-between gap-3">
             <span className="font-semibold">{pending} booking{pending === 1 ? ' is' : 's are'} waiting for you to confirm</span>
-            <Button size="sm" asChild><Link to="/bookings?status=pending">Review</Link></Button>
+            <Button size="sm" asChild><Link to={to('/bookings?status=pending')}>Review</Link></Button>
           </AlertDescription>
         </Alert>
       )}
@@ -204,7 +206,7 @@ export function DashboardPage() {
             <CardTitle className="text-base font-bold">Latest bookings</CardTitle>
             {stats && <CardDescription>{money(stats.today_revenue)} booked today</CardDescription>}
           </div>
-          {seesBookings && <Button variant="outline" size="sm" asChild><Link to="/bookings">View all</Link></Button>}
+          {seesBookings && <Button variant="outline" size="sm" asChild><Link to={to('/bookings')}>View all</Link></Button>}
         </CardHeader>
         <CardContent className="p-0">
           {!recentBookings ? <div className="p-5"><Skeleton className="h-12 w-full" /></div>

@@ -173,6 +173,27 @@ def locked_module_for(hotel, path: str, method: str):
     return None
 
 
+# Reads that tell a dashboard tab which hotel is open, and the switch itself.
+_ANY_HOTEL_PATHS = ("/api/v1/properties", "/api/v1/users/me")
+OTHER_HOTEL_OPEN = "Another hotel is open in this login"
+
+
+def check_tab_hotel(request: Request, user: User) -> None:
+    """Refuse a request from a dashboard tab that shows another hotel.
+
+    The open hotel belongs to the login, not to the tab. After switching in a
+    second tab, the first one would otherwise save into the wrong hotel. The
+    header can only refuse; it never grants access to a hotel.
+    """
+    tab_hotel = request.headers.get("x-hotel-id")
+    path = request.url.path
+    if not tab_hotel or tab_hotel == user.hotel_id or path.startswith(_ANY_HOTEL_PATHS):
+        return
+    if request.method == "GET" and path == "/api/v1/hotels/me":
+        return
+    raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=OTHER_HOTEL_OPEN)
+
+
 async def get_current_active_user(
     current_user: Annotated[User, Depends(get_current_user)],
     token: Annotated[str, Depends(oauth2_scheme)],
@@ -183,6 +204,7 @@ async def get_current_active_user(
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="User is deactivated")
     if current_user.hotel and not current_user.hotel.is_active:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Hotel is deactivated")
+    check_tab_hotel(request, current_user)
     role = current_user.role.value if hasattr(current_user.role, "value") else str(current_user.role)
     if role != "SUPER_ADMIN" and locked_module_for(current_user.hotel, request.url.path, request.method):
         raise HTTPException(

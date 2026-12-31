@@ -1,4 +1,4 @@
-import { Bell, ChevronDown, Menu, Search, HelpCircle, Mail, Phone, MessageSquare, Building2, ShieldCheck, Zap, Globe, Sparkles, User, Settings as SettingsIcon, LogOut, Moon, Sun, Loader2 } from 'lucide-react';
+import { Bell, ChevronDown, Menu, Search, HelpCircle, Mail, Phone, MessageSquare, Building2, ShieldCheck, Zap, Globe, Sparkles, User, Settings as SettingsIcon, LogOut, Moon, Sun } from 'lucide-react';
 import { useAuth } from '@/core/contexts/AuthContext';
 import { SidebarTrigger } from '@/components/ui/sidebar';
 import { Button } from '@/components/ui/button';
@@ -19,7 +19,7 @@ import {
   DialogDescription,
 } from '@/components/ui/dialog';
 import React, { useState } from 'react';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { useQuery } from '@tanstack/react-query';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
 import { Badge } from '@/components/ui/badge';
 import { useNavigate } from 'react-router-dom';
@@ -28,11 +28,12 @@ import { ChatWidget } from '@/guest_booking/components/support/ChatWidget';
 import { cn } from '@/core/lib/utils';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { apiClient } from '@/core/api/client';
-import { useToast } from '@/core/hooks/use-toast';
+import { hotelLink, useHotelPath } from '@/core/lib/hotelPath';
 
 interface Property {
   id: string;
   name: string;
+  slug: string;
   is_current: boolean;
 }
 
@@ -49,13 +50,11 @@ function HotelMark({ logo }: { logo?: string }) {
 }
 
 export function AppHeader() {
-  const { user, hotel, logout, refreshHotel } = useAuth();
+  const { user, hotel, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const queryClient = useQueryClient();
-  const { toast } = useToast();
   const [isHelpOpen, setIsHelpOpen] = React.useState(false);
   const [isChatOpen, setIsChatOpen] = React.useState(false);
-  const [switchingId, setSwitchingId] = React.useState<string | null>(null);
+  const { to } = useHotelPath();
   const navigate = useNavigate();
 
   const { data: properties = [] } = useQuery<Property[]>({
@@ -65,29 +64,9 @@ export function AppHeader() {
     staleTime: 1000 * 60 * 5,
   });
 
-  const handleSwitchProperty = async (hotelId: string, hotelName: string) => {
-    if (switchingId) return;
-    const target = properties.find(p => p.id === hotelId);
-    if (target?.is_current) return;
-
-    setSwitchingId(hotelId);
-    try {
-      await apiClient.post(`/properties/switch/${hotelId}`, {});
-      // Refresh user + hotel context without a full page reload
-      await refreshHotel();
-      // Drop the old property's data (not just mark it stale) and load the new one's
-      await queryClient.resetQueries();
-      navigate('/dashboard');
-    } catch (error) {
-      setSwitchingId(null);
-      toast({
-        variant: 'destructive',
-        title: 'Could not switch property',
-        description: `Failed to switch to ${hotelName}. Please try again.`,
-      });
-    } finally {
-      setSwitchingId(null);
-    }
+  // Opening another hotel is opening its address; HotelGate does the switch.
+  const openProperty = (property: Property) => {
+    if (!property.is_current) navigate(hotelLink(property, '/dashboard'));
   };
 
   const userInitials = user?.name
@@ -97,8 +76,6 @@ export function AppHeader() {
     .toUpperCase()
     .slice(0, 2) || 'U';
 
-  const switchingHotelName = switchingId ? properties.find(p => p.id === switchingId)?.name : null;
-
   // Single properties get a plain hotel name; chains (or multi-property owners)
   // get the property switcher. Adding properties is done by Staybooker staff.
   const isSuperAdmin = user?.role === 'SUPER_ADMIN';
@@ -107,17 +84,6 @@ export function AppHeader() {
 
   return (
     <>
-    {switchingId && (
-      <div className="fixed inset-0 z-[200] bg-background/85 backdrop-blur-sm flex items-center justify-center">
-        <div className="flex flex-col items-center gap-3 px-8 py-6 bg-card rounded-2xl border border-border shadow-xl">
-          <Loader2 className="h-8 w-8 animate-spin text-indigo-600" />
-          <p className="text-sm font-semibold text-foreground">
-            Switching to {switchingHotelName || 'property'}...
-          </p>
-          <p className="text-xs text-muted-foreground">Loading fresh data</p>
-        </div>
-      </div>
-    )}
     <header className="sticky top-0 z-40 flex h-14 items-center gap-3 bg-background dark:bg-slate-900 px-6 border-b border-border dark:border-slate-800">
 
       {/* Sidebar Trigger */}
@@ -151,17 +117,14 @@ export function AppHeader() {
 
           <div className="max-h-[300px] overflow-y-auto space-y-0.5 my-1">
             {properties.map(p => {
-              const isThisSwitching = switchingId === p.id;
               return (
                 <DropdownMenuItem
                   key={p.id}
-                  disabled={!!switchingId}
                   className={cn(
                     "flex items-center gap-3 p-2.5 rounded-lg cursor-pointer transition-all",
                     p.is_current ? "bg-indigo-50 text-indigo-700" : "hover:bg-muted/30 text-muted-foreground",
-                    switchingId && !isThisSwitching && "opacity-50",
                   )}
-                  onSelect={(e) => { e.preventDefault(); handleSwitchProperty(p.id, p.name); }}
+                  onSelect={() => openProperty(p)}
                 >
                   <div className={cn(
                       "h-7 w-7 rounded-md flex items-center justify-center font-bold text-xs",
@@ -173,7 +136,6 @@ export function AppHeader() {
                       <span className="font-semibold text-sm">{p.name}</span>
                       {p.is_current && <span className="text-[9px] font-bold uppercase text-indigo-500">Current</span>}
                   </div>
-                  {isThisSwitching && <Loader2 className="h-4 w-4 animate-spin text-indigo-600" />}
                 </DropdownMenuItem>
               );
             })}
@@ -234,10 +196,10 @@ export function AppHeader() {
           <DropdownMenuContent align="end" className="w-56 p-1.5 rounded-xl border-border shadow-xl bg-popover">
             <DropdownMenuLabel className="px-3 py-2 text-xs font-bold text-muted-foreground uppercase tracking-wider">Account</DropdownMenuLabel>
             <DropdownMenuSeparator className="bg-muted" />
-            <DropdownMenuItem className="p-2.5 rounded-lg cursor-pointer hover:bg-muted/30 text-foreground font-semibold text-sm gap-2.5" onSelect={() => navigate('/settings/profile')}>
+            <DropdownMenuItem className="p-2.5 rounded-lg cursor-pointer hover:bg-muted/30 text-foreground font-semibold text-sm gap-2.5" onSelect={() => navigate(to('/settings/profile'))}>
               <User className="h-4 w-4 text-muted-foreground" /> My Profile
             </DropdownMenuItem>
-            <DropdownMenuItem className="p-2.5 rounded-lg cursor-pointer hover:bg-muted/30 text-foreground font-semibold text-sm gap-2.5" onSelect={() => navigate('/settings?tab=notifications')}>
+            <DropdownMenuItem className="p-2.5 rounded-lg cursor-pointer hover:bg-muted/30 text-foreground font-semibold text-sm gap-2.5" onSelect={() => navigate(to('/settings?tab=notifications'))}>
               <Bell className="h-4 w-4 text-muted-foreground" /> Notifications
             </DropdownMenuItem>
             <DropdownMenuItem className="p-2.5 rounded-lg cursor-pointer hover:bg-muted/30 text-foreground font-semibold text-sm gap-2.5" onSelect={() => setIsHelpOpen(true)}>
