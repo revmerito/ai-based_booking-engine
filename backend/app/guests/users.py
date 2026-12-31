@@ -83,6 +83,9 @@ async def create_team_member(
     if current_user.role == UserRole.MANAGER and data.role == UserRole.OWNER.value:
         raise HTTPException(status_code=403, detail="Managers cannot create owners")
 
+    if len(data.password) < 8:
+        raise HTTPException(status_code=400, detail="Password must be at least 8 characters")
+
     existing_stmt = select(User).where(User.email == data.email.lower().strip())
     res_existing = await session.execute(existing_stmt)
     if res_existing.scalar_one_or_none():
@@ -229,3 +232,56 @@ async def change_password(
 
     return {"message": "Password updated successfully"}
 
+
+class TeamMemberUpdate(BaseModel):
+    role: str | None = None
+    is_active: bool | None = None
+
+
+@router.patch("/{user_id}", response_model=UserRead)
+async def update_team_member(
+    user_id: str,
+    data: TeamMemberUpdate,
+    current_user: CurrentUser,
+    session: DbSession,
+):
+    """Change a team member's role, or stop and restore their access."""
+    from app.bookings.links import UserHotelLink
+    from app.guests.user import UserRole
+    from sqlmodel import select
+
+    if current_user.role not in [UserRole.OWNER, UserRole.MANAGER]:
+        raise HTTPException(status_code=403, detail="Not authorized to change team members")
+
+    member = await session.get(User, user_id)
+    if not member or member.hotel_id != current_user.hotel_id:
+        raise HTTPException(status_code=404, detail="Team member not found")
+    if member.id == current_user.id:
+        raise HTTPException(status_code=400, detail="You cannot change your own access")
+    if member.role not in (UserRole.MANAGER, UserRole.STAFF):
+        raise HTTPException(status_code=403, detail="Only Staybooker can change an owner's access")
+    if data.role is not None and data.role not in (UserRole.MANAGER.value, UserRole.STAFF.value):
+        raise HTTPException(status_code=400, detail="Invalid role")
+
+    # One login can work at several hotels; this hotel must not decide for them.
+    elsewhere = (await session.execute(
+        select(UserHotelLink).where(
+            UserHotelLink.user_id == member.id,
+            UserHotelLink.hotel_id != current_user.hotel_id,
+            UserHotelLink.is_active == True,  # noqa: E712
+        )
+    )).scalars().first()
+    if elsewhere:
+        raise HTTPException(
+            status_code=409,
+            detail="This login also works at another hotel. Please contact Staybooker to change it.",
+        )
+
+    if data.role is not None:
+        member.role = UserRole(data.role)
+    if data.is_active is not None:
+        member.is_active = data.is_active
+    session.add(member)
+    await session.commit()
+    await session.refresh(member)
+    return member

@@ -24,7 +24,7 @@ import { Hotel } from '@/core/types/api';
 
 import { useEffect } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { useHotelPath } from '@/core/lib/hotelPath';
+import { hotelKey, hotelLink, useHotelPath } from '@/core/lib/hotelPath';
 import { PromoManager } from './components/PromoManager';
 import { PropertyGallery } from './components/PropertyGallery';
 import { VideoUploader, MediaVideo } from '@/components/common/VideoUploader';
@@ -35,7 +35,6 @@ import { EmailTab } from './components/EmailTab';
 import { PoliciesTab } from './components/PoliciesTab';
 import { TeamList } from './components/TeamList';
 import { PageShell } from '@/components/layout/PageShell';
-import { AIAgentTab } from './components/AIAgentTab';
 import { GoogleHotelAdsTab } from './components/GoogleHotelAdsTab';
 
 const TABS = ['hotel', 'team', 'notifications', 'promos', 'branding', 'email', 'policies', 'gallery', 'google-hotel-ads'];
@@ -89,10 +88,6 @@ export function SettingsPage() {
       gst_number: hotel?.settings?.gst_number || '',
       multi_room_cart: hotel?.settings?.multi_room_cart !== false,
       featured_room_type_id: hotel?.settings?.featured_room_type_id || '',
-      smtp_host: hotel?.settings?.smtp_host || '',
-      smtp_port: hotel?.settings?.smtp_port || '',
-      smtp_username: hotel?.settings?.smtp_username || '',
-      smtp_password: hotel?.settings?.smtp_password || '',
       smtp_from_email: hotel?.settings?.smtp_from_email || '',
       email_sender_name: hotel?.settings?.email_sender_name || '',
       email_sender_address: hotel?.settings?.email_sender_address || '',
@@ -104,9 +99,6 @@ export function SettingsPage() {
       email_template: hotel?.settings?.email_template || '',
       email_template_booking_confirmed: hotel?.settings?.email_template_booking_confirmed || '',
       email_template_booking_cancelled: hotel?.settings?.email_template_booking_cancelled || '',
-      whatsapp_api_key: hotel?.settings?.whatsapp_api_key || '',
-      whatsapp_phone_number_id: hotel?.settings?.whatsapp_phone_number_id || '',
-      whatsapp_business_account_id: hotel?.settings?.whatsapp_business_account_id || '',
       whatsapp_template_booking_confirmed: hotel?.settings?.whatsapp_template_booking_confirmed || '',
       whatsapp_template_booking_cancelled: hotel?.settings?.whatsapp_template_booking_cancelled || '',
     },
@@ -135,11 +127,20 @@ export function SettingsPage() {
   };
 
   const handleSave = async () => {
+    const color = formData.settings.primary_color;
+    const problem = !formData.name.trim() ? 'Hotel name cannot be empty.'
+      : !formData.slug.trim() ? 'Custom booking link cannot be empty.'
+      : !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? 'Primary color must look like #1a2b3c.'
+      : null;
+    if (problem) {
+      toast({ variant: 'destructive', title: 'Not saved', description: problem });
+      return;
+    }
     try {
       setIsSaving(true);
       const updatedHotel = await apiClient.patch<Hotel>('/hotels/me', {
         name: formData.name,
-        slug: formData.slug || undefined,
+        slug: formData.slug,
         star_rating: Number(formData.star_rating),
         description: formData.description,
         address: formData.address,
@@ -148,15 +149,22 @@ export function SettingsPage() {
         photos: formData.photos,
         // Map back from settings state to top level fields
         logo_url: formData.settings.logo_url,
-        primary_color: formData.settings.primary_color
+        // Only a colour changed here: this also sets the widget colour, which
+        // may have been changed on the Integration page meanwhile.
+        ...(color !== (hotel?.primary_color || '#d11026') && { primary_color: color }),
       });
       setHotel(updatedHotel);
+      // The dashboard address carries the booking link name. Follow a new one,
+      // or this page would say the hotel is not on the login.
+      if (hotelKey(updatedHotel) !== hotelKey(hotel)) {
+        navigate(hotelLink(updatedHotel, '/settings/' + activeTab), { replace: true });
+      }
       toast({
         title: 'Settings saved',
         description: 'Your hotel profile has been updated successfully.',
       });
     } catch (error: any) {
-      const errorMsg = error?.response?.data?.detail || error?.message || 'Failed to save settings. URL slug might already be taken.';
+      const errorMsg = error?.message || 'Failed to save settings. URL slug might already be taken.';
       toast({
         variant: 'destructive',
         title: 'Error saving settings',

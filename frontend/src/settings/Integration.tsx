@@ -7,6 +7,8 @@ import { apiClient, ApiClientError } from '@/core/api/client';
 import { useAuth } from '@/core/contexts/AuthContext';
 import { PageShell } from '@/components/layout/PageShell';
 import { useParams, useNavigate } from 'react-router-dom';
+import { copyText } from '@/core/lib/copyText';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { useHotelPath } from '@/core/lib/hotelPath';
 import { ApiKeysTab } from '@/settings/components/integration/ApiKeysTab';
 import { ExternalServicesTab } from '@/settings/components/integration/ExternalServicesTab';
@@ -48,12 +50,15 @@ interface WidgetCode {
 }
 
 const IntegrationPage = () => {
-    const { hotel, user } = useAuth();
+    const { hotel, user, refreshHotel } = useAuth();
     const { tab } = useParams<{ tab?: string }>();
     const navigate = useNavigate();
     const { to } = useHotelPath();
     
-    const activeTab = tab || 'widget';
+    const isSuperAdmin = user?.role === 'SUPER_ADMIN';
+    // An old or mistyped link opens the first tab, not an empty page.
+    const tabs = ['widget', 'search-widget', 'chat-widget', 'api-keys', ...(isSuperAdmin ? ['settings'] : [])];
+    const activeTab = tab && tabs.includes(tab) ? tab : 'widget';
 
     const [settings, setSettings] = useState<IntegrationSettings | null>(null);
     const [activeHotelSlug, setActiveHotelSlug] = useState<string>('');
@@ -64,6 +69,8 @@ const IntegrationPage = () => {
     const [loadingWidget, setLoadingWidget] = useState(false);
     const [loadingSettings, setLoadingSettings] = useState(false);
     const [loadingKeys, setLoadingKeys] = useState(false);
+    const [keysFailed, setKeysFailed] = useState(false);
+    const [keyToDelete, setKeyToDelete] = useState<string | null>(null);
 
     const [isSavingSettings, setIsSavingSettings] = useState(false);
     const [isDirty, setIsDirty] = useState(false);
@@ -145,10 +152,12 @@ const IntegrationPage = () => {
     const loadKeysData = async () => {
         setLoadingKeys(true);
         try {
-            const keysData = await apiClient.get<ApiKey[]>('/integration/api-keys').catch(() => []);
+            const keysData = await apiClient.get<ApiKey[]>('/integration/api-keys');
             setApiKeys(keysData);
+            setKeysFailed(false);
         } catch (error) {
             console.error('Error fetching API keys:', error);
+            setKeysFailed(true);
             toast.error('Failed to load API keys');
         } finally {
             setLoadingKeys(false);
@@ -169,6 +178,8 @@ const IntegrationPage = () => {
             const data = await apiClient.put<IntegrationSettings>('/integration/settings', settings);
             setSettings(data);
             setIsDirty(false);
+            // Branding in Settings shows the same colour.
+            void refreshHotel();
             toast.success('Integration settings saved successfully');
         } catch (error) {
             // Surface the backend's actual reason (e.g. "webhook_url: Webhook URL
@@ -190,7 +201,7 @@ const IntegrationPage = () => {
             toast.success('API key created successfully');
             return data;
         } catch (error) {
-            toast.error('Failed to create API key');
+            toast.error(error instanceof ApiClientError ? error.message : 'Failed to create API key');
         }
     };
 
@@ -205,24 +216,19 @@ const IntegrationPage = () => {
     };
 
     const deleteAPIKey = async (keyId: string) => {
-        if (!confirm('Are you sure you want to delete this API key? This action cannot be undone.')) {
-            return;
-        }
         try {
             await apiClient.delete(`/integration/api-keys/${keyId}`);
             loadKeysData();
             toast.success('API key deleted');
         } catch (error) {
-            toast.error('Failed to delete API key');
+            toast.error(error instanceof ApiClientError ? error.message : 'Failed to delete API key');
         }
     };
 
-    const copyToClipboard = (text: string) => {
-        navigator.clipboard.writeText(text);
-        toast.success('Copied to clipboard');
+    const copyToClipboard = async (text: string) => {
+        if (await copyText(text)) toast.success('Copied to clipboard');
+        else toast.error('Could not copy. Please select the text and copy it.');
     };
-
-    const isSuperAdmin = user?.role === 'SUPER_ADMIN';
 
     return (
         <PageShell
@@ -266,8 +272,10 @@ const IntegrationPage = () => {
                         <div className="flex items-center justify-center h-48">
                             <Loader2 className="w-8 h-8 animate-spin text-primary" />
                         </div>
+                    ) : keysFailed ? (
+                        <p className="py-16 text-center text-muted-foreground">Could not load your API keys. Please refresh the page.</p>
                     ) : (
-                        <ApiKeysTab apiKeys={apiKeys} onCreateKey={createAPIKey} onDeleteKey={deleteAPIKey} onToggleKey={toggleAPIKey} copyToClipboard={copyToClipboard} />
+                        <ApiKeysTab apiKeys={apiKeys} onCreateKey={createAPIKey} onDeleteKey={async (id) => setKeyToDelete(id)} onToggleKey={toggleAPIKey} copyToClipboard={copyToClipboard} />
                     )}
                 </TabsContent>
 
@@ -320,6 +328,14 @@ const IntegrationPage = () => {
                 )}
 
             </Tabs>
+            <ConfirmDialog
+                open={!!keyToDelete}
+                title={`Delete the key "${apiKeys.find((k) => k.id === keyToDelete)?.name}"?`}
+                description="Any website or software using it stops working at once. This cannot be undone."
+                action="Delete"
+                onCancel={() => setKeyToDelete(null)}
+                onConfirm={() => { void deleteAPIKey(keyToDelete!); setKeyToDelete(null); }}
+            />
         </PageShell>
     );
 };

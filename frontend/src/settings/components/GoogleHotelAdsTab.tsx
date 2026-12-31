@@ -7,7 +7,8 @@ import { TabsContent } from '@/components/ui/tabs';
 import { Copy, Save, Loader2, Globe, Lock } from 'lucide-react';
 import { useToast } from '@/core/hooks/use-toast';
 import { Hotel } from '@/core/types/api';
-import { apiClient } from '@/core/api/client';
+import { API_BASE_URL, apiClient } from '@/core/api/client';
+import { copyText } from '@/core/lib/copyText';
 import { useEffect, useState } from 'react';
 
 interface GoogleHotelAdsTabProps {
@@ -42,21 +43,20 @@ export function GoogleHotelAdsTab({ hotel }: GoogleHotelAdsTabProps) {
       });
       toast({ title: 'Settings saved', description: 'Google Hotel Ads settings updated.' });
     } catch (error: any) {
-      toast({ variant: 'destructive', title: 'Error', description: 'Failed to save settings.' });
+      toast({ variant: 'destructive', title: 'Error', description: error?.message || 'Failed to save settings.' });
     } finally {
       setIsSaving(false);
     }
   };
 
-  const copyToClipboard = (text: string) => {
-    navigator.clipboard.writeText(text);
-    toast({ title: 'Copied to clipboard' });
+  const copyToClipboard = async (text: string) => {
+    if (await copyText(text)) toast({ title: 'Copied to clipboard' });
+    else toast({ variant: 'destructive', title: 'Could not copy', description: 'Please select the text and copy it.' });
   };
 
-  const baseUrl = window.location.origin.replace('app.', 'api.');
-  const hotelListUrl = `${baseUrl}/api/v1/google-hotel-ads/hotels.xml`;
-  const pricingUrl = `${baseUrl}/api/v1/google-hotel-ads/pricing`;
-  const deepLinkUrl = `${window.location.origin}/book/${hotel.slug}?checkin=(CHECKIN_DATE)&checkout=(CHECKOUT_DATE)&guests=(GUESTS)`;
+  const feedUrl = new URL(`${API_BASE_URL}/google/feed`, window.location.origin).href;
+  const hotelListUrl = `${feedUrl}/hotels.xml`;
+  const landingPagesUrl = `${feedUrl}/pos.xml`;
 
   return (
     <TabsContent value="google-hotel-ads" className="space-y-6 mt-0">
@@ -67,7 +67,7 @@ export function GoogleHotelAdsTab({ hotel }: GoogleHotelAdsTabProps) {
             Google Hotel Ads Integration
           </CardTitle>
           <CardDescription>
-            Connect your property to Google Hotel Ads to show real-time prices on Google Search and Maps.
+            List your property in the Google Hotel Center feed. Live prices are not sent to Google yet.
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -137,20 +137,10 @@ export function GoogleHotelAdsTab({ hotel }: GoogleHotelAdsTabProps) {
                     </div>
 
                     <div className="space-y-2">
-                      <Label>Pricing &amp; Availability Endpoint (Pull)</Label>
+                      <Label>Landing Pages Feed URL (XML)</Label>
                       <div className="flex gap-2">
-                        <Input readOnly value={pricingUrl} className="bg-muted" />
-                        <Button variant="outline" size="icon" onClick={() => copyToClipboard(pricingUrl)}>
-                          <Copy className="h-4 w-4" />
-                        </Button>
-                      </div>
-                    </div>
-
-                    <div className="space-y-2">
-                      <Label>Deep Link Template (Landing Page)</Label>
-                      <div className="flex gap-2">
-                        <Input readOnly value={deepLinkUrl} className="bg-muted" />
-                        <Button variant="outline" size="icon" onClick={() => copyToClipboard(deepLinkUrl)}>
+                        <Input readOnly value={landingPagesUrl} className="bg-muted" />
+                        <Button variant="outline" size="icon" onClick={() => copyToClipboard(landingPagesUrl)}>
                           <Copy className="h-4 w-4" />
                         </Button>
                       </div>

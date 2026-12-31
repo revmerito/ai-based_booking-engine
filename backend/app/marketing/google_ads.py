@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, Response, Header, HTTPException
 from sqlmodel import select
 from app.core.auth.deps import DbSession
 from app.brand_console.hotel import Hotel
+from app.integration.integration import IntegrationSettings
 from app.services.google_hotel_ads.xml_generator import generate_hotel_list_xml, generate_pos_xml
 from app.core.utils.config import get_settings
 import logging
@@ -19,8 +20,16 @@ async def get_hotel_list_feed(
     Publicly accessible endpoint for Google to fetch the Hotel List Feed.
     In production, this should be IP-restricted to Google's crawlers.
     """
-    # Only include hotels that have GHA enabled
-    query = select(Hotel).where(Hotel.feature_google_ads == True)
+    # Staybooker enables the feature; the hotelier switches it on in Settings.
+    query = (
+        select(Hotel)
+        .join(IntegrationSettings, IntegrationSettings.hotel_id == Hotel.id)
+        .where(
+            Hotel.feature_google_ads == True,  # noqa: E712
+            Hotel.is_active == True,  # noqa: E712
+            IntegrationSettings.google_hotel_ads_enabled == True,  # noqa: E712
+        )
+    )
     result = await session.execute(query)
     hotels = result.scalars().all()
 

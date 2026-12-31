@@ -3,6 +3,8 @@ Hotels Router
 Hotel profile aur settings management.
 Multi-tenant - har user apni hotel hi dekh/edit kar sakta hai.
 """
+import re
+
 from fastapi import APIRouter, HTTPException, status, Depends
 from sqlmodel import select
 
@@ -109,9 +111,18 @@ async def update_my_hotel(
     # Save old slug BEFORE update so we can bust its cache key after commit
     old_slug = hotel.slug
 
-    if "slug" in update_data and update_data["slug"]:
-        new_slug = update_data["slug"].lower().strip()
-        if new_slug != hotel.slug:
+    if "name" in update_data and not (update_data["name"] or "").strip():
+        raise HTTPException(status_code=400, detail="Hotel name cannot be empty")
+
+    if "slug" in update_data:
+        new_slug = (update_data.pop("slug") or "").lower().strip()
+        if new_slug and new_slug != hotel.slug:
+            # "chain" is the address of the brand pages: /book/chain/<brand>
+            if new_slug == "chain" or not re.fullmatch(r"[a-z0-9]+(?:-[a-z0-9]+)*", new_slug):
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="This booking link cannot be used. Use small letters, numbers and single hyphens.",
+                )
             existing = await session.execute(select(Hotel).where(Hotel.slug == new_slug))
             if existing.scalar_one_or_none():
                 raise HTTPException(
@@ -126,6 +137,18 @@ async def update_my_hotel(
             hotel.settings = {**hotel.settings, **value}
         else:
             setattr(hotel, field, value)
+
+    # The booking page and widgets read their colour from the integration
+    # settings, so a colour picked under Branding has to be saved there too.
+    if update_data.get("primary_color"):
+        from app.integration.integration import IntegrationSettings
+
+        widget = (await session.execute(
+            select(IntegrationSettings).where(IntegrationSettings.hotel_id == hotel.id)
+        )).scalar_one_or_none()
+        if widget:
+            widget.widget_primary_color = update_data["primary_color"]
+            session.add(widget)
 
     from datetime import datetime
     hotel.updated_at = datetime.utcnow()

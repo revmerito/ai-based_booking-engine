@@ -25,6 +25,7 @@ import { Switch } from '@/components/ui/switch';
 import { Badge } from '@/components/ui/badge';
 import { useToast } from '@/components/ui/use-toast';
 import { apiClient } from '@/core/api/client';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { useAuth } from '@/core/contexts/AuthContext';
 import { format } from 'date-fns';
 import { useMoney } from '@/core/hooks/useMoney';
@@ -49,6 +50,8 @@ export function PromoManager() {
     const { toast } = useToast();
     const [promos, setPromos] = useState<PromoCode[]>([]);
     const [loading, setLoading] = useState(true);
+    const [loadFailed, setLoadFailed] = useState(false);
+    const [toDelete, setToDelete] = useState<PromoCode | null>(null);
     const [isDialogOpen, setIsDialogOpen] = useState(false);
     const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -69,8 +72,10 @@ export function PromoManager() {
         try {
             const data = await apiClient.get<PromoCode[]>(`/promos?hotel_id=${hotel.id}`);
             setPromos(data);
+            setLoadFailed(false);
         } catch (error) {
             console.error('Failed to fetch promos:', error);
+            setLoadFailed(true);
         } finally {
             setLoading(false);
         }
@@ -81,13 +86,12 @@ export function PromoManager() {
     }, [hotel]);
 
     const handleDelete = async (id: string) => {
-        if (!confirm('Are you sure you want to delete this coupon?')) return;
         try {
             await apiClient.delete(`/promos/${id}`);
             setPromos(prev => prev.filter(p => p.id !== id));
             toast({ title: 'Coupon deleted' });
-        } catch (error) {
-            toast({ variant: 'destructive', title: 'Failed to delete' });
+        } catch (error: any) {
+            toast({ variant: 'destructive', title: 'Failed to delete', description: error?.message });
         }
     };
 
@@ -129,7 +133,7 @@ export function PromoManager() {
             toast({
                 variant: 'destructive',
                 title: 'Error creating coupon',
-                description: error.response?.data?.detail || 'Something went wrong'
+                description: error?.message || 'Something went wrong'
             });
         } finally {
             setIsSubmitting(false);
@@ -212,6 +216,9 @@ export function PromoManager() {
                                     <Label>Value</Label>
                                     <Input
                                         type="number"
+                                        step="any"
+                                        min="0.01"
+                                        max={formData.discount_type === 'percentage' ? 100 : undefined}
                                         placeholder="20"
                                         value={formData.discount_value}
                                         onChange={e => setFormData({ ...formData, discount_value: e.target.value })}
@@ -232,6 +239,7 @@ export function PromoManager() {
                                     <Label>End Date (Optional)</Label>
                                     <Input
                                         type="date"
+                                        min={formData.start_date || undefined}
                                         value={formData.end_date}
                                         onChange={e => setFormData({ ...formData, end_date: e.target.value })}
                                     />
@@ -241,6 +249,7 @@ export function PromoManager() {
                                 <Label>Usage Limit (Optional)</Label>
                                 <Input
                                     type="number"
+                                    min={1}
                                     placeholder="100"
                                     value={formData.max_usage}
                                     onChange={e => setFormData({ ...formData, max_usage: e.target.value })}
@@ -256,7 +265,9 @@ export function PromoManager() {
                 </Dialog>
             </CardHeader>
             <CardContent>
-                {promos.length === 0 ? (
+                {loadFailed ? (
+                    <p className="py-10 text-center text-muted-foreground">Could not load your coupons. Please refresh the page.</p>
+                ) : promos.length === 0 ? (
                     <div className="text-center py-10 text-muted-foreground">
                         <Tag className="h-10 w-10 mx-auto mb-2 opacity-20" />
                         <p>No active coupons</p>
@@ -291,7 +302,7 @@ export function PromoManager() {
                                             </div>
                                         ) : 'No Expiry'}
                                     </div>
-                                    <Button variant="ghost" size="icon" onClick={() => handleDelete(promo.id)} className="text-red-500 hover:text-red-700 hover:bg-red-50">
+                                    <Button variant="ghost" size="icon" aria-label={`Delete ${promo.code}`} onClick={() => setToDelete(promo)} className="text-red-500 hover:text-red-700 hover:bg-red-50">
                                         <Trash2 className="h-4 w-4" />
                                     </Button>
                                 </div>
@@ -300,6 +311,14 @@ export function PromoManager() {
                     </div>
                 )}
             </CardContent>
+            <ConfirmDialog
+                open={!!toDelete}
+                title={`Delete ${toDelete?.name || toDelete?.code}?`}
+                description="Guests can no longer use it. Bookings already made keep their discount."
+                action="Delete"
+                onCancel={() => setToDelete(null)}
+                onConfirm={() => { void handleDelete(toDelete!.id); setToDelete(null); }}
+            />
         </Card>
     );
 }

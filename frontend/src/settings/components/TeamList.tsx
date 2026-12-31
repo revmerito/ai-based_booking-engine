@@ -6,10 +6,16 @@ import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter, DialogTrigger } from '@/components/ui/dialog';
 import { useToast } from '@/core/hooks/use-toast';
+import { useAuth } from '@/core/contexts/AuthContext';
+import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { apiClient } from '@/core/api/client';
 
 export function TeamList() {
+  const { user: me } = useAuth();
   const [users, setUsers] = useState<any[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [busyId, setBusyId] = useState<string | null>(null);
+  const [toStop, setToStop] = useState<any | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   
   const [isAddUserOpen, setIsAddUserOpen] = useState(false);
@@ -24,8 +30,10 @@ export function TeamList() {
     try {
       const data = await apiClient.get<any[]>('/users');
       setUsers(data);
+      setLoadFailed(false);
     } catch (error) {
       console.error('Failed to fetch team:', error);
+      setLoadFailed(true);
     } finally {
       setIsLoading(false);
     }
@@ -35,9 +43,29 @@ export function TeamList() {
     fetchUsers();
   }, []);
 
+  const updateMember = async (id: string, change: { role?: string; is_active?: boolean }) => {
+    setBusyId(id);
+    try {
+      const updated = await apiClient.patch<any>(`/users/${id}`, change);
+      setUsers(prev => prev.map(u => (u.id === id ? updated : u)));
+      toast({ title: 'Team member updated' });
+    } catch (error: any) {
+      toast({ title: 'Not updated', description: error?.message || 'An error occurred', variant: 'destructive' });
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  const canChange = (u: any) =>
+    (me?.role === 'OWNER' || me?.role === 'MANAGER') && u.id !== me?.id && (u.role === 'MANAGER' || u.role === 'STAFF');
+
   const handleAddUser = async () => {
     if (!addUserName || !addUserEmail || !addUserPassword) {
       toast({ title: 'Missing fields', description: 'Please fill out all fields.', variant: 'destructive' });
+      return;
+    }
+    if (addUserPassword.length < 8) {
+      toast({ title: 'Password too short', description: 'Please use at least 8 characters.', variant: 'destructive' });
       return;
     }
     try {
@@ -63,11 +91,12 @@ export function TeamList() {
   };
 
   if (isLoading) return <div className="text-sm text-muted-foreground">Loading team...</div>;
+  if (loadFailed) return <div className="text-sm text-muted-foreground">Could not load your team. Please refresh the page.</div>;
 
   return (
     <div className="space-y-4">
       {users.map(u => (
-        <div key={u.id} className="flex items-center justify-between p-4 border rounded-lg">
+        <div key={u.id} className="flex flex-wrap items-center justify-between gap-3 p-4 border rounded-lg">
           <div className="flex items-center gap-4">
             <div className="h-10 w-10 rounded-full bg-primary/10 flex items-center justify-center">
               <span className="text-sm font-medium text-primary">
@@ -79,9 +108,33 @@ export function TeamList() {
               <p className="text-sm text-muted-foreground">{u.email}</p>
             </div>
           </div>
+          {canChange(u) ? (
+            <div className="flex items-center gap-2">
+              {u.is_active === false ? (
+                <span className="text-sm text-muted-foreground">No access</span>
+              ) : (
+                <Select value={u.role} onValueChange={(role) => updateMember(u.id, { role })} disabled={busyId === u.id}>
+                  <SelectTrigger className="h-9 w-32" aria-label={`Role of ${u.name}`}><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="STAFF">Staff</SelectItem>
+                    <SelectItem value="MANAGER">Manager</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+              <Button
+                variant="outline"
+                size="sm"
+                disabled={busyId === u.id}
+                onClick={() => (u.is_active === false ? updateMember(u.id, { is_active: true }) : setToStop(u))}
+              >
+                {u.is_active === false ? 'Give access' : 'Stop access'}
+              </Button>
+            </div>
+          ) : (
           <div className="text-sm font-medium text-primary">
             {u.role === 'SUPER_ADMIN' ? 'Super Admin' : u.role === 'OWNER' ? 'Owner' : u.role === 'MANAGER' ? 'Manager' : u.role === 'STAFF' ? 'Staff' : u.role}
           </div>
+          )}
         </div>
       ))}
       
@@ -108,7 +161,7 @@ export function TeamList() {
             </div>
             <div className="space-y-2">
               <Label>Temporary Password</Label>
-              <Input type="password" value={addUserPassword} onChange={(e) => setAddUserPassword(e.target.value)} placeholder="Must be at least 6 characters" />
+              <Input type="password" value={addUserPassword} onChange={(e) => setAddUserPassword(e.target.value)} placeholder="At least 8 characters" />
             </div>
             <div className="space-y-2">
               <Label>Role</Label>
@@ -132,6 +185,14 @@ export function TeamList() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+      <ConfirmDialog
+        open={!!toStop}
+        title={`Stop access for ${toStop?.name}?`}
+        description="They can no longer open this dashboard. You can give access back any time."
+        action="Stop access"
+        onCancel={() => setToStop(null)}
+        onConfirm={() => { void updateMember(toStop.id, { is_active: false }); setToStop(null); }}
+      />
     </div>
   );
 }
