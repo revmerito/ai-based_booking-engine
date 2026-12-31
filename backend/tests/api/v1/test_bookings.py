@@ -340,12 +340,12 @@ class TestChangeDates:
 
 async def test_booking_list_is_served_from_the_cache(auth_client: AsyncClient, seeded_room, seeded_rate_plan):
     """Dates in the list once made every cache write fail."""
-    from unittest.mock import patch
+    from unittest.mock import AsyncMock, patch
     await auth_client.post("/api/v1/bookings", json=_booking_payload(seeded_room.id, seeded_rate_plan.id))
     store = {}
     with patch("app.core.cache.cache.redis_client") as redis:
-        redis.get_value.side_effect = store.get
-        redis.set_value.side_effect = lambda key, value, expire=None: store.update({key: value})
+        redis.aget_value = AsyncMock(side_effect=store.get)
+        redis.set_value_soon.side_effect = lambda key, value, expire=None: store.update({key: value})
         fresh = await auth_client.get("/api/v1/bookings")
         assert len(store) == 1
         assert (await auth_client.get("/api/v1/bookings")).json() == fresh.json()

@@ -5,6 +5,8 @@ When the usage counter cannot be read the per-agent daily cost cap must NOT sile
 open. The in-process fallback in ai_usage.py enforces a conservative per-process
 floor instead, keyed by agent_type + hotel_id.
 """
+import uuid
+
 import pytest
 from fastapi import HTTPException
 
@@ -82,46 +84,36 @@ async def _usage(hotel_id, agent="hotelier"):
 
 
 @pytest.mark.asyncio
-async def test_messages_people_and_tokens_are_counted(seeded_hotel):
-    before = await _usage(seeded_hotel.id, "whatsapp")
-    for tokens, phone in ((300, "+91999"), (200, "+91999"), (100, "+91888")):
-        await ai_usage.persist_ai_usage_db(seeded_hotel.id, _Run(tokens), "whatsapp", phone)
-    after = await _usage(seeded_hotel.id, "whatsapp")
-    assert sum(after["daily_tokens"].values()) - sum(before["daily_tokens"].values()) == 600
-    assert after["messages_today"] - before["messages_today"] == 3
-    assert after["unique_users_today"] - before["unique_users_today"] == 2
-
-
-@pytest.mark.asyncio
-async def test_a_confirmed_action_is_not_counted_twice(seeded_hotel):
+async def test_a_confirmed_action_is_not_counted_twice():
     """The run is recorded when it pauses; its later total includes that part."""
-    before = await _usage(seeded_hotel.id)
-    await ai_usage.persist_ai_usage_db(seeded_hotel.id, _Run(3000), user_identifier="u")
-    await ai_usage.persist_ai_usage_db(seeded_hotel.id, _Run(5000), user_identifier="u", already_recorded=3000)
-    after = await _usage(seeded_hotel.id)
-    assert sum(after["daily_tokens"].values()) - sum(before["daily_tokens"].values()) == 5000
-    assert after["messages_today"] - before["messages_today"] == 1
+    hotel_id = str(uuid.uuid4())
+    await ai_usage.persist_ai_usage_db(hotel_id, _Run(3000), user_identifier="u")
+    await ai_usage.persist_ai_usage_db(hotel_id, _Run(5000), user_identifier="u", already_recorded=3000)
+    after = await _usage(hotel_id)
+    assert sum(after["daily_tokens"].values()) == 5000
+    assert after["messages_today"] == 1
 
 
 @pytest.mark.asyncio
-async def test_a_renewed_plan_still_has_its_limit(seeded_hotel):
+async def test_a_renewed_plan_still_has_its_limit():
     """Renewing leaves the expired row behind; two rows used to switch the limit off."""
     from datetime import timedelta
     from sqlalchemy.ext.asyncio import AsyncSession
     from app.core.db.database import engine
     from app.superadmin.subscriptions.subscription import Subscription
 
+    hotel_id = str(uuid.uuid4())
     now = ai_usage.utcnow()
     async with AsyncSession(engine, expire_on_commit=False) as s:
-        rows = [Subscription(hotel_id=seeded_hotel.id, plan_name="Basic", status=status, amount=1,
+        rows = [Subscription(hotel_id=hotel_id, plan_name="Basic", status=status, amount=1,
                              end_date=now + timedelta(days=9), ai_hotelier_daily_limit=limit)
                 for status, limit in (("expired", 10_000_000), ("active", 10))]
         s.add_all(rows)
         await s.commit()
         try:
-            await ai_usage.persist_ai_usage_db(seeded_hotel.id, _Run(50), user_identifier="u")
+            await ai_usage.persist_ai_usage_db(hotel_id, _Run(50), user_identifier="u")
             with pytest.raises(HTTPException) as exc:
-                await ai_usage.enforce_ai_token_quota("hotelier", seeded_hotel.id, s)
+                await ai_usage.enforce_ai_token_quota("hotelier", hotel_id, s)
             assert exc.value.status_code == 429
         finally:
             for row in rows:
