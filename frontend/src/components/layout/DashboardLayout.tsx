@@ -1,5 +1,5 @@
 import { canOpenPath, rolePermissions } from '@/core/lib/rolePermissions';
-import { Outlet, Navigate, useLocation, useNavigate } from 'react-router-dom';
+import { Outlet, Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { ShieldX, Loader2, LogOut, MessageSquare, AlertCircle, Lock } from 'lucide-react';
 import { useAuth } from '@/core/contexts/AuthContext';
 import { SidebarProvider, SidebarInset } from '@/components/ui/sidebar';
@@ -7,8 +7,11 @@ import { AppSidebar } from './AppSidebar';
 import { AppHeader } from './AppHeader';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Button } from '@/components/ui/button';
-import { Suspense } from 'react';
+import { Suspense, useEffect, useRef, useState } from 'react';
 import { cn } from '@/core/lib/utils';
+import { apiClient } from '@/core/api/client';
+import { hotelKey, isHotelLink, useHotelPath } from '@/core/lib/hotelPath';
+import { HotelChangedElsewhere, HotelGate } from './HotelGate';
 import { endImpersonation, impersonationToken } from '@/core/api/impersonation';
 
 
@@ -75,6 +78,31 @@ export function DashboardLayout() {
   const { isAuthenticated, isLoading, hotel, user, logout } = useAuth();
   const location = useLocation();
   const navigate = useNavigate();
+  const { hotelSlug } = useParams();
+  const { page: currentPath, to } = useHotelPath();
+  const hotelId = hotel?.id;
+
+  // Another tab opened another hotel: stop here rather than mix the two.
+  const [paused, setPaused] = useState(false);
+  useEffect(() => {
+    if (!hotelId) return;
+    setPaused(false);
+    let current = true;
+    const check = async () => {
+      const open = await apiClient.get<{ id: string }>('/hotels/me').catch(() => null);
+      if (current && open && open.id !== hotelId) setPaused(true);
+    };
+    window.addEventListener('hotel-changed-elsewhere', check);
+    return () => {
+      current = false;
+      window.removeEventListener('hotel-changed-elsewhere', check);
+    };
+  }, [hotelId]);
+
+  // The address that last showed this hotel, to follow a changed slug.
+  const shown = useRef<{ segment?: string; hotelId?: string }>({});
+  const wasSignedIn = useRef(false);
+  if (isAuthenticated) wasSignedIn.current = true;
 
   // ── Auth loading: full skeleton (first load only) ────────────────────────
   if (isLoading) {
@@ -106,7 +134,10 @@ export function DashboardLayout() {
   }
 
   if (!isAuthenticated) {
-    return <Navigate to="/login" replace />;
+    // Come back to this link after signing in, but not after signing out:
+    // the next person may work in another hotel.
+    const from = wasSignedIn.current ? undefined : `${location.pathname}${location.search}`;
+    return <Navigate to="/login" replace state={{ from }} />;
   }
 
   // Redirect to app subdomain if logged in on root domain
@@ -143,10 +174,22 @@ export function DashboardLayout() {
     );
   }
 
+  // ── The hotel in the address ─────────────────────────────────────────────
+  const key = hotelKey(hotel);
+  const sameHotel = !!hotelSlug && (isHotelLink(hotel, hotelSlug)
+    || (shown.current.segment === hotelSlug && shown.current.hotelId === hotelId));
+  if (hotelSlug && !sameHotel) return <HotelGate key={hotelSlug} hotelSlug={hotelSlug} />;
+  if (key && hotelSlug !== key) {
+    // Old links without a hotel, ids and old slugs all become the one link.
+    const rest = hotelSlug ? location.pathname.replace(/^\/[^/]*/, '') : location.pathname;
+    return <Navigate to={`/${key}${rest}${location.search}${location.hash}`} replace state={location.state} />;
+  }
+  shown.current = { segment: hotelSlug, hotelId };
+  if (paused) return <HotelChangedElsewhere />;
+
   const isImpersonating = !!impersonationToken();
 
-  // Route path permission checks (shared with the sidebar).
-  const currentPath = location.pathname;
+  // Role and lock checks (shared with the sidebar) use the page, not the hotel.
 
   const isPathAllowed = () => {
     // Allow root page redirects and profile page
@@ -200,7 +243,7 @@ export function DashboardLayout() {
                 ) : (
                   <AccessDeniedView 
                     userRole={user?.role || 'STAFF'} 
-                    onRedirect={() => navigate(fallbackPath)} 
+                    onRedirect={() => navigate(to(fallbackPath))} 
                     fallbackLabel={getRouteLabel(fallbackPath)} 
                   />
                 )}

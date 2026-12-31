@@ -89,6 +89,11 @@ except (ImportError, AttributeError):
     _MAX_MESSAGE_CHARS = 8000
 
 
+def _chat_owner(user) -> str:
+    from app.ai_engine.agent import chat_owner
+    return chat_owner(user)
+
+
 def _user_rate_key(request: Request) -> str:
     """Rate-limit key per authenticated user (bearer token), so one hijacked or
     abusive account can't spam even when rotating IPs. Falls back to client IP.
@@ -135,6 +140,12 @@ def _describe_pending_action(tool_name: str, args: dict) -> str:
         return f"Change **{args.get('room_name', '?')}** base price to **₹{args.get('new_price', '?')}**"
     if tool_name == "create_promo_code":
         return f"Create promo code **{args.get('code', '?')}** ({args.get('discount_percent', '?')}% off)"
+    if tool_name == "create_quick_booking":
+        return (
+            f"Book **{args.get('room_type_name', '?')}** for **{args.get('guest_name', '?')}** "
+            f"({args.get('guest_email', '?')}) from {args.get('check_in_str', '?')}, "
+            f"{args.get('nights', 1)} night(s)"
+        )
     if tool_name == "block_room_dates":
         return (
             f"Block **{args.get('room_type_name', '?')}** from "
@@ -289,7 +300,7 @@ async def chat_with_agent(
         # agno Team.arun() requires 'input' as first positional argument
         result = await agent.arun(
             payload.message,
-            user_id=str(current_user.id),
+            user_id=_chat_owner(current_user),
             session_id=payload.session_id  # If None, Agno auto-generates a UUID
         )
         record_ai_usage(current_user.hotel_id, result, agent_type="hotelier", user_identifier=current_user.id)
@@ -367,7 +378,7 @@ async def chat_stream(
 
             async for evt in agent.arun(
                 payload.message,
-                user_id=str(current_user.id),
+                user_id=_chat_owner(current_user),
                 session_id=payload.session_id,
                 stream=True,
                 stream_events=True,
@@ -469,12 +480,18 @@ async def confirm_pending_action(
     from app.core.utils.config import get_settings
     timeout = get_settings().AI_CONFIRM_TIMEOUT_SECONDS
 
+    # A double click or a second tab must not run the same action twice.
+    from app.core.cache.redis_client import redis_client
+    lock_key = f"agent:confirm:{payload.run_id}"
+    if not await redis_client.set_nx_ex(lock_key, "1", expire=int(timeout) * 2 + 10):
+        raise HTTPException(status_code=409, detail="This action is already being handled.")
+
     try:
         from app.ai_engine.agent import create_agent_executor
         agent = await create_agent_executor(session, current_user)
 
         paused = await asyncio.wait_for(
-            agent.aget_run_output(payload.run_id, payload.session_id, user_id=str(current_user.id)),
+            agent.aget_run_output(payload.run_id, payload.session_id, user_id=_chat_owner(current_user)),
             timeout=timeout,
         )
         if paused is None or not getattr(paused, "is_paused", False):
@@ -492,7 +509,7 @@ async def confirm_pending_action(
             agent.acontinue_run(
                 run_response=paused,
                 session_id=payload.session_id,
-                user_id=str(current_user.id),
+                user_id=_chat_owner(current_user),
             ),
             timeout=timeout,
         )
@@ -522,6 +539,8 @@ async def confirm_pending_action(
     except Exception as e:
         logger.error(f"Confirm error: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Could not complete the action. Please try again.") from e
+    finally:
+        redis_client.delete_key(lock_key)
 
 
 class RenameSessionRequest(BaseModel):
@@ -535,7 +554,7 @@ async def get_chat_sessions(current_user: CurrentUser):
     db = _make_agent_db()
     try:
         sessions = await db.get_sessions(
-            user_id=str(current_user.id),
+            user_id=_chat_owner(current_user),
             session_type=SessionType.TEAM,
             limit=50,
         )
@@ -564,7 +583,7 @@ async def get_chat_session_history(session_id: str, current_user: CurrentUser):
     # for the legitimate owner whenever the deserialized user_id didn't string-match.
     try:
         sess = await db.get_session(
-            session_id, session_type=SessionType.TEAM, user_id=str(current_user.id)
+            session_id, session_type=SessionType.TEAM, user_id=_chat_owner(current_user)
         )
     except Exception as e:
         # Don't silently return an empty history — that hid real DB errors and
@@ -617,7 +636,7 @@ async def rename_chat_session(
             session_id=session_id,
             session_type=SessionType.TEAM,
             session_name=name,
-            user_id=str(current_user.id),
+            user_id=_chat_owner(current_user),
         )
     except Exception as e:
         logger.error(f"Failed to rename session {session_id}: {e}", exc_info=True)
@@ -639,7 +658,7 @@ async def delete_chat_session(session_id: str, current_user: CurrentUser):
     # return tells us whether a row was actually removed instead of always
     # claiming success.
     try:
-        deleted = await db.delete_session(session_id=session_id, user_id=str(current_user.id))
+        deleted = await db.delete_session(session_id=session_id, user_id=_chat_owner(current_user))
     except Exception as e:
         logger.error(f"Failed to delete session {session_id}: {e}", exc_info=True)
         raise HTTPException(status_code=500, detail="Could not delete session") from e

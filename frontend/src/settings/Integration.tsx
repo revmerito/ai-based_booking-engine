@@ -7,6 +7,7 @@ import { apiClient, ApiClientError } from '@/core/api/client';
 import { useAuth } from '@/core/contexts/AuthContext';
 import { PageShell } from '@/components/layout/PageShell';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useHotelPath } from '@/core/lib/hotelPath';
 import { ApiKeysTab } from '@/settings/components/integration/ApiKeysTab';
 import { ExternalServicesTab } from '@/settings/components/integration/ExternalServicesTab';
 import { BookingWidgetTab } from '@/settings/components/integration/BookingWidgetTab';
@@ -50,6 +51,7 @@ const IntegrationPage = () => {
     const { hotel, user } = useAuth();
     const { tab } = useParams<{ tab?: string }>();
     const navigate = useNavigate();
+    const { to } = useHotelPath();
     
     const activeTab = tab || 'widget';
 
@@ -227,7 +229,7 @@ const IntegrationPage = () => {
             title="Integration"
             subtitle="Connect your hotel website and manage API access"
         >
-            <Tabs value={activeTab} onValueChange={(val) => navigate(`/integration/${val}`)} className="space-y-6">
+            <Tabs value={activeTab} onValueChange={(val) => navigate(to(`/integration/${val}`))} className="space-y-6">
                 {/* On phones the 5 tabs overflow the viewport. Allow horizontal
                     scroll and left-align so no tab (API Keys / External Services)
                     gets clipped and unreachable. */}

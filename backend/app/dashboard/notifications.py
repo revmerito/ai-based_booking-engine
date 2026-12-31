@@ -1,7 +1,7 @@
 from typing import List
 from fastapi import APIRouter, Depends, HTTPException, Query
 from sqlmodel import select, desc
-from app.core.auth.deps import DbSession, get_current_user
+from app.core.auth.deps import DbSession, get_current_active_user
 from app.guests.user import User
 from app.dashboard.notification import Notification
 
@@ -10,7 +10,7 @@ router = APIRouter(prefix="/notifications", tags=["Notifications"])
 @router.get("", response_model=List[Notification])
 async def get_notifications(
     session: DbSession,
-    current_user: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_active_user),
     limit: int = Query(10, ge=1, le=50),
     offset: int = Query(0, ge=0)
 ):
@@ -31,7 +31,7 @@ async def get_notifications(
 async def mark_notification_read(
     notification_id: str,
     session: DbSession,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_active_user)
 ):
     """
     Mark a notification as read.
@@ -52,7 +52,7 @@ async def mark_notification_read(
 @router.post("/read-all", response_model=dict)
 async def mark_all_read(
     session: DbSession,
-    current_user: User = Depends(get_current_user)
+    current_user: User = Depends(get_current_active_user)
 ):
     """
     Mark all unread notifications as read for current user.

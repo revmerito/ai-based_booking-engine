@@ -14,7 +14,7 @@
 // ==========================================
 
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { z } from 'zod';
@@ -46,6 +46,8 @@ export function LoginPage() {
 
   // Hook 2: Page change karne ke liye
   const navigate = useNavigate();
+  // The dashboard page that asked for this login, set by DashboardLayout.
+  const from: string | undefined = useLocation().state?.from;
   const { toast } = useToast();
   const isSuperAdmin = isSuperAdminSubdomain();
 
@@ -79,7 +81,7 @@ export function LoginPage() {
       });
 
       // Redirect based on entry point
-      navigate(isSuperAdmin ? '/' : '/dashboard');
+      navigate(isSuperAdmin ? '/' : from || '/dashboard');
     } catch (error) {
       // 4. Agar error aaya (jaise galat password)
 

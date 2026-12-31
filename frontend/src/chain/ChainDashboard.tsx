@@ -5,10 +5,9 @@ import {
   Sparkles, ArrowUpRight, ArrowDownRight, Crown, Calendar,
   ChevronRight, Download, BarChart3, Trash2, Plus, Tag, Gift, Percent
 } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { motion } from 'framer-motion';
+import { useQuery } from '@tanstack/react-query';
 import { useNavigate, useSearchParams } from 'react-router-dom';
-import { useAuth } from '@/core/contexts/AuthContext';
 import {
   Card, CardContent, CardDescription, CardHeader, CardTitle,
 } from '@/components/ui/card';
@@ -95,10 +94,7 @@ const PERIODS = [
 
 export function ChainDashboard() {
   const { money, symbol } = useMoney();
-  const { refreshHotel } = useAuth();
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
-  const [switchingId, setSwitchingId] = useState<string | null>(null);
   const [period, setPeriod] = useState('30d');
   const [searchParams, setSearchParams] = useSearchParams();
   const activeTab = (searchParams.get('tab') as 'overview' | 'guests' | 'promotions' | 'loyalty' | 'upsell') || 'overview';
@@ -298,17 +294,8 @@ export function ChainDashboard() {
     }
   };
 
-  const handleSwitch = async (hotelId: string) => {
-    try {
-      setSwitchingId(hotelId);
-      await apiClient.post(`/properties/switch/${hotelId}`, {});
-      await refreshHotel();
-      await queryClient.resetQueries();
-      navigate('/dashboard');
-    } catch {
-      setSwitchingId(null);
-    }
-  };
+  // Opening another hotel is opening its address; HotelGate does the switch.
+  const handleSwitch = (hotelId: string) => navigate(`/${hotelId}/dashboard`);
 
   const exportCSV = () => {
     if (!data?.revenue_by_hotel) return;
@@ -391,34 +378,6 @@ export function ChainDashboard() {
       title="Brand Console"
       subtitle="Multi-property portfolio governance & analytics"
     >
-      {/* Property switch full-screen animated overlay */}
-      <AnimatePresence>
-        {switchingId && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[200] bg-background/90 backdrop-blur-sm flex flex-col items-center justify-center gap-3"
-          >
-            <motion.div
-              initial={{ scale: 0.8, opacity: 0 }}
-              animate={{ scale: 1, opacity: 1 }}
-              transition={{ type: 'spring', stiffness: 240, damping: 22 }}
-              className="flex flex-col items-center gap-3"
-            >
-              <div className="w-16 h-16 rounded-2xl bg-indigo-100 dark:bg-indigo-950 flex items-center justify-center shadow-lg">
-                <ArrowLeftRight className="w-8 h-8 text-indigo-600 animate-pulse" />
-              </div>
-              <p className="font-bold text-lg">Switching Property…</p>
-              <p className="text-sm text-muted-foreground">
-                Loading {data?.revenue_by_hotel?.find(h => h.hotel_id === switchingId)?.name || 'hotel'} dashboard
-              </p>
-              <Loader2 className="w-5 h-5 animate-spin text-indigo-600 mt-1" />
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
       {/* ── Collapsible Chain Console layout: secondary sidebar + content ── */}
       <div className="flex items-start gap-5">
         {/* Chain-only navigation rail (collapses to icons) */}
@@ -722,13 +681,10 @@ export function ChainDashboard() {
                               <Button
                                 size="sm"
                                 variant="outline"
-                                disabled={switchingId !== null}
                                 onClick={() => handleSwitch(h.hotel_id)}
                                 className="h-7 text-xs px-2.5 gap-1 hover:bg-indigo-50 hover:text-indigo-600"
                               >
-                                {switchingId === h.hotel_id
-                                  ? <Loader2 className="h-3 w-3 animate-spin" />
-                                  : <ArrowLeftRight className="h-3 w-3" />}
+                                <ArrowLeftRight className="h-3 w-3" />
                                 Switch
                               </Button>
                             </TableCell>

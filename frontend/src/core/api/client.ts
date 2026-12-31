@@ -69,8 +69,20 @@ export class ApiClientError extends Error {
   }
 }
 
+// The hotel this tab shows. The API refuses the request if the login has since
+// opened another hotel in another tab, so nothing is saved into the wrong one.
+let tabHotelId = '';
+export const setTabHotel = (id?: string): void => { tabHotelId = id || ''; };
+
+const OTHER_HOTEL_OPEN = 'Another hotel is open in this login';
+
+/** Tell the dashboard when the API refused this tab's hotel. */
+export const noticeOtherHotel = (status: number, detail: unknown): void => {
+  if (status === 409 && detail === OTHER_HOTEL_OPEN) window.dispatchEvent(new CustomEvent('hotel-changed-elsewhere'));
+};
+
 // Request interceptor to add auth headers
-const getHeaders = (customHeaders?: HeadersInit): HeadersInit => {
+export const getHeaders = (customHeaders?: HeadersInit): HeadersInit => {
   const headers: Record<string, string> = {
     'Content-Type': 'application/json',
     ...(customHeaders as Record<string, string>),
@@ -79,6 +91,7 @@ const getHeaders = (customHeaders?: HeadersInit): HeadersInit => {
   const token = tokenStorage.getAccessToken();
   if (token) {
     headers['Authorization'] = `Bearer ${token}`;
+    if (tabHotelId) headers['X-Hotel-Id'] = tabHotelId;
   }
 
   return headers;
@@ -119,6 +132,8 @@ const handleResponse = async <T>(response: Response, retryRequest?: () => Promis
         window.dispatchEvent(new CustomEvent('hotel-deactivated'));
       }
     }
+
+    noticeOtherHotel(response.status, errorData.detail);
 
     let errorMessage = 'Request failed';
     if (errorData.detail) {

@@ -1,6 +1,6 @@
 // Main Application Sidebar — Professional Light Design with Dark Mode
 import { canOpenPath } from '@/core/lib/rolePermissions';
-import { useLocation } from 'react-router-dom';
+import { useHotelPath } from '@/core/lib/hotelPath';
 import {
   LayoutDashboard, Bed, IndianRupee, Calendar, BookOpen,
   Users, CreditCard, Settings, LogOut, Building2, Plug,
@@ -52,11 +52,11 @@ const settingsNavItems = [
 
 export function AppSidebar() {
   const { state } = useSidebar();
-  const location = useLocation();
+  const { page, to } = useHotelPath();
   const { user, hotel, logout } = useAuth();
   const collapsed = state === 'collapsed';
 
-  const isActive = (path: string) => location.pathname === path;
+  const isActive = (path: string) => page === path;
 
   const userInitials = user?.name
     ?.split(' ')
@@ -127,7 +127,7 @@ export function AppSidebar() {
                           : 'text-muted-foreground dark:text-muted-foreground hover:bg-muted/30 dark:hover:bg-slate-800 hover:text-foreground dark:hover:text-slate-200'
                       )}
                     >
-                      <NavLink to={item.url} className="flex items-center gap-2.5 w-full">
+                      <NavLink to={to(item.url)} className="flex items-center gap-2.5 w-full">
                         <item.icon
                           className={cn(
                             'h-4 w-4 shrink-0 transition-colors',
@@ -175,7 +175,7 @@ export function AppSidebar() {
                             : 'text-muted-foreground dark:text-muted-foreground hover:bg-muted/30 dark:hover:bg-slate-800 hover:text-foreground dark:hover:text-slate-200'
                         )}
                       >
-                        <NavLink to={item.url} className="flex items-center gap-2.5 w-full">
+                        <NavLink to={to(item.url)} className="flex items-center gap-2.5 w-full">
                           <item.icon
                             className={cn(
                               'h-4 w-4 shrink-0 transition-colors',
@@ -223,7 +223,7 @@ export function AppSidebar() {
                           : 'text-muted-foreground dark:text-muted-foreground hover:bg-muted/30 dark:hover:bg-slate-800 hover:text-foreground dark:hover:text-slate-200'
                       )}
                     >
-                      <NavLink to={item.url} className="flex items-center gap-2.5 w-full">
+                      <NavLink to={to(item.url)} className="flex items-center gap-2.5 w-full">
                         <item.icon
                           className={cn(
                             'h-4 w-4 shrink-0',

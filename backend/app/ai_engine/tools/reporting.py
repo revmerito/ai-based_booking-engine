@@ -1,35 +1,17 @@
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
-from reportlab.lib.utils import ImageReader
 import io
+import secrets
 from datetime import date
 
 def generate_pdf_report(revenue: int, occupancy: int, period: str) -> str:
     """
-    Generates a professional PDF report with charts for the given data.
+    Generates a professional PDF report for the given data.
     Returns the public URL to the generated PDF.
     """
     try:
-        filename = f"report_{date.today().isoformat()}.pdf"
-        
-        import matplotlib
-        matplotlib.use('Agg') # Non-interactive backend
-        import matplotlib.pyplot as plt
-
-        # 1. Generate Chart (Matplotlib)
-        plt.figure(figsize=(6, 4))
-        categories = ['Room Revenue', 'F&B Revenue', 'Other']
-        values = [revenue * 0.7, revenue * 0.2, revenue * 0.1] # Mock breakdown
-        plt.bar(categories, values, color=['#3b82f6', '#10b981', '#f59e0b'])
-        plt.title(f"Revenue Breakdown ({period})")
-        plt.ylabel("Amount (INR)")
-        
-        chart_buffer = io.BytesIO()
-        plt.savefig(chart_buffer, format='png', dpi=100)
-        chart_buffer.seek(0)
-        plt.close()
-        
-        chart_image = ImageReader(chart_buffer)
+        # The link is public, so its name must not be guessable from the date.
+        filename = f"report_{date.today().isoformat()}_{secrets.token_urlsafe(16)}.pdf"
         
         # 2. Create PDF (ReportLab)
         pdf_buffer = io.BytesIO()
@@ -51,9 +33,6 @@ def generate_pdf_report(revenue: int, occupancy: int, period: str) -> str:
         c.setFont("Helvetica", 12)
         c.drawString(70, height - 160, f"Total Revenue: INR {revenue}")
         c.drawString(70, height - 180, f"Occupancy Rate: {occupancy}%")
-        
-        # Embed Chart using ImageReader (in-memory)
-        c.drawImage(chart_image, 50, height - 450, width=500, height=300)
         
         # Footer
         c.setFont("Helvetica-Oblique", 10)
