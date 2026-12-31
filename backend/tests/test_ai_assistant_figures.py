@@ -157,3 +157,15 @@ async def test_every_reading_tool_answers(hotel):
         assert isinstance(answer, str) and answer and "Error" not in answer, name
     assert "Asha Rao" in await hotel.tools["get_today"]()
     assert "nothing paid" in await hotel.tools["get_smart_alerts"]()
+
+
+async def test_a_thinking_model_has_room_to_answer(monkeypatch, hotel):
+    """DeepSeek counts its thinking as output, so the hotel's small limit cut answers off."""
+    from app.ai_engine import agent as engine_module
+    row = await hotel.session.get(Hotel, hotel.id)
+    user = SimpleNamespace(id="u-owner", hotel_id=hotel.id, role="OWNER", hotel=SimpleNamespace(
+        settings=row.settings, address=None, ai_provider="deepseek", ai_model="deepseek-flash", ai_max_tokens=500))
+    team = await engine_module.create_agent_executor(hotel.session, user)
+    assert team.model.provider == "DeepSeek"
+    assert team.model.max_tokens == 8192
+    assert team.model.get_request_params()["extra_body"]["thinking"] == {"type": "enabled"}

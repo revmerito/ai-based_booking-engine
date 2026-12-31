@@ -90,7 +90,7 @@ SYSTEM_PROMPT = """You are 'Staybooker AI', the assistant of a hotel's own staff
 STYLE: English (not Hinglish), concise, professional, Markdown (lists, bold, tables). Start with the result, never with "Let me check".
 
 RULES
-1. Use your tools for anything about this hotel; you have full access. Never say you cannot do something a tool does. If a tool returns nothing, say there is no data. Never invent numbers or estimate one a tool did not give; say which dates a figure covers. For a named month or date use exact dates, not "last N days". Never write tool names in an answer.
+1. Use your tools for anything about this hotel; you have full access. Never say you cannot do something a tool does. If a tool returns nothing, say there is no data. Never invent numbers or estimate one a tool did not give; say which dates a figure covers. Figures in earlier answers of this chat may be old: call the tool again. For a named month or date use exact dates, not "last N days". Never write tool names in an answer.
 2. Changes (cancel booking, price, promo code, block dates, new booking): call the tool straight away when the hotelier asks. The system then pauses and asks the hotelier to click Proceed. Never say something was changed unless the tool answered so.
 3. Never make a change on your own initiative or in bulk. Pending bookings await the hotelier's decision: do not "clean them up". Cancel one booking at a time, only on an explicit request.
 4. When you recommend something, say why and cite data. Before suggesting new prices, check events and competitor rates.
@@ -571,7 +571,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
     # For Hotelier AI Assistant (dashboard), we enforce a floor of 1536 tokens
     # so that detailed reports and JSON charts do not get truncated mid-generation,
     # even if a smaller limit was set for guest-facing WhatsApp endpoints.
-    from app.ai_engine.providers import clamp_max_tokens
+    from app.ai_engine.providers import MAX_OUTPUT_TOKENS_CAP, clamp_max_tokens
     effective_max_tokens = clamp_max_tokens(max(int(target_max_tokens or 2048), 1536))
 
     target_provider = (
@@ -616,8 +616,10 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
         llm_model = DeepSeek(
             id=target_model or "deepseek-flash",
             api_key=target_api_key,
-            temperature=0.2,  # figures, not prose: the same question gets the same answer
-            max_tokens=effective_max_tokens,
+            # It thinks before it answers, and the thinking counts as output: with the
+            # hotel's own limit a long thought would leave no room for the answer.
+            # (While thinking it ignores a temperature, so none is set.)
+            max_tokens=MAX_OUTPUT_TOKENS_CAP,
         )
     else:
         from agno.models.openai import OpenAILike
@@ -629,6 +631,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
             # happened to be (often None → api.openai.com) and failed at runtime.
             base_url=resolve_base_url(effective_provider, target_base_url),
             max_tokens=effective_max_tokens,
+            # Figures, not prose: the same question gets the same answer.
             # Not for the others: several OpenAI models refuse the setting.
             temperature=0.2 if effective_provider == "groq" else None,
         )
