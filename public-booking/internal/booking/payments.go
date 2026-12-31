@@ -65,14 +65,17 @@ func (s *Service) secret(ctx context.Context, db database, h hotel, name string)
 			return "", fmt.Errorf("resolve property credential: %w", err)
 		}
 		if secret == "" {
-			return "", fault(503, "Property payment credential is missing")
+			return "", fault(503, "Property credential is missing")
 		}
 		return secret, nil
 	}
 	if secret := str(h.Settings, name, ""); secret != "" {
 		return secret, nil
 	}
-	return "", fault(503, "Payments are not configured for this property")
+	if strings.HasPrefix(name, "razorpay_") {
+		return "", fault(503, "Payments are not configured for this property")
+	}
+	return "", fault(503, name+" is not configured for this property")
 }
 
 func (s *Service) credentials(ctx context.Context, db database, h hotel) (string, string, error) {

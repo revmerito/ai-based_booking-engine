@@ -368,8 +368,22 @@ func TestPostgresBookingAndPayment(t *testing.T) {
 	})
 	t.Run("notification retries remain durable", func(t *testing.T) {
 		s.gateway.client = &http.Client{Transport: roundTripper(func(*http.Request) (*http.Response, error) { return nil, errors.New("mail unavailable") })}
-		// The first event needs no email; the next confirmed event fails and is deferred.
+		// A late confirmation for a cancelled booking is dropped without any mail.
+		var cancelled string
+		if e := s.pool.QueryRow(ctx, `SELECT id FROM bookings WHERE status='CANCELLED' LIMIT 1`).Scan(&cancelled); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := s.pool.Exec(ctx, `UPDATE public_booking_outbox SET next_attempt_at=now()+interval '1 hour' WHERE delivered_at IS NULL`); e != nil {
+			t.Fatal(e)
+		}
+		if _, e := s.pool.Exec(ctx, `INSERT INTO public_booking_outbox(booking_id,event_type) VALUES($1,'booking_confirmed')`, cancelled); e != nil {
+			t.Fatal(e)
+		}
 		if e := s.deliverNext(ctx); e != nil {
+			t.Fatal("cancelled booking was still confirmed to the guest", e)
+		}
+		// The cancellation itself needs an email, which fails and is deferred.
+		if _, e := s.pool.Exec(ctx, `INSERT INTO public_booking_outbox(booking_id,event_type) VALUES($1,'booking_cancelled')`, cancelled); e != nil {
 			t.Fatal(e)
 		}
 		if e := s.deliverNext(ctx); e == nil {
@@ -386,7 +400,7 @@ func TestPostgresBookingAndPayment(t *testing.T) {
 			t.Fatal(e)
 		}
 		var eventID int64
-		if e := s.pool.QueryRow(ctx, `INSERT INTO public_booking_outbox(booking_id,event_type) VALUES($1,'booking_confirmed') RETURNING id`, id).Scan(&eventID); e != nil {
+		if e := s.pool.QueryRow(ctx, `INSERT INTO public_booking_outbox(booking_id,event_type) VALUES($1,'booking_cancelled') RETURNING id`, id).Scan(&eventID); e != nil {
 			t.Fatal(e)
 		}
 		counts := map[string]int{}

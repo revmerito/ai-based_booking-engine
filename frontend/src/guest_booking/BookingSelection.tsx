@@ -1138,9 +1138,11 @@ export default function BookingSelection() {
                     <div className="flex items-center gap-3 w-full md:w-auto">
                         {isLoyaltyChecked ? (
                             <div className="flex flex-wrap items-center gap-2">
-                                <Badge className="bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold px-3 py-1.5 border-0 rounded-full text-xs">
-                                    {loyaltyBalance} Points Available
-                                </Badge>
+                                {loyaltyBalance > 0 && (
+                                    <Badge className="bg-amber-100 hover:bg-amber-200 text-amber-800 font-extrabold px-3 py-1.5 border-0 rounded-full text-xs">
+                                        {loyaltyBalance} Points Available
+                                    </Badge>
+                                )}
                                 <Button
                                     variant="ghost" 
                                     size="sm" 
