@@ -10,10 +10,11 @@ argon2-cffi
 asyncpg
 psycopg[binary]
 brevo-python
-duckduckgo-search
+ddgs
 email-validator
 fastapi
 gunicorn
+holidays
 httpx
 # Pinned: the destructive-action safety gate relies on agno's
 # @tool(requires_confirmation=True) human-in-the-loop pause/resume API. Leaving
@@ -22,7 +23,6 @@ agno==2.6.20
 groq
 openai
 matplotlib
-openmeteo-requests
 pandas
 passlib[bcrypt]
 pydantic-settings
@@ -35,8 +35,6 @@ razorpay
 redis
 reportlab
 requests
-requests-cache
-retry-requests
 # Keep the configured 2.x privacy API; 3.x removes send_default_pii and changes
 # collection defaults. Upgrade the integration explicitly before taking 3.x.
 sentry-sdk[fastapi]>=2.64,<3
