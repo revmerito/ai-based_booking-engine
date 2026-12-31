@@ -11,7 +11,7 @@ from app.core.utils.time import utcnow
 from app.core.utils.feature_flags import require_feature
 # create_agent_executor is imported lazily inside the handler to avoid pulling in
 # pandas + matplotlib (~150MB RSS) at worker boot when the agent is never called.
-from app.ai_engine.answers import answer_text
+from app.ai_engine.answers import answer_text, final_text
 from app.core.utils.limiter import limiter
 from app.ai_engine.ai_usage import enforce_ai_token_quota, extract_total_tokens, record_usage_soon
 
@@ -358,7 +358,7 @@ async def chat_stream(
     # - Member-level: RunContent, ToolCallStarted (no session_id on RunCompleted)
     # TeamRunContent is sent as "partial" so the answer appears while it is written. It can
     # start with narration ("Let me check..."): the page drops it when a tool starts, and
-    # replaces it with TeamRunCompleted.content, the clean final response.
+    # replaces it with the final "content".
     _TOOL_EVENTS = {"TeamToolCallStarted", "ToolCallStarted"}
 
     async def name_new_chat(agent, sid):
@@ -388,6 +388,8 @@ async def chat_stream(
             # Capture session_id from the first event that carries it (TeamRunStarted arrives
             # before TeamRunCompleted and reliably has session_id set by Agno).
             captured_session_id: str | None = None
+            # Written since the last tool call: the answer without the introduction.
+            answer = ""
 
             async for evt in agent.arun(
                 payload.message,
@@ -403,6 +405,7 @@ async def chat_stream(
                     captured_session_id = getattr(evt, "session_id", None) or None
 
                 if ev in _TOOL_EVENTS:
+                    answer = ""
                     tool_name = ""
                     if getattr(evt, "tool", None):
                         tool_name = getattr(evt.tool, "tool_name", "") or ""
@@ -410,6 +413,7 @@ async def chat_stream(
 
                 elif ev == "TeamRunContent":
                     if isinstance(evt.content, str) and evt.content:
+                        answer += evt.content
                         yield f"data: {json.dumps({'type': 'partial', 'delta': evt.content})}\n\n"
 
                 elif ev == "TeamRunCompleted":
@@ -418,9 +422,7 @@ async def chat_stream(
                         or captured_session_id
                         or getattr(agent, "session_id", None)
                     )
-                    # Always use TeamRunCompleted.content — it's the clean, final response
-                    # with no intermediate "Let me check..." narration.
-                    full_text = getattr(evt, "content", None)
+                    full_text = answer.strip() or getattr(evt, "content", None)
                     if full_text:
                         yield f"data: {json.dumps({'type': 'content', 'delta': str(full_text)})}\n\n"
                     record_usage_soon(current_user.hotel_id, evt, agent_type="hotelier", user_identifier=str(current_user.id))
@@ -627,7 +629,7 @@ async def get_chat_session_history(session_id: str, current_user: CurrentUser):
             continue
         try:
             raw_input = getattr(run, "input", None)
-            ai_text = getattr(run, "content", None)
+            ai_text = final_text(run)
             # run.input is a TeamRunInput dataclass — extract plain text from input_content.
             if raw_input is not None:
                 user_text = getattr(raw_input, "input_content", None)

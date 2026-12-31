@@ -7,7 +7,6 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from agno.team import Team
 from agno.tools import tool
-from agno.db.postgres import AsyncPostgresDb
 from app.core.utils.occupancy import occupancy_pct
 from app.ai_engine.cache import cached_tool
 
@@ -78,40 +77,10 @@ def _has_cancel_intent(query: str) -> bool:
 # (the chat path AND the /agent/chat/confirm resume path). Cache one engine/db per
 # worker, with env-driven pool sizing so DB_POOL_SIZE * WEB_CONCURRENCY * replicas
 # stays within Supabase's connection limit.
-_agent_session_db = None
-
-
 def _get_agent_session_db():
-    """Return a cached AsyncPostgresDb for agno sessions (one engine per worker)."""
-    global _agent_session_db
-    if _agent_session_db is not None:
-        return _agent_session_db
-
-    from sqlalchemy.ext.asyncio import create_async_engine
-    settings = get_settings()
-
-    # Force asyncpg so a bare postgres:// URL doesn't resolve to psycopg (which
-    # rejects the asyncpg-only ssl/statement_cache_size connect args).
-    db_url = settings.DATABASE_URL
-    if db_url.startswith("postgres://"):
-        db_url = "postgresql+asyncpg://" + db_url[len("postgres://"):]
-    elif db_url.startswith("postgresql://"):
-        db_url = "postgresql+asyncpg://" + db_url[len("postgresql://"):]
-
-    # statement_cache_size=0 avoids InvalidSQLStatementNameError under Supabase's
-    # pgbouncer transaction pooling.
-    connect_args = {"statement_cache_size": 0} if "asyncpg" in db_url else {}
-    engine_kwargs = {"connect_args": connect_args, "pool_pre_ping": True}
-    if "sqlite" not in db_url:
-        engine_kwargs.update(
-            pool_size=settings.DB_POOL_SIZE,
-            max_overflow=settings.DB_MAX_OVERFLOW,
-            pool_recycle=settings.DB_POOL_RECYCLE,
-            pool_timeout=settings.DB_POOL_TIMEOUT,
-        )
-    engine = create_async_engine(db_url, **engine_kwargs)
-    _agent_session_db = AsyncPostgresDb(db_engine=engine, session_table="agno_sessions")
-    return _agent_session_db
+    """The chat store. Shared with the session list, so there is one pool per worker."""
+    from app.ai_assistant.agent import _make_agent_db
+    return _make_agent_db()
 
 # System Prompt specialized for Staybooker
 # Sent with every AI call, together with the tool descriptions below, and paid
@@ -744,7 +713,7 @@ async def create_agent_executor(session: AsyncSession, user: User, user_query: O
     agent_db = _get_agent_session_db()
 
     # DoS / runaway-agent guards (CLAUDE.md §4): cap how many tools a single run
-    # may call and how many past tool results are replayed into context,  Without tool_call_limit, a jailbroken/looping prompt
+    # may call and how many past tool results are replayed into context. Without tool_call_limit, a jailbroken/looping prompt
     # could call DB tools unbounded and hammer Postgres.
     agent_caps = dict(
         tool_call_limit=settings.AI_TOOL_CALL_LIMIT,
