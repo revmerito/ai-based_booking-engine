@@ -94,7 +94,7 @@ async def test_every_question_reaches_every_tool(assistant):
 
 async def test_several_tools_at_once_share_the_database_session(assistant):
     agent = await assistant.make(
-        [("get_room_inventory", {}), ("get_pending_approvals", {}), ("get_todays_arrivals", {})], "All good.",
+        [("get_room_inventory", {}), ("get_pending_approvals", {}), ("get_today", {})], "All good.",
         query="overview")
     result = await agent.arun("overview", user_id=assistant.owner)
     assert result.content == "All good."

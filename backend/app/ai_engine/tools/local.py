@@ -166,9 +166,9 @@ async def web_search(query: str, hotel_place: str = "") -> str:
     return fence(results) if results else "No web results found."
 
 
-async def local_events(place_query: str, city: str, month: str = "") -> str:
+async def local_events(place_query: str, city: str, month: str = "", today: Optional[date] = None) -> str:
     """Holidays from the calendar, and events the web lists, for one month (YYYY-MM)."""
-    today = date.today()
+    today = today or date.today()
     try:
         start = date.fromisoformat(f"{month}-01")
     except ValueError:

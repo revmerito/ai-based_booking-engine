@@ -1,9 +1,19 @@
+"""Figures the hotelier's assistant answers with.
+
+Revenue, occupancy, ADR and RevPAR come from the Analytics page's own calculation,
+so the assistant and the page can never give two different numbers.
+"""
 import json
-from typing import List, Dict, Any
-from datetime import date, timedelta
 from collections import defaultdict
-from sqlmodel import select, func, and_
-from app.bookings.booking import Booking, BookingStatus, BookingSource, Guest
+from datetime import date, timedelta
+from typing import Any, Dict, List
+
+from sqlmodel import and_, func, or_, select
+
+from app.analytics.analytics import _ACTIVE_STATUSES, _build_occupied_per_date, _compute_dashboard
+from app.bookings.booking import Booking, BookingStatus, Guest
+from app.core.utils.occupancy import occupancy_pct
+from app.core.utils.time import midnight_utc
 from app.rooms.room import RoomType
 
 
@@ -11,534 +21,316 @@ def _chart(d: dict) -> str:
     return f"\n[CHART_DATA]\n{json.dumps(d, default=str)}\n[/CHART_DATA]\n"
 
 
-async def logic_get_revenue_trend(session, hotel_id: str, days: int = 30) -> str:
-    end_date = date.today()
-    start_date = end_date - timedelta(days=days - 1)
+async def _report(session, hotel_id: str, days: int) -> Dict[str, Any]:
+    return await _compute_dashboard(session, hotel_id, max(1, min(int(days or 30), 365)))
 
-    query = select(Booking).where(
+
+def _period(report: dict) -> str:
+    chart = report["chart_data"]
+    return f"{chart[0]['date']} to {chart[-1]['date']} ({len(chart)} days, same as the Analytics page)"
+
+
+async def _inventory(session, hotel_id: str) -> int:
+    return int((await session.execute(select(func.sum(RoomType.total_inventory)).where(
+        RoomType.hotel_id == hotel_id, RoomType.is_active == True,  # noqa: E712
+    ))).scalar() or 0)
+
+
+async def logic_get_kpis(session, hotel_id: str, days: int = 30) -> str:
+    r = await _report(session, hotel_id, days)
+    before = r["previous"]
+    return "\n".join([
+        f"**Figures for {_period(r)}:**",
+        f"- Revenue of bookings made in the period: ₹{r['revenue_total']:,.0f} (period before: ₹{before['revenue']:,.0f})",
+        f"- Bookings made: {r['total_bookings']} (before: {before['bookings']}), rooms: {r['rooms_booked']}",
+        f"- Occupancy of the nights in the period: {r['occupancy_rate']}% of {r['total_rooms']} rooms (before: {before['occupancy']}%)",
+        f"- ADR: ₹{r['avg_daily_rate']:,.2f}",
+        f"- RevPAR: ₹{r['rev_par']:,.2f}",
+        f"- Cancelled: {r['cancellations_count']} ({r['cancellation_rate']}%), worth ₹{r['lost_revenue']:,.0f}",
+        f"- Website visitors: {r['total_visitors']}, of whom {r['conversion_rate']}% booked",
+        "Costs are not recorded, so profit is unknown.",
+    ])
+
+
+async def logic_get_period(session, hotel_id: str, zone, start: date, end: date) -> str:
+    """Exact dates, past or future. Same rules as the Analytics page."""
+    made_from, made_to = midnight_utc(start, zone), midnight_utc(end + timedelta(days=1), zone)
+    rows = (await session.execute(select(Booking).where(
         Booking.hotel_id == hotel_id,
-        Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.CHECKED_OUT]),
-        Booking.check_in >= start_date,
-        Booking.check_in <= end_date
-    )
-    result = await session.execute(query)
-    bookings = result.scalars().all()
+        Booking.status.in_(_ACTIVE_STATUSES),
+        or_(
+            and_(Booking.check_in <= end, Booking.check_out > start),
+            and_(Booking.created_at >= made_from, Booking.created_at < made_to),
+        ),
+    ))).scalars().all()
+    made = [b for b in rows if made_from <= b.created_at < made_to]
+    days = (end - start).days + 1
+    inventory = await _inventory(session, hotel_id)
+    sold = sum(_build_occupied_per_date(rows, start, end).values())
+    revenue, stays = 0.0, 0
+    for b in rows:
+        inside = (min(b.check_out, end + timedelta(days=1)) - max(b.check_in, start)).days
+        if inside > 0:
+            stays += 1
+            revenue += float(b.total_amount) * inside / max((b.check_out - b.check_in).days, 1)
+    return "\n".join([
+        f"**{start} to {end} ({days} night(s)):**",
+        f"- Stays: {stays} booking(s), {sold} room nights sold of {inventory * days}, occupancy {occupancy_pct(sold, inventory * days)}%",
+        f"- Revenue of those nights: ₹{revenue:,.0f}",
+        f"- ADR: ₹{revenue / sold if sold else 0:,.2f}, RevPAR: ₹{revenue / (inventory * days) if inventory else 0:,.2f}",
+        f"- Bookings made on these dates, whenever the stay is: {len(made)}, worth ₹{sum(b.total_amount for b in made):,.0f}",
+        "Pending bookings are counted, cancelled ones are not. Nights still to come can still sell.",
+    ])
 
-    # Attribute revenue to check-in date
-    daily: Dict[str, float] = {}
-    current = start_date
-    while current <= end_date:
-        daily[current.isoformat()] = 0.0
-        current += timedelta(days=1)
 
-    for b in bookings:
-        key = b.check_in.isoformat()
-        if key in daily:
-            daily[key] += b.total_amount
-
-    data = [{"date": k[-5:], "revenue": round(v)} for k, v in sorted(daily.items())]
-    total = round(sum(v["revenue"] for v in data))
-
-    chart = {
+async def logic_get_revenue_trend(session, hotel_id: str, days: int = 30) -> str:
+    r = await _report(session, hotel_id, days)
+    data = [{"date": p["date"][-5:], "revenue": round(p["revenue"])} for p in r["chart_data"]]
+    return f"**Revenue by the day the booking was made, {_period(r)}: ₹{r['revenue_total']:,.0f}**" + _chart({
         "type": "line",
-        "title": f"Daily Revenue — Last {days} Days",
+        "title": f"Daily Revenue — Last {len(data)} Days",
         "data": data,
         "xKey": "date",
-        "yKeys": [{"key": "revenue", "label": "Revenue (₹)", "color": "#d11026"}]
-    }
-    return f"**Total Revenue (Last {days} days): ₹{total:,}**" + _chart(chart)
+        "yKeys": [{"key": "revenue", "label": "Revenue (₹)", "color": "#d11026"}],
+    })
 
 
 async def logic_get_occupancy_trend(session, hotel_id: str, days: int = 30) -> str:
-    end_date = date.today()
-    start_date = end_date - timedelta(days=days - 1)
-
-    # Total inventory
-    inv_res = await session.execute(
-        select(func.sum(RoomType.total_inventory)).where(RoomType.hotel_id == hotel_id)
-    )
-    total_inventory = inv_res.scalar() or 0
-    if total_inventory == 0:
+    r = await _report(session, hotel_id, days)
+    if not r["total_rooms"]:
         return "No room inventory found."
-
-    # Bookings overlapping the window
-    b_res = await session.execute(select(Booking).where(
-        Booking.hotel_id == hotel_id,
-        Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.CHECKED_OUT]),
-        Booking.check_in < end_date + timedelta(days=1),
-        Booking.check_out > start_date
-    ))
-    bookings = b_res.scalars().all()
-
-    daily_occ: Dict[str, int] = {}
-    current = start_date
-    while current <= end_date:
-        daily_occ[current.isoformat()] = 0
-        current += timedelta(days=1)
-
-    for b in bookings:
-        cur = max(b.check_in, start_date)
-        stop = min(b.check_out, end_date + timedelta(days=1))
-        while cur < stop:
-            key = cur.isoformat()
-            if key in daily_occ:
-                daily_occ[key] += len(b.rooms)
-            cur += timedelta(days=1)
-
-    data = [
-        {"date": k[-5:], "occupancy": round((v / total_inventory) * 100, 1)}
-        for k, v in sorted(daily_occ.items())
-    ]
-    avg_occ = round(sum(d["occupancy"] for d in data) / len(data), 1)
-
-    chart = {
+    data = [{"date": p["date"][-5:], "occupancy": p["occupancy"]} for p in r["chart_data"]]
+    return f"**Average occupancy, {_period(r)}: {r['occupancy_rate']}%**" + _chart({
         "type": "line",
-        "title": f"Daily Occupancy % — Last {days} Days",
+        "title": f"Daily Occupancy % — Last {len(data)} Days",
         "data": data,
         "xKey": "date",
-        "yKeys": [{"key": "occupancy", "label": "Occupancy %", "color": "#10B981"}]
-    }
-    return f"**Average Occupancy (Last {days} days): {avg_occ}%**" + _chart(chart)
+        "yKeys": [{"key": "occupancy", "label": "Occupancy %", "color": "#10B981"}],
+    })
 
 
 async def logic_get_booking_source_breakdown(session, hotel_id: str, days: int = 30) -> str:
-    start_date = date.today() - timedelta(days=days)
-
-    b_res = await session.execute(select(Booking).where(
-        Booking.hotel_id == hotel_id,
-        Booking.status != BookingStatus.CANCELLED,
-        Booking.check_in >= start_date
-    ))
-    bookings = b_res.scalars().all()
-
-    source_data: Dict[str, Dict] = defaultdict(lambda: {"count": 0, "revenue": 0.0})
-    for b in bookings:
-        src = (b.source or "direct").replace("_", " ").title()
-        source_data[src]["count"] += 1
-        source_data[src]["revenue"] += b.total_amount
-
-    if not source_data:
-        return "No booking data available for the selected period."
-
-    data = [
-        {"source": src, "bookings": v["count"], "revenue": round(v["revenue"])}
-        for src, v in sorted(source_data.items(), key=lambda x: -x[1]["revenue"])
-    ]
-
-    chart = {
+    r = await _report(session, hotel_id, days)
+    if not r["channel_mix"]:
+        return f"No bookings were made in {_period(r)}."
+    data = [{"source": c["channel"], "bookings": c["bookings"], "revenue": round(c["revenue"])} for c in r["channel_mix"]]
+    return f"**Where bookings came from, {_period(r)}:**" + _chart({
         "type": "pie",
         "title": f"Booking Sources — Last {days} Days",
         "data": data,
         "xKey": "source",
-        "yKeys": [{"key": "bookings", "label": "Bookings", "color": "#d11026"}]
-    }
-    return f"**Booking Source Breakdown (Last {days} days):**" + _chart(chart)
+        "yKeys": [{"key": "bookings", "label": "Bookings", "color": "#d11026"}],
+    })
 
 
 async def logic_get_room_performance(session, hotel_id: str, days: int = 30) -> str:
-    start_date = date.today() - timedelta(days=days)
-
-    rt_res = await session.execute(select(RoomType).where(RoomType.hotel_id == hotel_id))
-    room_types = {rt.id: rt.name for rt in rt_res.scalars().all()}
-
-    b_res = await session.execute(select(Booking).where(
-        Booking.hotel_id == hotel_id,
-        Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.CHECKED_OUT]),
-        Booking.check_in >= start_date
-    ))
-    bookings = b_res.scalars().all()
-
-    perf: Dict[str, Dict] = defaultdict(lambda: {"bookings": 0, "revenue": 0.0})
-    for b in bookings:
-        for room in b.rooms:
-            rt_id = room.get("room_type_id")
-            name = room_types.get(rt_id, "Unknown")
-            perf[name]["bookings"] += 1
-            perf[name]["revenue"] += room.get("total_price", 0)
-
-    if not perf:
-        return "No booking data for room performance."
-
-    data = [
-        {"room": name, "bookings": v["bookings"], "revenue": round(v["revenue"])}
-        for name, v in sorted(perf.items(), key=lambda x: -x[1]["revenue"])
-    ]
-
-    chart = {
+    r = await _report(session, hotel_id, days)
+    if not r["revenue_by_room_type"]:
+        return f"No bookings were made in {_period(r)}."
+    # Both lists hold one entry per room type; names repeat only if two types share one.
+    counts: Dict[str, int] = defaultdict(int)
+    for room in r["most_booked_rooms"]:
+        counts[room["name"]] += room["count"]
+    data = [{"room": x["name"], "bookings": counts[x["name"]], "revenue": round(x["value"])} for x in r["revenue_by_room_type"]]
+    return f"**Rooms booked, {_period(r)} (room price before tax and discount):**" + _chart({
         "type": "bar",
         "title": f"Room Performance — Last {days} Days",
         "data": data,
         "xKey": "room",
         "yKeys": [
             {"key": "revenue", "label": "Revenue (₹)", "color": "#d11026"},
-            {"key": "bookings", "label": "Bookings", "color": "#10B981"}
-        ]
-    }
-    return f"**Room-wise Performance (Last {days} days):**" + _chart(chart)
+            {"key": "bookings", "label": "Bookings", "color": "#10B981"},
+        ],
+    })
 
 
-async def logic_get_revpar(session, hotel_id: str, days: int = 30) -> str:
-    end_date = date.today()
-    start_date = end_date - timedelta(days=days - 1)
-
-    inv_res = await session.execute(
-        select(func.sum(RoomType.total_inventory)).where(RoomType.hotel_id == hotel_id)
-    )
-    total_inventory = inv_res.scalar() or 0
-    if total_inventory == 0:
-        return "No room inventory configured."
-
-    b_res = await session.execute(select(Booking).where(
+async def logic_get_revenue_forecast(session, hotel_id: str, today: date, forecast_days: int = 30) -> str:
+    """Per night: what is already booked, or a usual night of that weekday if that is more."""
+    days = max(1, min(int(forecast_days or 30), 180))
+    weeks = 8
+    history = today - timedelta(weeks=weeks)
+    end = today + timedelta(days=days)
+    bookings = (await session.execute(select(Booking).where(
         Booking.hotel_id == hotel_id,
-        Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.CHECKED_OUT]),
-        Booking.check_in < end_date + timedelta(days=1),
-        Booking.check_out > start_date
-    ))
-    bookings = b_res.scalars().all()
+        Booking.status.in_(_ACTIVE_STATUSES),
+        Booking.check_in < end,
+        Booking.check_out > history,
+    ))).scalars().all()
 
-    total_revenue = 0.0
-    occupied_nights = 0
+    nightly: Dict[date, float] = defaultdict(float)
     for b in bookings:
-        overlap_start = max(b.check_in, start_date)
-        overlap_end = min(b.check_out, end_date + timedelta(days=1))
-        nights = (overlap_end - overlap_start).days
-        if nights > 0:
-            daily_rate = b.total_amount / max((b.check_out - b.check_in).days, 1)
-            total_revenue += daily_rate * nights * len(b.rooms)
-            occupied_nights += nights * len(b.rooms)
-
-    available_nights = total_inventory * days
-    revpar = round(total_revenue / available_nights, 2) if available_nights > 0 else 0
-    adr = round(total_revenue / occupied_nights, 2) if occupied_nights > 0 else 0
-    occupancy_pct = round((occupied_nights / available_nights) * 100, 1) if available_nights > 0 else 0
-
-    # Monthly breakdown for chart (last 3 months)
-    chart_data = [
-        {"metric": "RevPAR", "value": revpar},
-        {"metric": "ADR", "value": adr},
-        {"metric": "Occupancy %", "value": occupancy_pct},
+        nights = max((b.check_out - b.check_in).days, 1)
+        for i in range(nights):
+            nightly[b.check_in + timedelta(days=i)] += float(b.total_amount) / nights
+    # Every night counts, the empty ones too: one sale in 8 Fridays is not a sale each Friday.
+    usual = [
+        sum(nightly[history + timedelta(days=i)] for i in range(weeks * 7)
+            if (history + timedelta(days=i)).weekday() == weekday) / weeks
+        for weekday in range(7)
     ]
-
-    chart = {
-        "type": "bar",
-        "title": f"KPI Summary — Last {days} Days",
-        "data": chart_data,
-        "xKey": "metric",
-        "yKeys": [{"key": "value", "label": "Value", "color": "#F59E0B"}]
-    }
-
-    summary = (
-        f"**Hotel KPI — Last {days} Days:**\n"
-        f"- **RevPAR**: ₹{revpar:,}\n"
-        f"- **ADR** (Avg Daily Rate): ₹{adr:,}\n"
-        f"- **Occupancy**: {occupancy_pct}%\n"
-        f"- **Total Revenue**: ₹{round(total_revenue):,}"
-    )
-    return summary + _chart(chart)
-
-
-async def logic_get_revenue_forecast(session, hotel_id: str, forecast_days: int = 30) -> str:
-    # Use last 8 weeks of data to compute avg revenue by day-of-week
-    history_start = date.today() - timedelta(weeks=8)
-    end_date = date.today() - timedelta(days=1)
-
-    b_res = await session.execute(select(Booking).where(
-        Booking.hotel_id == hotel_id,
-        Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.CHECKED_OUT]),
-        Booking.check_in >= history_start,
-        Booking.check_in <= end_date
-    ))
-    bookings = b_res.scalars().all()
-
-    dow_totals: Dict[int, float] = defaultdict(float)  # 0=Mon, 6=Sun
-    dow_counts: Dict[int, int] = defaultdict(int)
-
-    for b in bookings:
-        dow = b.check_in.weekday()
-        dow_totals[dow] += b.total_amount
-        dow_counts[dow] += 1
-
-    dow_avg = {
-        dow: (dow_totals[dow] / dow_counts[dow]) if dow_counts[dow] > 0 else 0
-        for dow in range(7)
-    }
-
-    # Generate forecast
-    forecast = []
-    today = date.today()
-    for i in range(forecast_days):
-        future_date = today + timedelta(days=i)
-        dow = future_date.weekday()
-        predicted = round(dow_avg.get(dow, 0))
-        forecast.append({"date": future_date.strftime("%m/%d"), "predicted": predicted})
-
-    if all(f["predicted"] == 0 for f in forecast):
-        return "Not enough historical data to generate a forecast (need at least a few weeks of bookings)."
-
-    total_forecast = sum(f["predicted"] for f in forecast)
-
-    chart = {
-        "type": "bar",
-        "title": f"Revenue Forecast — Next {forecast_days} Days",
-        "data": forecast,
-        "xKey": "date",
-        "yKeys": [{"key": "predicted", "label": "Predicted Revenue (₹)", "color": "#3B82F6"}]
-    }
+    data = []
+    for i in range(days):
+        night = today + timedelta(days=i)
+        booked = round(nightly[night])
+        data.append({"date": night.strftime("%m/%d"), "booked": booked,
+                     "predicted": max(booked, round(usual[night.weekday()]))})
+    on_books, expected = sum(d["booked"] for d in data), sum(d["predicted"] for d in data)
+    if not expected:
+        return f"Nothing is booked for the next {days} nights and there were no stays in the last {weeks} weeks: no forecast is possible."
     return (
-        f"**Forecast: ₹{total_forecast:,} expected revenue over next {forecast_days} days**\n"
-        f"_(Based on day-of-week patterns from last 8 weeks)_"
-        + _chart(chart)
-    )
+        f"**Next {days} nights: ₹{on_books:,} already booked, ₹{expected:,} expected.**\n"
+        f"Expected = what is booked, or the average for that weekday over the last {weeks} weeks if higher. "
+        "It is a rough estimate and knows nothing of events or seasons."
+    ) + _chart({
+        "type": "bar",
+        "title": f"Revenue Forecast — Next {days} Nights",
+        "data": data,
+        "xKey": "date",
+        "yKeys": [
+            {"key": "booked", "label": "Already booked (₹)", "color": "#10B981"},
+            {"key": "predicted", "label": "Expected (₹)", "color": "#3B82F6"},
+        ],
+    })
 
 
-async def logic_get_smart_alerts(session, hotel_id: str) -> str:
-    today = date.today()
+async def logic_get_smart_alerts(session, hotel_id: str, today: date) -> str:
     alerts: List[str] = []
-
-    # 1. Low upcoming occupancy (next 7 days)
-    inv_res = await session.execute(
-        select(func.sum(RoomType.total_inventory)).where(RoomType.hotel_id == hotel_id)
-    )
-    total_inv = inv_res.scalar() or 0
-
-    if total_inv > 0:
-        next_week = today + timedelta(days=7)
-        upcoming_res = await session.execute(select(Booking).where(
-            Booking.hotel_id == hotel_id,
-            Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN]),
-            Booking.check_in < next_week,
-            Booking.check_out > today
-        ))
-        upcoming = upcoming_res.scalars().all()
-
-        daily_booked: Dict[str, int] = {}
-        for i in range(7):
-            daily_booked[(today + timedelta(days=i)).isoformat()] = 0
-
-        for b in upcoming:
-            cur = max(b.check_in, today)
-            stop = min(b.check_out, today + timedelta(days=7))
-            while cur < stop:
-                key = cur.isoformat()
-                if key in daily_booked:
-                    daily_booked[key] += len(b.rooms)
-                cur += timedelta(days=1)
-
-        low_days = [d for d, cnt in daily_booked.items() if (cnt / total_inv) < 0.4]
-        if low_days:
-            alerts.append(
-                f"🔴 **Low Occupancy Alert**: {len(low_days)} days in the next 7 have <40% occupancy. "
-                f"Consider a promo or rate drop to fill rooms."
-            )
-
-        high_days = [d for d, cnt in daily_booked.items() if (cnt / total_inv) >= 0.85]
-        if high_days:
-            alerts.append(
-                f"🟢 **High Demand Alert**: {len(high_days)} days in the next 7 have ≥85% occupancy. "
-                f"Consider raising rates to maximise revenue."
-            )
-
-    # 2. Stale pending approvals (> 12 hours old)
-    stale_cutoff = today - timedelta(hours=12)
-    pending_res = await session.execute(select(Booking).where(
+    open_bookings = (await session.execute(select(Booking).where(
         Booking.hotel_id == hotel_id,
-        Booking.status == BookingStatus.PENDING
-    ))
-    pending_bookings = pending_res.scalars().all()
-    if pending_bookings:
-        alerts.append(
-            f"⏳ **{len(pending_bookings)} Pending Booking(s)** waiting for your confirmation. "
-            f"Guests are waiting — confirm or cancel now."
-        )
+        Booking.status.in_([BookingStatus.PENDING, BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN]),
+    ))).scalars().all()
 
-    # 3. Unpaid confirmed bookings
-    unpaid_res = await session.execute(select(Booking).where(
-        Booking.hotel_id == hotel_id,
-        Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN]),
-        Booking.paid_amount < Booking.total_amount
-    ))
-    unpaid = unpaid_res.scalars().all()
+    # 1. Occupancy of the next 7 nights
+    inventory = await _inventory(session, hotel_id)
+    if inventory:
+        occupied = _build_occupied_per_date(open_bookings, today, today + timedelta(days=6))
+        week = {today + timedelta(days=i): occupancy_pct(occupied.get(today + timedelta(days=i), 0), inventory) for i in range(7)}
+        listed = lambda nights: ", ".join(f"{d:%a %d %b} {week[d]}%" for d in nights)  # noqa: E731
+        low, high = [d for d in week if week[d] < 40], [d for d in week if week[d] >= 85]
+        if low:
+            alerts.append(f"🔴 **Low occupancy** (under 40%) on {len(low)} of the next 7 nights: {listed(low)}.")
+        if high:
+            alerts.append(f"🟢 **High demand** (85% or more) on {len(high)} of the next 7 nights: {listed(high)}.")
+
+    # 2. Waiting for the hotel
+    pending = [b for b in open_bookings if b.status == BookingStatus.PENDING]
+    if pending:
+        late = sum(1 for b in pending if b.check_in < today)
+        alerts.append(f"⏳ **{len(pending)} pending booking(s)** wait for confirmation"
+                      + (f", {late} of them with a check-in date already past." if late else "."))
+
+    # 3. Money to collect
+    unpaid = [b for b in open_bookings if b.status != BookingStatus.PENDING and (b.paid_amount or 0) < b.total_amount]
     if unpaid:
-        total_due = sum(b.total_amount - b.paid_amount for b in unpaid)
-        alerts.append(
-            f"💰 **₹{round(total_due):,} in Unpaid Dues** across {len(unpaid)} booking(s). "
-            f"Follow up before check-out to avoid revenue loss."
-        )
+        due = sum(b.total_amount - (b.paid_amount or 0) for b in unpaid)
+        alerts.append(f"💰 **₹{due:,.0f} still to collect** on {len(unpaid)} confirmed or in-house booking(s).")
+    arriving = [b for b in unpaid if b.check_in == today and b.status == BookingStatus.CONFIRMED and not b.paid_amount]
+    if arriving:
+        alerts.append(f"🚨 **{len(arriving)} booking(s) arriving today** with nothing paid.")
 
-    # 4. Check-ins with no payment today
-    todays_arrivals_res = await session.execute(select(Booking).where(
-        Booking.hotel_id == hotel_id,
-        Booking.check_in == today,
-        Booking.status == BookingStatus.CONFIRMED,
-        Booking.paid_amount == 0
-    ))
-    unpaid_arrivals = todays_arrivals_res.scalars().all()
-    if unpaid_arrivals:
-        alerts.append(
-            f"🚨 **{len(unpaid_arrivals)} Guest(s) arriving TODAY with zero payment recorded.** "
-            f"Collect payment at check-in."
-        )
+    # 4. Never checked in or out
+    stuck = [b for b in open_bookings if b.status != BookingStatus.PENDING and b.check_out < today]
+    if stuck:
+        alerts.append(f"📌 **{len(stuck)} booking(s) past check-out** are not marked checked out: "
+                      + ", ".join(b.booking_number for b in stuck[:10]) + ".")
 
     if not alerts:
-        return "✅ **All Clear!** No critical alerts right now. Hotel is running smoothly."
-
+        return "✅ No alerts right now."
     return "### 🔔 Smart Alerts\n\n" + "\n\n".join(alerts)
 
 
 async def logic_get_vip_guests(session, hotel_id: str, limit: int = 10) -> str:
-    b_res = await session.execute(select(Booking, Guest).join(Guest).where(
+    rows = (await session.execute(select(Booking, Guest).join(Guest, Booking.guest_id == Guest.id).where(
         Booking.hotel_id == hotel_id,
-        Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.CHECKED_OUT])
-    ))
-    rows = b_res.all()
+        Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN, BookingStatus.CHECKED_OUT]),
+    ))).all()
 
-    guest_stats: Dict[str, Dict] = defaultdict(lambda: {"name": "", "email": "", "visits": 0, "total_spent": 0.0, "last_visit": None})
+    guests: Dict[str, Dict[str, Any]] = {}
     for booking, guest in rows:
-        gid = str(guest.id)
-        guest_stats[gid]["name"] = f"{guest.first_name} {guest.last_name}".strip()
-        guest_stats[gid]["email"] = guest.email or ""
-        guest_stats[gid]["visits"] += 1
-        guest_stats[gid]["total_spent"] += booking.total_amount
-        if guest_stats[gid]["last_visit"] is None or booking.check_in > guest_stats[gid]["last_visit"]:
-            guest_stats[gid]["last_visit"] = booking.check_in
-
-    if not guest_stats:
+        g = guests.setdefault(guest.id, {
+            "name": f"{guest.first_name} {guest.last_name}".strip() or "Unknown",
+            "bookings": 0, "spent": 0.0, "latest": booking.check_in,
+        })
+        g["bookings"] += 1
+        g["spent"] += float(booking.total_amount)
+        g["latest"] = max(g["latest"], booking.check_in)
+    if not guests:
         return "No guest history found."
 
-    top = sorted(guest_stats.values(), key=lambda x: -x["total_spent"])[:limit]
-
-    chart_data = [
-        {"guest": g["name"] or "Unknown", "spent": round(g["total_spent"])}
-        for g in top[:8]
-    ]
-
-    chart = {
-        "type": "bar",
-        "title": f"Top {min(limit, 8)} Guests by Total Spend",
-        "data": chart_data,
-        "xKey": "guest",
-        "yKeys": [{"key": "spent", "label": "Total Spent (₹)", "color": "#EC4899"}]
-    }
-
-    lines = [f"### 🏆 Top {limit} VIP Guests\n"]
+    top = sorted(guests.values(), key=lambda g: -g["spent"])[:max(1, min(int(limit or 10), 50))]
+    lines = [f"### 🏆 Top {len(top)} guests by value of their bookings (cancelled ones left out)\n"]
     for i, g in enumerate(top, 1):
-        tier = "💎 VIP" if g["total_spent"] >= 50000 else ("⭐ Loyal" if g["visits"] >= 3 else "")
-        lines.append(
-            f"{i}. **{g['name'] or 'Unknown'}** {tier}\n"
-            f"   - Spent: ₹{round(g['total_spent']):,} | Visits: {g['visits']} | "
-            f"Last: {g['last_visit']}"
-        )
+        tier = " 💎 VIP" if g["spent"] >= 50000 else (" ⭐ Loyal" if g["bookings"] >= 3 else "")
+        lines.append(f"{i}. **{g['name']}**{tier}: ₹{g['spent']:,.0f}, {g['bookings']} booking(s), latest check-in {g['latest']}")
+    return "\n".join(lines) + _chart({
+        "type": "bar",
+        "title": f"Top {min(len(top), 8)} Guests by Total Spend",
+        "data": [{"guest": g["name"], "spent": round(g["spent"])} for g in top[:8]],
+        "xKey": "guest",
+        "yKeys": [{"key": "spent", "label": "Total Spent (₹)", "color": "#EC4899"}],
+    })
 
-    return "\n".join(lines) + _chart(chart)
 
+async def logic_get_at_risk_bookings(session, hotel_id: str, today: date) -> str:
+    rows = (await session.execute(select(Booking, Guest).join(Guest, Booking.guest_id == Guest.id).where(
+        Booking.hotel_id == hotel_id,
+        Booking.status.in_([BookingStatus.PENDING, BookingStatus.CONFIRMED]),
+    ).order_by(Booking.check_in))).all()
 
-async def logic_get_at_risk_bookings(session, hotel_id: str) -> str:
-    today = date.today()
     alerts: List[str] = []
-
-    # 1. PENDING bookings with check-in <= 3 days away
-    urgent_res = await session.execute(select(Booking, Guest).join(Guest).where(
-        Booking.hotel_id == hotel_id,
-        Booking.status == BookingStatus.PENDING,
-        Booking.check_in <= today + timedelta(days=3)
-    ))
-    urgent = urgent_res.all()
-    for b, g in urgent:
+    later = 0
+    for b, g in rows:
         days_left = (b.check_in - today).days
-        label = "TODAY" if days_left == 0 else f"in {days_left} day(s)"
-        alerts.append(
-            f"🔴 **{g.first_name} {g.last_name}** — Check-in {label} "
-            f"but booking still PENDING. Booking: `{b.booking_number}`"
-        )
-
-    # 2. CONFIRMED bookings checking in soon with zero payment
-    unpaid_res = await session.execute(select(Booking, Guest).join(Guest).where(
-        Booking.hotel_id == hotel_id,
-        Booking.status == BookingStatus.CONFIRMED,
-        Booking.check_in <= today + timedelta(days=2),
-        Booking.paid_amount == 0
-    ))
-    unpaid = unpaid_res.all()
-    for b, g in unpaid:
-        alerts.append(
-            f"🟡 **{g.first_name} {g.last_name}** — Arriving {b.check_in} with "
-            f"₹{round(b.total_amount):,} still unpaid. Booking: `{b.booking_number}`"
-        )
-
-    # 3. Long-pending bookings (pending > 1 day)
-    old_pending_res = await session.execute(select(Booking, Guest).join(Guest).where(
-        Booking.hotel_id == hotel_id,
-        Booking.status == BookingStatus.PENDING,
-        Booking.check_in > today + timedelta(days=3)
-    ))
-    old_pending = old_pending_res.all()
-    if old_pending:
-        alerts.append(
-            f"⏳ **{len(old_pending)} booking(s)** are PENDING without recent action "
-            f"(check-in is not imminent but still needs confirmation)."
-        )
-
+        who = f"**{g.first_name} {g.last_name}** (`{b.booking_number}`)"
+        when = "today" if days_left == 0 else f"in {days_left} day(s)" if days_left > 0 else f"was {b.check_in}"
+        if b.status == BookingStatus.PENDING and days_left <= 3:
+            alerts.append(f"🔴 {who}: check-in {when}, still pending.")
+        elif b.status == BookingStatus.PENDING:
+            later += 1
+        elif days_left < 0:
+            alerts.append(f"📌 {who}: check-in {when}, never marked checked in.")
+        elif days_left <= 2 and not b.paid_amount:
+            alerts.append(f"🟡 {who}: check-in {when}, ₹{b.total_amount:,.0f} unpaid.")
+    if later:
+        alerts.append(f"⏳ {later} pending booking(s) with check-in more than 3 days away.")
     if not alerts:
-        return "✅ No at-risk bookings found. All upcoming stays look healthy."
-
+        return "✅ No at-risk bookings found."
     return "### ⚠️ At-Risk Bookings\n\n" + "\n\n".join(alerts)
 
 
-async def logic_get_upsell_opportunities(session, hotel_id: str) -> str:
-    today = date.today()
-
-    # Current in-house guests
-    checked_in_res = await session.execute(select(Booking, Guest).join(Guest).where(
+async def logic_get_upsell_opportunities(session, hotel_id: str, today: date, availability: List[dict]) -> str:
+    """`availability`: the Availability page's rows from today on, to offer only free rooms."""
+    rows = (await session.execute(select(Booking, Guest).join(Guest, Booking.guest_id == Guest.id).where(
         Booking.hotel_id == hotel_id,
-        Booking.status == BookingStatus.CHECKED_IN
-    ))
-    checked_in = checked_in_res.all()
+        Booking.status.in_([BookingStatus.CONFIRMED, BookingStatus.CHECKED_IN]),
+        Booking.check_in <= today + timedelta(days=7),
+        Booking.check_out > today,
+    ).order_by(Booking.check_in))).all()
+    if not rows:
+        return "No current guests or arrivals in the next 7 days to upsell."
+    active = set((await session.execute(select(RoomType.id).where(
+        RoomType.hotel_id == hotel_id, RoomType.is_active == True,  # noqa: E712
+    ))).scalars().all())
 
-    # All room types sorted by price
-    rt_res = await session.execute(
-        select(RoomType).where(RoomType.hotel_id == hotel_id).order_by(RoomType.base_price.desc())
-    )
-    room_types = rt_res.scalars().all()
-    rt_by_name = {rt.name.lower(): rt for rt in room_types}
-
-    if not checked_in:
-        # Check upcoming confirmed bookings (next 7 days)
-        upcoming_res = await session.execute(select(Booking, Guest).join(Guest).where(
-            Booking.hotel_id == hotel_id,
-            Booking.status == BookingStatus.CONFIRMED,
-            Booking.check_in >= today,
-            Booking.check_in <= today + timedelta(days=7)
-        ))
-        checked_in = upcoming_res.all()
-
-    if not checked_in:
-        return "No current guests or upcoming arrivals to upsell right now."
-
-    opps: List[str] = []
-    for b, g in checked_in:
-        if not b.rooms:
+    lines: List[str] = []
+    for b, g in rows:
+        room = next((r for r in b.rooms or [] if isinstance(r, dict)), None)
+        if not room:
             continue
-        current_room_name = b.rooms[0].get("room_type_name", "").lower()
-        current_price = b.rooms[0].get("price_per_night", 0)
-
-        # Find upgrade options
-        upgrades = [rt for rt in room_types if rt.base_price > current_price]
-        if upgrades:
-            best = upgrades[0]  # Most premium first
-            premium = round(best.base_price - current_price)
-            nights = (b.check_out - b.check_in).days
-            opps.append(
-                f"- **{g.first_name} {g.last_name}** (Booking `{b.booking_number}`)\n"
-                f"  Currently in: **{b.rooms[0].get('room_type_name', 'N/A')}** @ ₹{round(current_price):,}/night\n"
-                f"  Upgrade offer: **{best.name}** @ ₹{round(best.base_price):,}/night "
-                f"(+₹{premium}/night = +₹{premium * nights:,} extra for {nights} night(s))"
-            )
-
-    if not opps:
-        return "All current guests are already in your best available rooms — no upgrades possible."
-
-    return (
-        f"### 💡 Upsell Opportunities ({len(opps)} guest(s))\n\n"
-        + "\n\n".join(opps)
-        + "\n\n_Tip: Offer a 10-15% discount on the upgrade price to increase acceptance rate._"
-    )
+        first = max(b.check_in, today).isoformat()
+        now = float(room.get("price_per_night") or 0)
+        best = None
+        for other in availability:
+            nights = [d for d in other["availability"] if first <= d["date"] < b.check_out.isoformat()]
+            if other["id"] not in active or not nights or min(d["availableRooms"] for d in nights) < 1:
+                continue
+            extra = sum(d["price"] - now for d in nights)
+            if other["id"] != room.get("room_type_id") and extra > 0 and (best is None or extra < best[1]):
+                best = (other["name"], extra, len(nights))
+        if best:
+            lines.append(f"- **{g.first_name} {g.last_name}** (`{b.booking_number}`), {b.check_in} to {b.check_out}, in "
+                         f"{room.get('room_type_name') or 'a room'} at ₹{now:,.0f}: offer **{best[0]}**, "
+                         f"₹{best[1]:,.0f} more for {best[2]} night(s), before tax")
+    if not lines:
+        return "No better room is free for the current guests or the arrivals of the next 7 days."
+    return f"### 💡 Upgrades that are free for the stay ({len(lines)})\n\n" + "\n".join(lines)
