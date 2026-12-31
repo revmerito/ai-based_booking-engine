@@ -21,9 +21,9 @@ type planDefaults struct {
 }
 
 var plans = map[string]planDefaults{
-	"Basic":      {30, 1999, 500, 20000, 50000, 50000},
-	"Pro":        {30, 4999, 2000, 50000, 100000, 100000},
-	"Enterprise": {365, 49999, 10000, 200000, 500000, 500000},
+	"Basic":      {30, 1999, 500, 200000, 50000, 50000},
+	"Pro":        {30, 4999, 2000, 500000, 100000, 100000},
+	"Enterprise": {365, 49999, 10000, 1000000, 500000, 500000},
 }
 
 // defaultHotelSettings is HotelSettings().model_dump() from the backend.

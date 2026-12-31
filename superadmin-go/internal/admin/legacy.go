@@ -56,7 +56,7 @@ func (s *Server) adminRenewSubscription(_ http.ResponseWriter, r *request) (any,
 		return nil, err
 	}
 	sub, err := one(ctx, tx, `INSERT INTO subscriptions(id,hotel_id,plan_name,status,payment_status,start_date,end_date,amount,currency,whatsapp_credits,sms_credits,ai_hotelier_daily_limit,ai_guest_chat_daily_limit,ai_whatsapp_daily_limit,created_at,updated_at)
-VALUES(gen_random_uuid()::text,$1,$2,'active','paid',timezone('utc',now()),$3,$4,'INR',1000,1000,50000,100000,100000,timezone('utc',now()),timezone('utc',now())) RETURNING to_jsonb(subscriptions.*)`, body.HotelID, body.PlanName, end.UTC().Format("2006-01-02 15:04:05.999999"), amount)
+VALUES(gen_random_uuid()::text,$1,$2,'active','paid',timezone('utc',now()),$3,$4,'INR',1000,1000,200000,100000,100000,timezone('utc',now()),timezone('utc',now())) RETURNING to_jsonb(subscriptions.*)`, body.HotelID, body.PlanName, end.UTC().Format("2006-01-02 15:04:05.999999"), amount)
 	if err != nil {
 		return nil, err
 	}

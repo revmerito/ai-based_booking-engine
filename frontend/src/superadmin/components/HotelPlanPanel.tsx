@@ -28,7 +28,7 @@ const PLAN_OPTIONS = ['Basic', 'Pro', 'Enterprise', 'Custom'];
 const LIMIT_FIELDS: { key: keyof Subscription; label: string }[] = [
     { key: 'whatsapp_credits', label: 'WhatsApp credits' },
     { key: 'sms_credits', label: 'SMS credits' },
-    { key: 'ai_hotelier_daily_limit', label: 'AI assistant tokens / day' },
+    { key: 'ai_hotelier_daily_limit', label: 'AI assistant tokens / day (one question ≈ 7,000)' },
     { key: 'ai_guest_chat_daily_limit', label: 'Guest chat tokens / day' },
     { key: 'ai_whatsapp_daily_limit', label: 'WhatsApp bot tokens / day' },
 ];
@@ -36,7 +36,7 @@ const LIMIT_FIELDS: { key: keyof Subscription; label: string }[] = [
 const emptyForm = (): Subscription => ({
     plan_name: 'Basic', status: 'active', payment_status: 'paid',
     end_date: new Date(Date.now() + 30 * 864e5).toISOString().slice(0, 10), amount: 0,
-    whatsapp_credits: 500, sms_credits: 1000, ai_hotelier_daily_limit: 20000,
+    whatsapp_credits: 500, sms_credits: 1000, ai_hotelier_daily_limit: 200000,
     ai_guest_chat_daily_limit: 50000, ai_whatsapp_daily_limit: 50000,
 });
 

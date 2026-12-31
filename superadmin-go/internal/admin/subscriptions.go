@@ -109,7 +109,7 @@ func (s *Server) saveSubscription(_ http.ResponseWriter, r *request) (any, error
 	for i, p := range []struct {
 		v *int
 		d int
-	}{{body.Whatsapp, firstPositive(defaults.whatsapp, 1000)}, {body.SMS, 1000}, {body.AIHotelier, firstPositive(defaults.hotelier, 50000)}, {body.AIGuestChat, firstPositive(defaults.guestChat, 100000)}, {body.AIWhatsapp, firstPositive(defaults.waChat, 100000)}} {
+	}{{body.Whatsapp, firstPositive(defaults.whatsapp, 1000)}, {body.SMS, 1000}, {body.AIHotelier, firstPositive(defaults.hotelier, 200000)}, {body.AIGuestChat, firstPositive(defaults.guestChat, 100000)}, {body.AIWhatsapp, firstPositive(defaults.waChat, 100000)}} {
 		if values[i], err = pick(p.v, p.d); err != nil {
 			return nil, err
 		}

@@ -272,7 +272,7 @@ async def list_hotels(session: DbSession, super_admin: User = Depends(require_pe
                 "end_date": sub.end_date.isoformat() if sub and sub.end_date else None,
                 "whatsapp_credits": sub.whatsapp_credits if sub else 1000,
                 "sms_credits": sub.sms_credits if sub else 1000,
-                "ai_hotelier_daily_limit": sub.ai_hotelier_daily_limit if sub else 50000,
+                "ai_hotelier_daily_limit": sub.ai_hotelier_daily_limit if sub else 200000,
                 "ai_guest_chat_daily_limit": sub.ai_guest_chat_daily_limit if sub else 100000,
                 "ai_whatsapp_daily_limit": sub.ai_whatsapp_daily_limit if sub else 100000,
             },
@@ -817,9 +817,9 @@ async def sweep_orphan_media(
 # ──────────────────────────────────────────────────────────────────────────────
 
 PLAN_DEFAULTS = {
-    "Basic":      {"days": 30,  "amount": 1999.0,  "whatsapp_credits": 500,  "ai_hotelier_daily_limit": 20000,  "ai_guest_chat_daily_limit": 50000,  "ai_whatsapp_daily_limit": 50000},
-    "Pro":        {"days": 30,  "amount": 4999.0,  "whatsapp_credits": 2000, "ai_hotelier_daily_limit": 50000,  "ai_guest_chat_daily_limit": 100000, "ai_whatsapp_daily_limit": 100000},
-    "Enterprise": {"days": 365, "amount": 49999.0, "whatsapp_credits": 10000,"ai_hotelier_daily_limit": 200000, "ai_guest_chat_daily_limit": 500000, "ai_whatsapp_daily_limit": 500000},
+    "Basic":      {"days": 30,  "amount": 1999.0,  "whatsapp_credits": 500,  "ai_hotelier_daily_limit": 200000,  "ai_guest_chat_daily_limit": 50000,  "ai_whatsapp_daily_limit": 50000},
+    "Pro":        {"days": 30,  "amount": 4999.0,  "whatsapp_credits": 2000, "ai_hotelier_daily_limit": 500000,  "ai_guest_chat_daily_limit": 100000, "ai_whatsapp_daily_limit": 100000},
+    "Enterprise": {"days": 365, "amount": 49999.0, "whatsapp_credits": 10000,"ai_hotelier_daily_limit": 1000000, "ai_guest_chat_daily_limit": 500000, "ai_whatsapp_daily_limit": 500000},
 }
 
 

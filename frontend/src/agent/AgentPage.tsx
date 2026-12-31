@@ -912,7 +912,7 @@ const AgentPage = () => {
                                     <h3 className="font-semibold text-base">AI Usage — Today &amp; Last 7 Days</h3>
                                     <p className="text-xs text-muted-foreground mt-0.5">
                                         Tokens are consumed every time a guest or you talks to an AI agent.
-                                        ~800 tokens ≈ 1 conversation.
+                                        A question to the Dashboard AI uses about 7,000 tokens, more with long chats.
                                     </p>
                                 </div>
                                 <Button
