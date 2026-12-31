@@ -26,7 +26,7 @@ class Subscription(SQLModel, table=True):
     whatsapp_credits: int = Field(default=1000)
     sms_credits: int = Field(default=1000)
     # Per-agent daily token budgets (0 = unlimited). Superadmin sets these per hotel.
-    ai_hotelier_daily_limit: int = Field(default=50000)    # hotelier dashboard agent
+    ai_hotelier_daily_limit: int = Field(default=200000)   # hotelier dashboard agent
     ai_guest_chat_daily_limit: int = Field(default=100000) # guest widget bot (many guests)
     ai_whatsapp_daily_limit: int = Field(default=100000)   # WhatsApp bot (many guests)
     

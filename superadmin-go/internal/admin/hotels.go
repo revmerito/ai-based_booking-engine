@@ -106,7 +106,7 @@ UNION ALL SELECT hotel_id,email,name,created_at,1 FROM users WHERE role::text='O
 		if owner != nil {
 			ownerEmail, ownerName = str(owner, "email"), str(owner, "name")
 		}
-		subscription := object{"plan": "None", "status": "inactive", "end_date": nil, "whatsapp_credits": 1000, "sms_credits": 1000, "ai_hotelier_daily_limit": 50000, "ai_guest_chat_daily_limit": 100000, "ai_whatsapp_daily_limit": 100000}
+		subscription := object{"plan": "None", "status": "inactive", "end_date": nil, "whatsapp_credits": 1000, "sms_credits": 1000, "ai_hotelier_daily_limit": 200000, "ai_guest_chat_daily_limit": 100000, "ai_whatsapp_daily_limit": 100000}
 		if sub != nil {
 			subscription = object{"plan": sub["plan_name"], "status": sub["status"], "end_date": sub["end_date"], "whatsapp_credits": sub["whatsapp_credits"], "sms_credits": sub["sms_credits"], "ai_hotelier_daily_limit": sub["ai_hotelier_daily_limit"], "ai_guest_chat_daily_limit": sub["ai_guest_chat_daily_limit"], "ai_whatsapp_daily_limit": sub["ai_whatsapp_daily_limit"]}
 		}

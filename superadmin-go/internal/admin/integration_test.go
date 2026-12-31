@@ -596,7 +596,7 @@ func TestSubscriptionManagement(t *testing.T) {
 		t.Fatalf("viewer write %d", code)
 	}
 	code, body, _ := f.do("PUT", "/api/v1/superadmin/hotels/h1/subscription", admin, map[string]any{"plan_name": "Enterprise", "status": "active", "payment_status": "paid", "end_date": "2027-12-31", "amount": 45000, "whatsapp_credits": 9000})
-	if code != 200 || body["plan_name"] != "Enterprise" || body["whatsapp_credits"] != 9000.0 || body["ai_hotelier_daily_limit"] != 200000.0 {
+	if code != 200 || body["plan_name"] != "Enterprise" || body["whatsapp_credits"] != 9000.0 || body["ai_hotelier_daily_limit"] != 1000000.0 {
 		t.Fatalf("update %d %v", code, body)
 	}
 	if f.scalar(`SELECT count(*) FROM subscriptions WHERE hotel_id='h1'`).(int64) != 1 {
