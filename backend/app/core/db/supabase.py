@@ -39,7 +39,7 @@ async def verify_supabase_token(token: str) -> dict | None:
         unverified_header = jwt.get_unverified_header(token)
         kid = unverified_header.get("kid")
         alg = unverified_header.get("alg")
-        logger.info(f"Token Header: alg={alg}, kid={kid}")
+        logger.debug(f"Token Header: alg={alg}, kid={kid}")
 
         # 2. Try JWKS if kid is present and alg is ES256
         if kid and alg == "ES256":

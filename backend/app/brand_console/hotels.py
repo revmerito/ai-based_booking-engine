@@ -36,10 +36,8 @@ async def get_my_hotel(current_user: CurrentUser, session: DbSession):
             detail="No hotel associated with this user"
         )
 
-    result = await session.execute(
-        select(Hotel).where(Hotel.id == current_user.hotel_id)
-    )
-    hotel = result.scalar_one_or_none()
+    # Already loaded with the login, so this asks the database nothing.
+    hotel = await session.get(Hotel, current_user.hotel_id)
 
     if not hotel:
         raise HTTPException(

@@ -13,7 +13,7 @@ from app.core.utils.feature_flags import require_feature
 # pandas + matplotlib (~150MB RSS) at worker boot when the agent is never called.
 from app.ai_engine.answers import answer_text
 from app.core.utils.limiter import limiter
-from app.ai_engine.ai_usage import enforce_ai_token_quota, record_ai_usage, persist_ai_usage_db
+from app.ai_engine.ai_usage import enforce_ai_token_quota, extract_total_tokens, record_usage_soon
 
 logger = logging.getLogger(__name__)
 
@@ -184,15 +184,10 @@ async def get_ai_usage(
     numbers always show even when Redis is down. Shows per-agent token spend,
     daily limits, % used today, real message + unique-guest counts.
     """
-    from sqlmodel import select
-    from app.superadmin.subscriptions.subscription import Subscription
-    from app.ai_engine.ai_usage import read_ai_usage_db
+    from app.ai_engine.ai_usage import current_subscription, read_ai_usage_db
 
     hotel_id = current_user.hotel_id
-
-    sub = (await session.execute(
-        select(Subscription).where(Subscription.hotel_id == hotel_id)
-    )).scalar_one_or_none()
+    sub = await current_subscription(session, hotel_id)
 
     limits = {
         "hotelier": sub.ai_hotelier_daily_limit if sub else 0,
@@ -279,7 +274,7 @@ async def chat_with_agent(
     - **Session Isolation (GEMINI.md Rule 1 & ChatGPT-style Memory)**: By passing `payload.session_id`, 
       Agno loads only the messages specific to this chat thread from `PostgresDb`. This limits token 
       bloat and prevents cross-contamination of contexts between different user topics.
-    - **Usage Logging**: Every request persistently records actual LLM tokens used to Postgres via `record_ai_usage`.
+    - **Usage Logging**: Every request persistently records actual LLM tokens used to Postgres via `record_usage_soon`.
     """
     # Enforce SaaS feature flag guard
     if not current_user.hotel or not getattr(current_user.hotel, "feature_ai_assistant", False):
@@ -303,8 +298,7 @@ async def chat_with_agent(
             user_id=_chat_owner(current_user),
             session_id=payload.session_id  # If None, Agno auto-generates a UUID
         )
-        record_ai_usage(current_user.hotel_id, result, agent_type="hotelier", user_identifier=current_user.id)
-        await persist_ai_usage_db(current_user.hotel_id, result, agent_type="hotelier", user_identifier=current_user.id)
+        record_usage_soon(current_user.hotel_id, result, agent_type="hotelier", user_identifier=current_user.id)
 
         # Set session name from first message so sidebar shows meaningful names
         if not payload.session_id and agent.session_id:
@@ -362,10 +356,23 @@ async def chat_stream(
     # Agno emits events at two layers:
     # - Team-level:  TeamRunContent, TeamToolCallStarted, TeamRunCompleted, TeamRunError
     # - Member-level: RunContent, ToolCallStarted (no session_id on RunCompleted)
-    # We intentionally DO NOT stream RunContent/TeamRunContent events because they contain
-    # intermediate LLM narration ("Let me check...", "Let me fetch...") that pollutes the UI.
-    # TeamRunCompleted.content is the single clean final response — we send only that.
+    # TeamRunContent is sent as "partial" so the answer appears while it is written. It can
+    # start with narration ("Let me check..."): the page drops it when a tool starts, and
+    # replaces it with TeamRunCompleted.content, the clean final response.
     _TOOL_EVENTS = {"TeamToolCallStarted", "ToolCallStarted"}
+
+    async def name_new_chat(agent, sid):
+        if payload.session_id or not sid:
+            return
+        try:
+            from agno.db.base import SessionType
+            await agent.db.rename_session(
+                session_id=sid,
+                session_type=SessionType.TEAM,
+                session_name=payload.message[:60].strip(),
+            )
+        except Exception:
+            logger.warning("Could not name chat %s", sid)
 
     async def generate():
         try:
@@ -401,6 +408,10 @@ async def chat_stream(
                         tool_name = getattr(evt.tool, "tool_name", "") or ""
                     yield f"data: {json.dumps({'type': 'tool', 'name': tool_name})}\n\n"
 
+                elif ev == "TeamRunContent":
+                    if isinstance(evt.content, str) and evt.content:
+                        yield f"data: {json.dumps({'type': 'partial', 'delta': evt.content})}\n\n"
+
                 elif ev == "TeamRunCompleted":
                     sid = (
                         getattr(evt, "session_id", None)
@@ -412,18 +423,8 @@ async def chat_stream(
                     full_text = getattr(evt, "content", None)
                     if full_text:
                         yield f"data: {json.dumps({'type': 'content', 'delta': str(full_text)})}\n\n"
-                    record_ai_usage(current_user.hotel_id, evt, agent_type="hotelier", user_identifier=str(current_user.id))
-                    await persist_ai_usage_db(current_user.hotel_id, evt, agent_type="hotelier", user_identifier=str(current_user.id))
-                    if not payload.session_id and sid:
-                        try:
-                            from agno.db.base import SessionType
-                            await agent.db.rename_session(
-                                session_id=sid,
-                                session_type=SessionType.TEAM,
-                                session_name=payload.message[:60].strip(),
-                            )
-                        except Exception:
-                            pass
+                    record_usage_soon(current_user.hotel_id, evt, agent_type="hotelier", user_identifier=str(current_user.id))
+                    await name_new_chat(agent, sid)
                     yield f"data: {json.dumps({'type': 'done', 'session_id': sid or ''})}\n\n"
 
                 elif ev == "TeamRunPaused":
@@ -442,6 +443,17 @@ async def chat_stream(
                         logger.error("Paused run missing ids (run_id=%s session_id=%s)", run_id, sid)
                         yield f"data: {json.dumps({'type': 'error', 'message': 'Confirmation could not be started. Please try again.'})}\n\n"
                         return
+                    # Recorded now: the hotelier may never answer. The event has no token count.
+                    try:
+                        paused = await agent.aget_run_output(run_id, sid, user_id=_chat_owner(current_user))
+                    except Exception:
+                        logger.warning("Usage of paused run %s not read", run_id, exc_info=True)
+                        paused = None
+                    record_usage_soon(
+                        current_user.hotel_id, paused,
+                        agent_type="hotelier", user_identifier=str(current_user.id),
+                    )
+                    await name_new_chat(agent, sid)
                     yield f"data: {json.dumps({'type': 'confirmation', 'prompt': _build_confirmation_prompt(evt), 'run_id': run_id, 'session_id': sid})}\n\n"
 
                 elif ev in ("TeamRunError", "RunError"):
@@ -503,6 +515,9 @@ async def confirm_pending_action(
         if paused is None or not getattr(paused, "is_paused", False):
             raise HTTPException(status_code=404, detail="No pending action to confirm — it may have already been handled or expired.")
 
+        # Continuing adds to the same run's token count.
+        recorded = extract_total_tokens(paused)
+
         for req in (getattr(paused, "active_requirements", []) or []):
             if not req.needs_confirmation:
                 continue
@@ -522,8 +537,10 @@ async def confirm_pending_action(
             ),
             timeout=timeout,
         )
-        record_ai_usage(current_user.hotel_id, result, agent_type="hotelier", user_identifier=current_user.id)
-        await persist_ai_usage_db(current_user.hotel_id, result, agent_type="hotelier", user_identifier=current_user.id)
+        record_usage_soon(
+            current_user.hotel_id, result, agent_type="hotelier",
+            user_identifier=str(current_user.id), already_recorded=recorded,
+        )
 
         # The continued run could itself pause on a further destructive tool.
         if getattr(result, "is_paused", False):
@@ -619,7 +636,12 @@ async def get_chat_session_history(session_id: str, current_user: CurrentUser):
                 user_text = user_text or (str(raw_input) if not isinstance(raw_input, dict) else None)
                 if user_text:
                     messages.append({"role": "human", "content": str(user_text)})
-            if ai_text:
+            if getattr(run, "is_paused", False):
+                # Still waiting for Proceed or Cancel.
+                messages.append({
+                    "role": "ai", "content": _build_confirmation_prompt(run), "confirm": {"runId": run.run_id},
+                })
+            elif ai_text:
                 messages.append({"role": "ai", "content": str(ai_text)})
         except Exception as e:
             # One malformed run must not blank the whole conversation.
