@@ -19,7 +19,18 @@ _migration_logger = logging.getLogger(__name__)
 # Bump this integer whenever new inline patches are added below.
 # First boot after a bump re-runs the full patch loop; all subsequent boots
 # read this version from _staybooker_schema_version and return in < 1 s.
-_SCHEMA_PATCH_VERSION = 17
+_SCHEMA_PATCH_VERSION = 18
+
+
+def missing_enum_values(metadata, existing: dict) -> list:
+    """Statements that give the database's enum types the values the models have since gained.
+    `existing`: {type name: set of its values}. A type the database does not have is left alone."""
+    from sqlalchemy import Enum as SqlEnum
+    wanted = {column.type.name: column.type.enums for table in metadata.tables.values()
+              for column in table.columns if isinstance(column.type, SqlEnum)}
+    return [f"ALTER TYPE {name} ADD VALUE IF NOT EXISTS '{value}'"
+            for name, values in sorted(wanted.items()) if name in existing
+            for value in values if value not in existing[name]]
 
 
 def _is_idempotent_migration_error(err: Exception) -> bool:
@@ -528,6 +539,23 @@ async def init_db():
 
     patches_ok = True
     if not is_sqlite:
+        # create_all never extends an existing enum type: a value added to a model later
+        # is refused by the database ("ai_agent" bookings failed at the last step).
+        try:
+            existing: dict = {}
+            async with engine.begin() as conn:
+                for name, value in (await conn.execute(text(
+                        "SELECT t.typname, e.enumlabel FROM pg_enum e JOIN pg_type t ON t.oid = e.enumtypid"))).all():
+                    existing.setdefault(name, set()).add(value)
+            for statement in missing_enum_values(SQLModel.metadata, existing):
+                async with engine.begin() as conn:
+                    await conn.execute(text("SET LOCAL lock_timeout = '10s'"))
+                    await conn.execute(text(statement))
+                _migration_logger.info("Enum extended: %s", statement)
+        except Exception as e:
+            patches_ok = False
+            _migration_logger.error("Enum values not added, retrying on next boot: %s", e)
+
         try:
             from app.channel_manager.triggers import TRIGGER_SQL
             async with engine.begin() as conn:
