@@ -99,6 +99,7 @@ async def test_prices_are_those_of_the_booking_page(place):
     card = place.agent.attachments["booking"]
     chosen = next(o for o in page[0]["rate_options"] if o["name"] == "With Breakfast")
     assert card["rooms"][0]["rate_plan_id"] == chosen["id"]
+    assert card["rooms"][0]["photos"] == [{"url": "https://pics/1.jpg"}]
     assert card["totalRoomPrice"] == card["rooms"][0]["total_price"] == chosen["total_price"]
 
 

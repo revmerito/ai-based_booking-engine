@@ -384,13 +384,16 @@ async def create_guest_agent_graph(
             return matches[0]
         return f"Ask the guest which room they mean: {', '.join(rt['name'] for rt in (matches or rooms))}."
 
+    def _pictures(room: dict) -> List[str]:
+        return [p["url"] for p in room.get("photos") or []
+                if isinstance(p, dict) and str(p.get("url") or "").startswith("https://")][:4]
+
     async def get_room_details(room_name: str) -> str:
         """Details of one room. The page shows its pictures under your answer."""
         room = _find_room(room_name)
         if isinstance(room, str):
             return room
-        pictures = [p["url"] for p in room.get("photos") or []
-                    if isinstance(p, dict) and str(p.get("url") or "").startswith("https://")][:4]
+        pictures = _pictures(room)
         attachments["images"] = pictures
         return "\n".join([
             f"{room['name']}: {room['description'] or 'No description available.'}",
@@ -507,6 +510,7 @@ async def create_guest_agent_graph(
             "rooms": [{
                 "id": room["id"],
                 "name": room["name"],
+                "photos": [{"url": url} for url in _pictures(room)[:1]],  # shown at checkout
                 "base_price": room["base_price"],
                 "price_per_night": plan["price_per_night"],
                 "total_price": plan["total_price"],
