@@ -71,6 +71,7 @@ class EmailService:
                 password=smtp_password,
                 start_tls=True if smtp_port == 587 else False,
                 use_tls=True if smtp_port == 465 else False,
+                timeout=10,
             )
             logger.info("SMTP email sent to %s", to_emails)
             return True
@@ -116,8 +117,10 @@ class EmailService:
     async def _dispatch_hotel_email(self, hotel_settings: dict, to_emails, subject, html_content, cc_emails=None):
         smtp_host = hotel_settings.get("smtp_host")
         smtp_password = hotel_settings.get("smtp_password")
+        # When the hotel's own server fails, the platform sends instead, so the
+        # guest still gets the email; replies go to the hotel.
         if smtp_host and smtp_password:
-            return await self._send_via_smtp(
+            sent = await self._send_via_smtp(
                 to_emails=to_emails,
                 subject=subject,
                 html_content=html_content,
@@ -128,7 +131,10 @@ class EmailService:
                 smtp_from=hotel_settings.get("smtp_from_email") or hotel_settings.get("smtp_username"),
                 cc_emails=cc_emails,
             )
-        
+            if sent:
+                return True
+            logger.warning("Hotel mail server failed; using platform email")
+
         custom_client = None
         custom_brevo_key = hotel_settings.get("brevo_api_key")
         if custom_brevo_key:
@@ -140,6 +146,9 @@ class EmailService:
                     logger.error("Failed to initialize custom Brevo client: %s", e)
 
         reply_to_email = hotel_settings.get("email_reply_to")
+        own_address = hotel_settings.get("smtp_from_email") or hotel_settings.get("smtp_username") or ""
+        if not reply_to_email and smtp_host and "@" in own_address:
+            reply_to_email = own_address
         sender_name = hotel_settings.get("email_sender_name")
         # When the hotel brings its *own* Brevo account, the platform default
         # sender email isn't a verified sender on their account — Brevo would

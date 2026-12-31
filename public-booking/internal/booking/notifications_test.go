@@ -138,3 +138,50 @@ func TestNativeNotificationProviders(t *testing.T) {
 		t.Fatal("invalid phone ID reached provider")
 	}
 }
+
+// A hotel whose own mail server cannot take the message still gets its guest
+// email out through the platform account, with replies going to the hotel.
+func TestUnusableHotelMailServerUsesPlatform(t *testing.T) {
+	t.Setenv("BREVO_API_KEY", "platform-key")
+	t.Setenv("BREVO_SENDER_EMAIL", "platform@example.com")
+	for name, settings := range map[string]object{
+		"no password":      {"smtp_host": "smtp.example.com", "smtp_username": "hotel@example.com", "smtp_port": 465.0},
+		"unsupported port": {"smtp_host": "smtp.example.com", "smtp_username": "hotel@example.com", "smtp_password": "x", "smtp_port": 25.0},
+		"private address":  {"smtp_host": "127.0.0.1", "smtp_username": "hotel@example.com", "smtp_password": "x", "smtp_port": 587.0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			s := New(nil, 20*time.Minute)
+			var payload object
+			s.gateway.client = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
+				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
+					return nil, err
+				}
+				return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader("{}")), Header: make(http.Header)}, nil
+			})}
+			if err := s.sendEmail(t.Context(), hotel{Name: "Property", Settings: settings}, "guest@example.com", emailContent{Subject: "Booking", Text: "safe"}); err != nil {
+				t.Fatal(err)
+			}
+			if str(nested(payload, "sender"), "email", "") != "platform@example.com" || str(nested(payload, "replyTo"), "email", "") != "hotel@example.com" {
+				t.Fatal("wrong sender or reply address", payload)
+			}
+		})
+	}
+}
+
+func TestWhatsAppNeedsTokenAndPhoneID(t *testing.T) {
+	t.Setenv("CENTRAL_WHATSAPP_TOKEN", "")
+	t.Setenv("CENTRAL_WHATSAPP_PHONE_ID", "")
+	for _, tc := range []struct {
+		settings object
+		want     bool
+	}{
+		{object{}, false},
+		{object{"whatsapp_api_key_vault_id": "saved"}, false},
+		{object{"whatsapp_phone_number_id": "123456789"}, false},
+		{object{"whatsapp_api_key_vault_id": "saved", "whatsapp_phone_number_id": "123456789"}, true},
+	} {
+		if got := whatsappConfigured(hotel{Settings: tc.settings}); got != tc.want {
+			t.Errorf("%v: got %v", tc.settings, got)
+		}
+	}
+}

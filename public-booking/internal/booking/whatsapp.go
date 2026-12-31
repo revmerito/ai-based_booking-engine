@@ -44,8 +44,16 @@ func whatsappPhone(input, country string) (string, error) {
 	return number, nil
 }
 
+// whatsappConfigured reports whether a message could be sent at all. A hotel
+// that saved only its token or only its phone ID has not finished the setup:
+// treating that as configured would retry every booking message forever.
 func whatsappConfigured(h hotel) bool {
-	return str(h.Settings, "whatsapp_api_key", "") != "" || str(h.Settings, "whatsapp_api_key_vault_id", "") != "" || str(h.Settings, "whatsapp_access_token", "") != "" || str(h.Settings, "whatsapp_phone_number_id", "") != "" || os.Getenv("CENTRAL_WHATSAPP_TOKEN") != "" || os.Getenv("CENTRAL_WHATSAPP_PHONE_ID") != ""
+	token := str(h.Settings, "whatsapp_api_key", "") != "" || str(h.Settings, "whatsapp_api_key_vault_id", "") != "" || str(h.Settings, "whatsapp_access_token", "") != ""
+	phoneID := str(h.Settings, "whatsapp_phone_number_id", "")
+	if !token && phoneID == "" {
+		return os.Getenv("CENTRAL_WHATSAPP_TOKEN") != "" && os.Getenv("CENTRAL_WHATSAPP_PHONE_ID") != ""
+	}
+	return token && graphPhoneID.MatchString(phoneID)
 }
 
 func (s *Service) sendWhatsApp(ctx context.Context, h hotel, to, name string, parameters []string) error {

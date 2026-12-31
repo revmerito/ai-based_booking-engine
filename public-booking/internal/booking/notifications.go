@@ -34,17 +34,21 @@ func (s *Service) sendEmail(ctx context.Context, h hotel, to string, message ema
 		return fault(503, "Invalid notification recipient")
 	}
 	if host := str(h.Settings, "smtp_host", ""); host != "" {
-		secret, err := s.secret(ctx, s.pool, h, "smtp_password")
-		if err != nil {
+		err := s.sendOwnSMTP(ctx, h, host, to, message)
+		var unsent *unsentError
+		if err == nil || !errors.As(err, &unsent) {
 			return err
 		}
-		from := str(h.Settings, "smtp_from_email", str(h.Settings, "smtp_username", ""))
-		user := str(h.Settings, "smtp_username", "")
-		port := int(num(h.Settings, "smtp_port", 587))
-		if port != 465 && port != 587 {
-			return fault(503, "SMTP requires TLS on port 465 or 587")
+		// A guest must not miss a booking email because the hotel's own mail
+		// server is misconfigured or unreachable; replies still reach the hotel.
+		slog.Warn("hotel mail server failed; using platform email", "hotel_id", h.ID, "error", err)
+		if message.ReplyTo == "" {
+			if from := str(h.Settings, "smtp_from_email", str(h.Settings, "smtp_username", "")); from != "" {
+				if address, err := mail.ParseAddress(from); err == nil {
+					message.ReplyTo = address.Address
+				}
+			}
 		}
-		return smtpMail(ctx, host, port, user, secret, from, to, message)
 	}
 	key := str(h.Settings, "brevo_api_key", os.Getenv("BREVO_API_KEY"))
 	from := os.Getenv("BREVO_SENDER_EMAIL")
@@ -89,7 +93,33 @@ func (s *Service) sendEmail(ctx context.Context, h hotel, to string, message ema
 	return nil
 }
 
-func smtpMail(ctx context.Context, host string, port int, user, password, from, to string, message emailContent) error {
+// unsentError marks a failure that happened before the mail server was given
+// the message, so sending it another way cannot create a duplicate.
+type unsentError struct{ error }
+
+func (e *unsentError) Unwrap() error { return e.error }
+
+func (s *Service) sendOwnSMTP(ctx context.Context, h hotel, host, to string, message emailContent) error {
+	secret, err := s.secret(ctx, s.pool, h, "smtp_password")
+	if err != nil {
+		return &unsentError{err}
+	}
+	from := str(h.Settings, "smtp_from_email", str(h.Settings, "smtp_username", ""))
+	user := str(h.Settings, "smtp_username", "")
+	port := int(num(h.Settings, "smtp_port", 587))
+	if port != 465 && port != 587 {
+		return &unsentError{fault(503, "SMTP requires TLS on port 465 or 587")}
+	}
+	return smtpMail(ctx, host, port, user, secret, from, to, message)
+}
+
+func smtpMail(ctx context.Context, host string, port int, user, password, from, to string, message emailContent) (resultErr error) {
+	handedOver := false
+	defer func() {
+		if resultErr != nil && !handedOver {
+			resultErr = &unsentError{resultErr}
+		}
+	}()
 	encoded, err := smtpMessage(from, to, message)
 	if err != nil {
 		return err
@@ -110,7 +140,7 @@ func smtpMail(ctx context.Context, host string, port int, user, password, from, 
 	if target == "" {
 		return errors.New("SMTP host must resolve to a public address")
 	}
-	dialer := net.Dialer{Timeout: 10 * time.Second}
+	dialer := net.Dialer{Timeout: 5 * time.Second}
 	connection, err := dialer.DialContext(ctx, "tcp", target)
 	if err != nil {
 		return err
@@ -154,6 +184,7 @@ func smtpMail(ctx context.Context, host string, port int, user, password, from, 
 	if err != nil {
 		return err
 	}
+	handedOver = true
 	if _, err = writer.Write(encoded); err != nil {
 		return err
 	}
@@ -228,7 +259,7 @@ func (s *Service) deliverNext(ctx context.Context) (resultErr error) {
 	}
 	leased = true
 	if event != "booking_created" {
-		b, err := one(ctx, s.pool, `SELECT jsonb_build_object('booking',COALESCE(o.payload->'booking',to_jsonb(b)),'guest',to_jsonb(g),'hotel',to_jsonb(h)) FROM bookings b JOIN guests g ON b.guest_id=g.id JOIN hotels h ON b.hotel_id=h.id JOIN public_booking_outbox o ON o.booking_id=b.id WHERE b.id=$1 AND o.id=$2`, id, eventID)
+		b, err := one(ctx, s.pool, `SELECT jsonb_build_object('booking',COALESCE(o.payload->'booking',to_jsonb(b)),'guest',to_jsonb(g),'hotel',to_jsonb(h),'status',b.status) FROM bookings b JOIN guests g ON b.guest_id=g.id JOIN hotels h ON b.hotel_id=h.id JOIN public_booking_outbox o ON o.booking_id=b.id WHERE b.id=$1 AND o.id=$2`, id, eventID)
 		if err != nil {
 			return err
 		}
@@ -255,6 +286,10 @@ func (s *Service) deliverNext(ctx context.Context) (resultErr error) {
 			message := bookingEmail(h, bm, gm, event, to == guestEmail)
 			deliveries = append(deliveries, notificationDelivery{to, func(ctx context.Context) error { return s.sendEmail(ctx, h, to, message) }})
 		}
+		// A delayed confirmation must not arrive after the booking was cancelled.
+		if status := strings.ToLower(str(b, "status", "")); event == "booking_confirmed" && (status == "cancelled" || status == "cancel_requested") {
+			deliveries = nil
+		}
 		var failures []error
 		for _, delivery := range deliveries {
 			var sent bool
@@ -274,7 +309,7 @@ func (s *Service) deliverNext(ctx context.Context) (resultErr error) {
 			}
 		}
 		if len(failures) != 0 {
-			return errors.Join(failures...)
+			return fmt.Errorf("hotel %s: %w", h.ID, errors.Join(failures...))
 		}
 	}
 	_, err = s.pool.Exec(ctx, `UPDATE public_booking_outbox SET delivered_at=now(),notification_lease=NULL WHERE id=$1 AND notification_lease=$2`, eventID, lease)
