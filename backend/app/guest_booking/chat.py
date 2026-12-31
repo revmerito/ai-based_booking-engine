@@ -181,6 +181,26 @@ _OFFLINE = "The AI concierge is offline for this hotel. Please contact the front
 _FAILED = "I can't answer right now. Please try again in a while, or contact the hotel directly."
 
 
+async def hotel_ai_config(session, hotel) -> dict:
+    """The AI provider, key and model this hotel uses."""
+    from app.core.auth.vault import get_hotel_ai_key
+    from app.integration.integration import IntegrationSettings
+    settings = (await session.execute(
+        select(IntegrationSettings).where(IntegrationSettings.hotel_id == hotel.id)
+    )).scalar_one_or_none()
+
+    def configured(name: str):
+        return getattr(settings, name, None) or getattr(hotel, name, None)
+
+    return {
+        "provider": configured("ai_provider"),
+        "key": await get_hotel_ai_key(session, settings, hotel),
+        "model": configured("ai_model"),
+        "base_url": configured("ai_base_url"),
+        "max_tokens": configured("ai_max_tokens"),
+    }
+
+
 class _GuestChat:
     """One message to a hotel's concierge: who answers, and what it reads."""
 
@@ -193,8 +213,6 @@ class _GuestChat:
         from agno.agent import Message
         from app.ai_engine.guest_agent import create_guest_agent_graph, plain_text
         from app.core.auth.deps import check_hotel_feature
-        from app.core.auth.vault import get_hotel_ai_key
-        from app.integration.integration import IntegrationSettings
 
         hotel = (await session.execute(select(Hotel).where(
             or_(Hotel.slug == payload.hotel_slug, Hotel.id == payload.hotel_slug)
@@ -209,20 +227,7 @@ class _GuestChat:
         # The hotel's own daily AI budget: the limit per address can be spoofed.
         await enforce_ai_token_quota("guest", hotel.id, session)
 
-        settings = (await session.execute(
-            select(IntegrationSettings).where(IntegrationSettings.hotel_id == hotel.id)
-        )).scalar_one_or_none()
-
-        def configured(name: str):
-            return getattr(settings, name, None) or getattr(hotel, name, None)
-
-        config = {
-            "provider": configured("ai_provider"),
-            "key": await get_hotel_ai_key(session, settings, hotel),
-            "model": configured("ai_model"),
-            "base_url": configured("ai_base_url"),
-            "max_tokens": configured("ai_max_tokens"),
-        }
+        config = await hotel_ai_config(session, hotel)
         # The page sends the chat so far: bound it like the message itself.
         messages = []
         for msg in payload.history[-20:]:

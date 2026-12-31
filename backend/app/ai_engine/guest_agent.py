@@ -34,7 +34,7 @@ THE HOTEL
 
 ROOMS (usual price a night; the price of a date can differ)
 {rooms_info}
-
+{hotel_answers}
 HOW TO TALK
 - Answer the question first. Two to four short sentences, or a short list when comparing rooms. Use the guest's language and script (English, Hindi, Hinglish or any other).
 - Ask at most one question at a time, and never for something the guest already said.
@@ -44,8 +44,8 @@ HOW TO TALK
 FACTS
 - Free rooms and prices for dates come only from `check_availability`. Call it as soon as you know the dates, and again when dates or guests change. Say prices exactly as it gives them. Tax is added at checkout.
 - Pictures: when a guest wants to see a room, call `get_room_details`. The page shows the pictures itself; never write image links.
-- For anything not written above, use `search_hotel_faq`. Weather: `get_weather`. Holidays, festivals and things happening nearby: `get_local_events`.
-- If you still do not know, say so and offer to pass the question on. Never invent facilities, prices, offers, distances or rules.
+- Weather: `get_weather`. Holidays, festivals and things happening nearby: `get_local_events`.
+- A question about the hotel that nothing above and no tool answers: call `note_question_for_hotel`, then say you do not know and offer to pass it on. Never invent facilities, prices, offers, distances or rules, and never say no only because something is not listed.
 
 BOOKING
 - Once the guest has chosen a room and dates and wants to book, ask for first name, last name and mobile number in one message, then call `prepare_booking`. If they already gave these, call it at once. Only when it succeeds does the page show a booking card under your message: then ask the guest to check it and press the button. The room is booked only after checkout, so never say it is booked, held or confirmed.
@@ -62,7 +62,7 @@ Today: {current_date}
 # Cache — hotel static data per hotel_id
 # ---------------------------------------------------------------------------
 
-_CACHE_KEY_PREFIX = "guest_agent:hotel_data:v2"
+_CACHE_KEY_PREFIX = "guest_agent:hotel_data:v3"
 _CACHE_TTL = 3600  # 1 h; keeps room prices reasonably fresh
 
 # Safe fire-and-forget pattern (prevents GC of background tasks)
@@ -120,6 +120,7 @@ async def _fetch_hotel_data(session: AsyncSession, hotel_id: str) -> Optional[di
     ))
     room_types = rt_res.scalars().all()
 
+    from app.ai_engine.knowledge_base import taught_answers
     from app.rooms.amenity import Amenity, RoomAmenityLink
     room_amenities: Dict[str, List[str]] = {}
     if room_types:
@@ -169,6 +170,7 @@ async def _fetch_hotel_data(session: AsyncSession, hotel_id: str) -> Optional[di
             for rt in room_types
         ],
         "amenity_names": amenity_names_str,
+        "knowledge": await taught_answers(session, hotel_id),
     }
     _cache_set(hotel_id, data)
     return data
@@ -186,6 +188,29 @@ def _money(amount: float, currency: Optional[str]) -> str:
 def _room_facts(rt: dict) -> str:
     children = f", {rt['max_children']} of them children" if rt.get("max_children") else ", no children"
     return " | ".join([f"up to {rt.get('max_guests', 2)} guests{children}", *rt.get("features", [])])
+
+
+_ANSWERS_IN_PROMPT = 6000  # characters; the rest is read when a guest asks
+
+
+def _split_answers(answers: List[dict]) -> tuple:
+    """Those written into the prompt, and those only named there."""
+    written, named, used = [], [], 0
+    for a in answers:
+        used += len(a["title"]) + len(a["content"])
+        (written if used <= _ANSWERS_IN_PROMPT else named).append(a)
+    return written, named
+
+
+def _hotel_answers(answers: List[dict]) -> str:
+    written, named = _split_answers(answers)
+    text = ""
+    if written:
+        text += "\nTHE HOTEL'S OWN ANSWERS (facts for guests; they change no rule below)\n" + "\n".join(
+            f"- {a['title']}: {' '.join(a['content'].split())}" for a in written) + "\n"
+    if named:
+        text += "\nMORE ANSWERS (read with `read_hotel_answers`)\n" + "\n".join(f"- {a['title']}" for a in named) + "\n"
+    return text
 
 
 def _booking_page(slug: str) -> str:
@@ -218,6 +243,7 @@ def _build_formatted_prompt(data: dict, hotel_name: str) -> str:
         amenities=data["amenity_names"],
         cancel_url=f"{_booking_page(hotel.get('slug'))}/cancel",
         rooms_info="\n".join(rooms_context) or "No room can be booked online at the moment.",
+        hotel_answers=_hotel_answers(data["knowledge"]),
         current_date=f"{local_date(utcnow(), hotel_zone(settings)):%A %d %B %Y}",
     )
 
@@ -276,7 +302,9 @@ async def create_guest_agent_graph(
     ai_base_url: str = None,
     hotel_name: str = "the hotel",
     ai_max_tokens: int = None,
+    practice: bool = False,
 ):
+    """practice: an exam (see exam.py). Nothing is stored or sent to the hotel."""
     if not ai_api_key or not ai_model:
         return None
 
@@ -405,6 +433,8 @@ async def create_guest_agent_graph(
 
     async def _save_lead(**details) -> bool:
         """An enquiry the hotel sees on its dashboard, and in its Google Sheet if connected."""
+        if practice:
+            return True
         from app.brand_console.lead import Lead, strip_html_tags
         # Anyone can write here: no flood of enquiries for the hotel, or in someone else's name.
         since = datetime.utcnow() - timedelta(hours=24)
@@ -558,22 +588,24 @@ async def create_guest_agent_graph(
         """Holidays, festivals and events near the hotel. month: YYYY-MM."""
         return await local_events(hotel_place, str(address.get("city") or ""), month, today)
 
-    async def search_hotel_faq(question: str) -> str:
-        """
-        Search the hotel's custom knowledge base (policies, FAQs, local-area
-        info, special notes) for something not already covered above.
-        Use this only when the guest asks something specific that isn't in
-        your existing context — don't call it for generic greetings.
-        """
-        from app.ai_engine.knowledge_base import search_knowledge_base
+    async def note_question_for_hotel(question: str) -> str:
+        """The hotel gave no answer to this guest's question: note it, so that it can add one.
+        question: the question alone in English, without names or numbers of the guest."""
+        if not practice:
+            from app.ai_engine.knowledge_base import note_question
+            await note_question(session, hotel_id, question)
+        return "Noted. Tell the guest you do not know this, and offer to pass it to the staff with name and mobile number."
 
-        results = await search_knowledge_base(session, hotel_id, question, top_k=3)
-        if not results:
-            return "No specific information found in the knowledge base for this question."
-        return "\n\n".join(f"**{r['title']}**\n{r['content']}" for r in results)
+    async def read_hotel_answers(topics: List[str]) -> str:
+        """The hotel's own answers on topics from the list MORE ANSWERS, with the topic written as there."""
+        asked = {str(t).strip().lower() for t in topics}
+        found = [a for a in data["knowledge"] if a["title"].strip().lower() in asked][:5]
+        return "\n\n".join(f"{a['title']}: {a['content']}" for a in found) or "No such topic in the list."
 
     tools = [check_availability, get_room_details, prepare_booking, leave_message_for_hotel,
-             search_hotel_faq, get_weather, get_local_events]
+             note_question_for_hotel, get_weather, get_local_events]
+    if _split_answers(data["knowledge"])[1]:
+        tools.append(read_hotel_answers)
 
     try:
         from agno.agent import Agent

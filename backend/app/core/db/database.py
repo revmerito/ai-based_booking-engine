@@ -19,7 +19,7 @@ _migration_logger = logging.getLogger(__name__)
 # Bump this integer whenever new inline patches are added below.
 # First boot after a bump re-runs the full patch loop; all subsequent boots
 # read this version from _staybooker_schema_version and return in < 1 s.
-_SCHEMA_PATCH_VERSION = 18
+_SCHEMA_PATCH_VERSION = 19
 
 
 def missing_enum_values(metadata, existing: dict) -> list:
@@ -557,6 +557,19 @@ async def init_db():
             _migration_logger.error("Enum values not added, retrying on next boot: %s", e)
 
         try:
+            # Deleting a hotel also deletes what it taught its concierge.
+            async with engine.begin() as conn:
+                await conn.execute(text("SET LOCAL lock_timeout = '10s'"))
+                await conn.execute(text(
+                    "ALTER TABLE hotel_knowledge_chunks DROP CONSTRAINT IF EXISTS hotel_knowledge_chunks_hotel_id_fkey"))
+                await conn.execute(text(
+                    "ALTER TABLE hotel_knowledge_chunks ADD CONSTRAINT hotel_knowledge_chunks_hotel_id_fkey "
+                    "FOREIGN KEY (hotel_id) REFERENCES hotels(id) ON DELETE CASCADE"))
+        except Exception as e:
+            patches_ok = False
+            _migration_logger.error("Knowledge base key not changed, retrying on next boot: %s", e)
+
+        try:
             from app.channel_manager.triggers import TRIGGER_SQL
             async with engine.begin() as conn:
                 # Give up rather than queue behind a long write on bookings.
@@ -605,21 +618,6 @@ async def init_db():
             import logging
             logging.getLogger(__name__).info(
                 "supabase_vault extension not available (ok in local dev): %s", e
-            )
-
-    # Vector: enable pgvector extension (idempotent, Postgres only). Used by
-    # HotelKnowledgeChunk semantic search — embeddings are stored as compact-JSON
-    # TEXT (see app/ai_engine/knowledge_base.py) and only cast to ::vector at
-    # query time, so table creation doesn't depend on this; guest KB search just
-    # no-ops if the extension is unavailable.
-    if not is_sqlite:
-        try:
-            async with engine.begin() as conn:
-                await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
-        except Exception as e:
-            import logging
-            logging.getLogger(__name__).info(
-                "pgvector extension not available (guest KB search will no-op): %s", e
             )
 
     # Vault migration: migrate existing plaintext hotel secrets to Vault (best-effort)

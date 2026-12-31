@@ -12,6 +12,7 @@ Jobs:
   - abandoned_recovery    hourly           — nudge guests who left a PENDING,
                                              unpaid booking (per-hotel opt-in)
   - orphan_media          every 24 h       — delete uploaded media not attached to any record
+  - ai_exam               21:30 UTC daily  — test the guest AI of hotels that switched it on
 
 Not yet implemented:
   - rate_shopper_auto_scrape: competitor scraping must be triggered manually
@@ -101,6 +102,12 @@ async def _tick_orphan_media() -> None:
     await _run_locked("orphan_media", 43200, _job_orphan_media)
 
 
+async def _tick_ai_exam() -> None:
+    from app.ai_engine.exam import run_nightly_exams
+    # Not freed at the end: the other instances start within seconds of each other.
+    await _run_locked("ai_exam", 43200, run_nightly_exams)
+
+
 def start_scheduler() -> None:
     global _scheduler
     if _scheduler is not None:
@@ -114,11 +121,13 @@ def start_scheduler() -> None:
                   id="abandoned_recovery", max_instances=1, coalesce=True)
     sched.add_job(_tick_orphan_media, "interval", hours=24,
                   id="orphan_media", max_instances=1, coalesce=True)
+    sched.add_job(_tick_ai_exam, "cron", hour=21, minute=30,  # 3 am in India
+                  id="ai_exam", max_instances=1, coalesce=True, misfire_grace_time=3600)
     sched.start()
     _scheduler = sched
     logger.info(
         "Background scheduler started "
-        "(social_proof=15m, subscription_expiry=24h, abandoned_recovery=1h, orphan_media=24h)"
+        "(social_proof=15m, subscription_expiry=24h, abandoned_recovery=1h, orphan_media=24h, ai_exam=21:30)"
     )
 
 
