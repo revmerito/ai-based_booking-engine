@@ -21,7 +21,7 @@ async def assistant(monkeypatch, seeded_hotel):
     from app.ai_engine import agent as engine_module
     from app.core.db.database import engine
 
-    script, seen = [], []
+    script, seen, sizes = [], [], []
 
     class Scripted(Model):
         def __init__(self, id="scripted", **_):
@@ -29,6 +29,7 @@ async def assistant(monkeypatch, seeded_hotel):
 
         async def ainvoke(self, *args, **kwargs):
             seen.append({t["function"]["name"] for t in kwargs.get("tools") or []})
+            sizes.append(len(json.dumps(kwargs.get("tools"))) + sum(len(str(m.content)) for m in kwargs["messages"]))
             turn = script.pop(0)
             if isinstance(turn, str):
                 return ModelResponse(role="assistant", content=turn)
@@ -63,7 +64,7 @@ async def assistant(monkeypatch, seeded_hotel):
         script[:] = turns
         return await engine_module.create_agent_executor(session, user, user_query=query)
 
-    yield SimpleNamespace(make=make, seen=seen, room=room, session=session,
+    yield SimpleNamespace(make=make, seen=seen, sizes=sizes, room=room, session=session,
                           owner=engine_module.chat_owner(user))
     await session.delete(room)
     await session.commit()
@@ -81,6 +82,9 @@ async def test_every_question_reaches_every_tool(assistant):
     assert {"get_room_inventory", "update_room_price", "create_quick_booking", "find_guest", "get_revenue_trend",
             "block_room_dates", "get_weather_forecast"} <= assistant.seen[0]
     assert "cancel_booking" not in assistant.seen[0]
+    # About 4 characters a token, paid on every call from the hotel's daily limit.
+    assert assistant.sizes[0] < 10_500
+    print("SIZE", assistant.sizes)
     agent = await assistant.make("ok", query="cancel booking BK1")
     await agent.arun("cancel booking BK1", user_id=assistant.owner)
     assert "cancel_booking" in assistant.seen[1]
