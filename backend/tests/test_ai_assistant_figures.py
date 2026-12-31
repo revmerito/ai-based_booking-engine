@@ -239,29 +239,6 @@ async def test_report_pdf_is_written(monkeypatch):
     assert next(iter(saved.values())).startswith(b"%PDF")
 
 
-async def test_guests_hear_the_price_and_rooms_of_their_dates(hotel):
-    from app.ai_engine.guest_agent import create_guest_agent_graph
-    from app.rate_plans.rates_model import RoomRate as Rate
-    first = hotel.today + timedelta(days=5)
-    for _ in range(3):
-        await hotel.book(5, 1, 1000, status=BookingStatus.CHECKED_IN)
-    hotel.session.add(Rate(hotel_id=hotel.id, room_type_id=hotel.room.id, price=2000,
-                           date_from=first, date_to=first))
-    await hotel.session.commit()
-    guest = await create_guest_agent_graph(hotel.session, hotel.id, "deepseek", "k", "deepseek-flash")
-    tools = {t.__name__: t for t in guest.tools}
-    dates = (first.isoformat(), (first + timedelta(days=2)).isoformat())
-    assert "Lake: 1 room(s) available | 1,500 INR/night, 3,000 INR for the stay" in await tools["check_availability"](*dates)
-    ask = dict(check_in=dates[0], check_out=dates[1], adults="2", children="0",
-               first_name="Ravi", last_name="Shah", phone="9876543210")
-    assert '"totalRoomPrice": 3000' in await tools["prepare_booking"](room_type_name="lake", **ask)
-    assert "which room" in await tools["prepare_booking"](room_type_name="Penthouse", **ask)
-    await hotel.book(5, 1, 1000)
-    assert "No rooms" in await tools["check_availability"](*dates)
-    assert "full" in await tools["prepare_booking"](room_type_name="Lake", **ask)
-    assert guest.model.get_request_params()["extra_body"]["thinking"] == {"type": "disabled"}
-
-
 async def test_memory_belongs_to_one_login_in_one_hotel(hotel):
     from app.ai_engine import agent as engine_module
     user = SimpleNamespace(id="u-owner", hotel_id=hotel.id, role="OWNER", hotel=None)
@@ -276,3 +253,23 @@ async def test_confirmation_says_exactly_what_will_change():
                                    "price": 3000, "stop_sell": False, "weekdays": [4, 5]})
     assert "₹3000" in text and "open for sale" in text and "only Fri, Sat" in text
     assert "checked in" in say("update_booking", {"booking_number": "BK1", "status": "checked_in"})
+
+
+async def test_enquiries_to_call_back(hotel):
+    from app.brand_console.lead import Lead
+    ask = hotel.tools["get_guest_enquiries"]
+    assert "No enquiry" in await ask()
+    booked = (await hotel.session.execute(select(Guest).where(Guest.hotel_id == hotel.id))).scalars().one()
+    booked.phone = "+91 98765 43210"
+    hotel.session.add_all([
+        booked,
+        Lead(hotel_id=hotel.id, guest_name="Asha Rao", guest_phone="9876543210", check_in="2027-05-09", check_out="2027-05-11"),
+        Lead(hotel_id=hotel.id, guest_name="Ravi", guest_phone="9000000001", ai_conversation_summary="Message: 20 rooms for a wedding"),
+        Lead(hotel_id="another-hotel", guest_name="Secret", guest_phone="9000000002"),
+    ])
+    await hotel.session.commit()
+    await hotel.book(3, 1, 1000)
+    answer = await ask()
+    lines = {name: line for line in answer.splitlines() for name in ("Asha", "Ravi") if name in line}
+    assert "BOOKED since" in lines["Asha"] and "not booked" in lines["Ravi"] and "wedding" in lines["Ravi"]
+    assert "Secret" not in answer

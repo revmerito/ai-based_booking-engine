@@ -18,11 +18,13 @@
         var holder = document.querySelector('div#hotelier-chat-widget[data-hotel-slug]');
         var options = {
             hotelSlug: config.hotelSlug || (holder && holder.getAttribute('data-hotel-slug')),
+            // A brand with several hotels: the guest picks the hotel first.
+            chainSlug: config.chainSlug,
             frontendUrl: config.frontendUrl || SCRIPT_ORIGIN || window.location.origin,
             primaryColor: config.primaryColor
         };
-        if (!options.hotelSlug) {
-            console.error('Hotelier Chat: missing hotelSlug in config');
+        if (!options.hotelSlug && !options.chainSlug) {
+            console.error('Hotelier Chat: missing hotelSlug or chainSlug in config');
             return;
         }
         if (window.HotelierWidget && window.HotelierWidget.initChat) {

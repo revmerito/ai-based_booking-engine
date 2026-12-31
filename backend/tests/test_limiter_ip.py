@@ -48,3 +48,28 @@ def test_two_trusted_proxies(monkeypatch):
 def test_falls_back_to_socket_when_no_header(monkeypatch):
     _patch_trusted(monkeypatch, 1)
     assert limiter.get_real_ip(_Req(xff=None, client_host="8.8.8.8")) == "8.8.8.8"
+
+
+def _cf(xff, visitor):
+    request = _Req(xff)
+    request.headers["CF-Connecting-IP"] = visitor
+    return request
+
+
+def test_visitors_behind_cloudflare_are_told_apart(monkeypatch):
+    _patch_trusted(monkeypatch, 1)
+    assert limiter.get_real_ip(_cf("172.71.202.166", "203.0.113.5")) == "203.0.113.5"
+    assert limiter.get_real_ip(_cf("172.71.202.166", "203.0.113.6")) == "203.0.113.6"
+
+
+def test_cloudflare_header_is_ignored_when_cloudflare_is_bypassed(monkeypatch):
+    _patch_trusted(monkeypatch, 1)
+    assert limiter.get_real_ip(_cf("198.51.100.7", "203.0.113.5")) == "198.51.100.7"
+    assert limiter.get_real_ip(_cf("172.71.202.166, 198.51.100.7", "203.0.113.5")) != "203.0.113.5"
+    assert limiter.get_real_ip(_cf("172.71.202.166", "nonsense")) == "172.71.202.166"
+
+
+def test_one_ipv6_network_is_one_visitor(monkeypatch):
+    _patch_trusted(monkeypatch, 1)
+    keys = {limiter._rate_key(_cf("172.71.202.166", f"2001:db8:1:2::{n}")) for n in range(1, 5)}
+    assert keys == {"2001:db8:1:2::/64"}
