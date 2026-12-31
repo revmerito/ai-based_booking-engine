@@ -160,6 +160,17 @@ class RedisClient:
                 del cls._local_memory_cache[key]
         return None
 
+    # The client is synchronous: called directly in an async endpoint it stops
+    # every other request until Redis answers. Use these there.
+    @classmethod
+    async def aget_value(cls, key: str) -> Optional[str]:
+        return await asyncio.to_thread(cls.get_value, key)
+
+    @classmethod
+    def set_value_soon(cls, key: str, value: str, expire: int = 3600) -> None:
+        """Store without waiting, for caches where a lost write does not matter."""
+        asyncio.get_running_loop().run_in_executor(None, cls.set_value, key, value, expire)
+
     @classmethod
     def delete_key(cls, key: str):
         """Utility to delete a specific key"""
@@ -228,7 +239,7 @@ class RedisClient:
         if r:
             try:
                 # redis-py exposes set with nx + ex flags; returns True/None.
-                result = r.set(key, value, nx=True, ex=expire)
+                result = await asyncio.to_thread(r.set, key, value, nx=True, ex=expire)
                 return bool(result)
             except Exception as e:
                 cls._mark_failed(e)
@@ -250,7 +261,7 @@ class RedisClient:
     @classmethod
     def _clean_local_memory(cls):
         now = time.time()
-        expired = [k for k, v in cls._local_memory_cache.items() if now > v[1]]
+        expired = [k for k, v in list(cls._local_memory_cache.items()) if now > v[1]]
         for k in expired:
             try:
                 del cls._local_memory_cache[k]

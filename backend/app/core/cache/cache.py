@@ -49,7 +49,7 @@ def cache_response(
 
             # 2. Try to get from Cache
             try:
-                cached_data = redis_client.get_value(cache_key)
+                cached_data = await redis_client.aget_value(cache_key)
                 if cached_data:
                     return json.loads(cached_data)
             except Exception as e:
@@ -60,7 +60,7 @@ def cache_response(
 
             # 4. Save to Cache
             try:
-                redis_client.set_value(cache_key, json.dumps(jsonable_encoder(response_data)), expire=expire)
+                redis_client.set_value_soon(cache_key, json.dumps(jsonable_encoder(response_data)), expire=expire)
             except Exception as e:
                 logger.warning(f"Cache write failed for {cache_key}: {e}")
 

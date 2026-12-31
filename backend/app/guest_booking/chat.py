@@ -9,7 +9,6 @@ from app.core.db.database import get_session
 from app.core.auth.deps import DbSession
 from app.ai_engine.ai_usage import (
     enforce_ai_token_quota,
-    record_ai_usage as _record_ai_usage,
     persist_ai_usage_db as _persist_ai_usage_db,
 )
 from app.brand_console.hotel import Hotel, HotelRead
@@ -271,7 +270,6 @@ async def chat_with_guest_ai(
             # Identify the guest by email if shared, else by client IP, so we
             # can report real distinct-visitor counts (not token estimates).
             _guest_id = payload.guest_email or get_real_ip(request)
-            _record_ai_usage(hotel.id, result, agent_type="guest", user_identifier=_guest_id)
             await _persist_ai_usage_db(hotel.id, result, agent_type="guest", user_identifier=_guest_id)
             ai_response = answer_text(result)
             return GuestChatResponse(response=ai_response)
@@ -450,23 +448,23 @@ async def stream_guest_ai(
     _stream_guest_id = payload.guest_email or get_real_ip(request)
 
     async def _event_gen():
+        _final = None
         try:
             from agno.agent import RunContentEvent
-            from agno.run.agent import RunErrorEvent
+            from agno.run.agent import RunCompletedEvent, RunErrorEvent
             async for event in await agent.arun(messages, stream=True, stream_events=True):
                 if isinstance(event, RunErrorEvent):
                     raise AgentRunFailed(event.content or "AI run failed")
+                if isinstance(event, RunCompletedEvent):
+                    _final = event
                 if isinstance(event, RunContentEvent) and event.content:
                     yield f"data: {_json.dumps({'token': event.content})}\n\n"
         except Exception as exc:
             logger.error("Stream event error: %s", exc)
             yield f"data: {_json.dumps({'error': 'Stream interrupted'})}\n\n"
         finally:
-            # Record usage once the stream finishes. Agno stores the completed
-            # run (with token metrics) on the agent after streaming.
+            # The last event of the run carries its token count.
             try:
-                _final = getattr(agent, "run_response", None)
-                _record_ai_usage(hotel.id, _final, agent_type="guest", user_identifier=_stream_guest_id)
                 await _persist_ai_usage_db(hotel.id, _final, agent_type="guest", user_identifier=_stream_guest_id)
             except Exception:
                 pass

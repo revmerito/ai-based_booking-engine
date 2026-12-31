@@ -12,10 +12,8 @@ from app.core.auth.section_access import section_denied
 from app.core.db.database import get_session
 from app.core.db.supabase import verify_supabase_token
 from app.guests.user import User
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import joinedload
 import logging
-import json
-from app.core.cache.redis_client import redis_client
 
 logger = logging.getLogger(__name__)
 
@@ -28,7 +26,7 @@ async def get_current_user(
 ) -> User:
     """
     Token verify karke current user return karta hai.
-    Supabase Native Auth support ke saath. Optimized with Redis caching for verification.
+    Supabase Native Auth support ke saath.
     """
     credentials_exception = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -45,35 +43,9 @@ async def get_current_user(
             raise credentials_exception
         return user
 
-    # Check if the token payload is cached in Redis to skip the expensive decoding
-    cache_key = f"auth_payload:{token}"
-    payload = None
-    r = redis_client.get_instance()
-    try:
-        if r:
-            cached_payload = r.get(cache_key)
-            if cached_payload:
-                payload = json.loads(cached_payload)
-    except Exception as e:
-        logger.warning(f"Redis cache read failed during auth token verification: {e}")
-
-    # Supabase Token verify karo (Returns payload now)
-    if not payload:
-        payload = await verify_supabase_token(token)
-        if payload and r:
-            try:
-                # SECURITY: cap the cache TTL at the token's own expiry. Caching a
-                # decoded payload bypasses re-verification (incl. the exp check),
-                # so a cached entry must never outlive the token itself.
-                import time as _time
-                exp = payload.get("exp")
-                ttl = 600
-                if isinstance(exp, (int, float)):
-                    ttl = int(min(600, max(0, exp - _time.time())))
-                if ttl > 0:
-                    r.setex(cache_key, ttl, json.dumps(payload))
-            except Exception as e:
-                logger.warning(f"Redis cache write failed during auth token cache: {e}")
+    # Verified on this server with cached keys, in well under a millisecond.
+    # A shared cache would cost a network trip and hold login tokens.
+    payload = await verify_supabase_token(token)
     if payload is None:
         logger.warning("Token verification failed in get_current_user (likely expired/invalid token)")
         raise credentials_exception
@@ -85,7 +57,7 @@ async def get_current_user(
     logger.debug(f"Auth Attempt: supabase_id={supabase_id}, email={email}")
     
     # 1. User database se fetch karo using supabase_id
-    query = select(User).where(User.supabase_id == supabase_id).options(selectinload(User.hotel))
+    query = select(User).where(User.supabase_id == supabase_id).options(joinedload(User.hotel))
     result = await session.execute(query)
     user = result.scalar_one_or_none()
     
@@ -93,7 +65,7 @@ async def get_current_user(
     if user is None:
         logger.debug(f"User not found by ID {supabase_id}, checking by email {email}")
         if email:
-            query = select(User).where(User.email == email).options(selectinload(User.hotel))
+            query = select(User).where(User.email == email).options(joinedload(User.hotel))
             result = await session.execute(query)
             user = result.scalar_one_or_none()
             
@@ -220,20 +192,13 @@ async def get_current_active_user(
     # Check if token has been force-revoked by superadmin
     token_prefix = token[:16] if token else ""
     try:
-        from app.superadmin.platform.sessions import is_token_revoked, record_session
-        if is_token_revoked(token_prefix):
+        from app.superadmin.platform.sessions import is_token_revoked
+        if await is_token_revoked(token_prefix):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked by admin")
-        # Record active session (best-effort, non-blocking)
-        record_session(current_user.id, token_prefix, {
-            "user_id": current_user.id,
-            "email": current_user.email,
-            "role": str(current_user.role),
-            "hotel_id": current_user.hotel_id,
-        })
     except HTTPException:
         raise
     except Exception:
-        pass  # Never block auth because of session tracking failure
+        pass  # Never block auth because the revocation list is unreachable
 
     try:
         import sentry_sdk

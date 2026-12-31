@@ -68,13 +68,16 @@ async def get_today(current_user: CurrentUser, session: DbSession):
         if b.check_in <= today < b.check_out and b.status != BookingStatus.CHECKED_OUT
     )
 
-    async def collected(start, end) -> float:
-        return float((await session.execute(select(func.sum(Payment.amount)).where(
-            Payment.hotel_id == current_user.hotel_id,
-            Payment.status == PaymentStatus.COMPLETED,
-            Payment.created_at >= midnight_utc(start, zone),
-            Payment.created_at < midnight_utc(end, zone),
-        ))).scalar() or 0)
+    midnight = midnight_utc(today, zone)
+    collected_yesterday, collected_today = (await session.execute(select(
+        func.sum(Payment.amount).filter(Payment.created_at < midnight),
+        func.sum(Payment.amount).filter(Payment.created_at >= midnight),
+    ).where(
+        Payment.hotel_id == current_user.hotel_id,
+        Payment.status == PaymentStatus.COMPLETED,
+        Payment.created_at >= midnight_utc(today - timedelta(days=1), zone),
+        Payment.created_at < midnight_utc(tomorrow, zone),
+    ))).one()
 
     waiting = (BookingStatus.PENDING, BookingStatus.CONFIRMED)
     return {
@@ -85,8 +88,8 @@ async def get_today(current_user: CurrentUser, session: DbSession):
         "arrivals": [_stay_row(b, g) for b, g in rows if b.check_in == today and b.status in waiting],
         "departures": [_stay_row(b, g) for b, g in rows if b.check_out == today and b.status != BookingStatus.CHECKED_OUT],
         "arrivals_tomorrow": [_stay_row(b, g) for b, g in rows if b.check_in == tomorrow],
-        "collected_today": await collected(today, tomorrow),
-        "collected_yesterday": await collected(today - timedelta(days=1), today),
+        "collected_today": float(collected_today or 0),
+        "collected_yesterday": float(collected_yesterday or 0),
     }
 
 

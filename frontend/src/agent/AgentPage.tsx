@@ -314,6 +314,28 @@ const QUICK_ASKS = [
     ]},
 ];
 
+const AnswerText = ({ text }: { text: string }) => (
+    <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        // Answers can quote guests and web pages. A picture in
+        // them would load by itself and could send hotel data out.
+        disallowedElements={['img']}
+        components={{
+            a: ({ node, ...props }) => <a className="underline" {...props} target="_blank" rel="noopener noreferrer nofollow" />,
+            p: ({ node, ...props }) => <p className="mb-2 last:mb-0 leading-relaxed" {...props} />,
+            ul: ({ node, ...props }) => <ul className="list-disc ml-4 mb-2 space-y-1" {...props} />,
+            ol: ({ node, ...props }) => <ol className="list-decimal ml-4 mb-2 space-y-1" {...props} />,
+            strong: ({ node, ...props }) => <strong className="font-bold text-foreground" {...props} />,
+            h3: ({ node, ...props }) => <h3 className="font-bold text-base mt-3 mb-2" {...props} />,
+            table: ({ node, ...props }) => <div className="overflow-x-auto my-4"><table className="w-full border-collapse border border-border text-left text-sm rounded-lg overflow-hidden" {...props} /></div>,
+            th: ({ node, ...props }) => <th className="bg-muted px-4 py-2 font-semibold border border-border" {...props} />,
+            td: ({ node, ...props }) => <td className="px-4 py-2 border border-border" {...props} />,
+        }}
+    >
+        {text}
+    </ReactMarkdown>
+);
+
 // ─── Main Component ───────────────────────────────────────────────────────────
 /**
  * AgentPage Component
@@ -428,7 +450,7 @@ const AgentPage = () => {
 
     useEffect(() => {
         scrollRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }, [messages]);
+    }, [messages, streamingText]);
 
     const fetchUsage = useCallback(async () => {
         setUsageLoading(true);
@@ -443,10 +465,9 @@ const AgentPage = () => {
     }, [toast]);
 
     useEffect(() => {
-        if (activeTab === 'usage' && !usageData) {
-            fetchUsage();
-        }
-    }, [activeTab, usageData, fetchUsage]);
+        // Every time the tab opens: messages sent meanwhile must be counted.
+        if (activeTab === 'usage') fetchUsage();
+    }, [activeTab, fetchUsage]);
 
     const sendMessage = async (text: string) => {
         if (!text.trim() || isLoading) return;
@@ -504,7 +525,11 @@ const AgentPage = () => {
                         try {
                             const evt = JSON.parse(line.slice(6));
                             if (evt.type === 'tool') {
+                                // What was written so far was only an introduction.
+                                setStreamingText('');
                                 setActiveToolName(evt.name || 'tool');
+                            } else if (evt.type === 'partial') {
+                                setStreamingText(prev => prev + evt.delta);
                             } else if (evt.type === 'content') {
                                 accumulated += evt.delta;
                                 setStreamingText(accumulated);
@@ -761,25 +786,7 @@ const AgentPage = () => {
                                                     ) : (
                                                         <>
                                                             <div className="prose dark:prose-invert max-w-none text-sm break-words">
-                                                                <ReactMarkdown
-                                                                    remarkPlugins={[remarkGfm]}
-                                                                    // Answers can quote guests and web pages. A picture in
-                                                                    // them would load by itself and could send hotel data out.
-                                                                    disallowedElements={['img']}
-                                                                    components={{
-                                                                        a: ({ node, ...props }) => <a className="underline" {...props} target="_blank" rel="noopener noreferrer nofollow" />,
-                                                                        p: ({ node, ...props }) => <p className="mb-2 last:mb-0 leading-relaxed" {...props} />,
-                                                                        ul: ({ node, ...props }) => <ul className="list-disc ml-4 mb-2 space-y-1" {...props} />,
-                                                                        ol: ({ node, ...props }) => <ol className="list-decimal ml-4 mb-2 space-y-1" {...props} />,
-                                                                        strong: ({ node, ...props }) => <strong className="font-bold text-foreground" {...props} />,
-                                                                        h3: ({ node, ...props }) => <h3 className="font-bold text-base mt-3 mb-2" {...props} />,
-                                                                        table: ({ node, ...props }) => <div className="overflow-x-auto my-4"><table className="w-full border-collapse border border-border text-left text-sm rounded-lg overflow-hidden" {...props} /></div>,
-                                                                        th: ({ node, ...props }) => <th className="bg-muted px-4 py-2 font-semibold border border-border" {...props} />,
-                                                                        td: ({ node, ...props }) => <td className="px-4 py-2 border border-border" {...props} />,
-                                                                    }}
-                                                                >
-                                                                    {parsed!.text}
-                                                                </ReactMarkdown>
+                                                                <AnswerText text={parsed!.text} />
                                                             </div>
                                                             {parsed!.charts.map((chart, ci) => (
                                                                 <ChartRenderer key={ci} chart={chart} />
@@ -845,10 +852,10 @@ const AgentPage = () => {
                                             <Avatar className="h-8 w-8 mt-1 shrink-0">
                                                 <AvatarFallback className="bg-primary text-primary-foreground"><Bot size={16} /></AvatarFallback>
                                             </Avatar>
-                                            <div className="bg-muted border p-3 rounded-xl text-sm text-foreground whitespace-pre-wrap min-w-[120px]">
+                                            <div className="bg-muted border p-3 rounded-xl text-sm text-foreground min-w-[120px]">
                                                 {streamingText ? (
                                                     <>
-                                                        {streamingText}
+                                                        <AnswerText text={streamingText.split('[CHART_DATA')[0]} />
                                                         <span className="inline-block w-0.5 h-4 bg-primary ml-0.5 align-middle animate-pulse" />
                                                     </>
                                                 ) : activeToolName ? (

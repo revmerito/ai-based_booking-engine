@@ -34,7 +34,7 @@ def cached_tool(hotel_id: str, ttl: int = 300):
                 key_hash = hashlib.md5(key_str.encode()).hexdigest()
                 cache_key = f"agno:cache:{hotel_id}:{func.__name__}:{key_hash}"
                 
-                cached_val = redis_client.get_value(cache_key)
+                cached_val = await redis_client.aget_value(cache_key)
                 if cached_val:
                     logger.info(f"Tool Cache HIT: {func.__name__}")
                     return cached_val
@@ -48,7 +48,7 @@ def cached_tool(hotel_id: str, ttl: int = 300):
             if cache_key and isinstance(result, str):
                 # We only cache strings (which all our tools currently return)
                 try:
-                    redis_client.set_value(cache_key, result, expire=ttl)
+                    redis_client.set_value_soon(cache_key, result, expire=ttl)
                 except Exception as e:
                     logger.warning(f"Failed to set cache for {func.__name__}: {e}")
                     

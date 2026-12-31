@@ -39,8 +39,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
       try {
         // Staff "Login As": this tab works as the hotel, not as the browser's session.
         if (impersonationToken()) {
-          setUser(await authApi.getCurrentUser());
-          setHotel(await apiClient.get<Hotel>('/hotels/me'));
+          const [staffUser, staffHotel] = await Promise.all([
+            authApi.getCurrentUser(), apiClient.get<Hotel>('/hotels/me'),
+          ]);
+          setUser(staffUser);
+          setHotel(staffHotel);
           return;
         }
 
@@ -64,15 +67,11 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
           });
 
           try {
-            const currentUser = await authApi.getCurrentUser();
-            setUser(currentUser);
-
-            try {
-              const hotelData = await apiClient.get<Hotel>('/hotels/me');
-              setHotel(hotelData);
-            } catch {
-              // Silently fail
-            }
+            // Together: one after the other doubled the wait before every page.
+            const hotelRequest = apiClient.get<Hotel>('/hotels/me').catch(() => null);
+            setUser(await authApi.getCurrentUser());
+            const hotelData = await hotelRequest;
+            if (hotelData) setHotel(hotelData);
           } catch (err: any) {
             if (err && err.status === 403) {
               console.error('User or Hotel is deactivated on backend:', err);
@@ -253,9 +252,10 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const refreshHotel = useCallback(async () => {
     try {
-      const currentUser = await authApi.getCurrentUser();
+      const [currentUser, hotelData] = await Promise.all([
+        authApi.getCurrentUser(), apiClient.get<Hotel>('/hotels/me'),
+      ]);
       setUser(currentUser);
-      const hotelData = await apiClient.get<Hotel>('/hotels/me');
       setHotel(hotelData);
       return true;
     } catch {

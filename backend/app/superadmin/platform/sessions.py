@@ -7,12 +7,12 @@ Value: JSON { user_id, email, role, hotel_id, ip, user_agent, last_seen, created
 
 NOTE: The HTTP routes (GET /sessions, DELETE /sessions/{user_id}) defined at the
 bottom of this file are intentionally NOT mounted. The superadmin router was scope-
-trimmed on 2026-06-20 (see app/superadmin/__init__.py). Only the helper functions
-`record_session` and `is_token_revoked` are live — called from app/core/auth/deps.py
-on every authenticated request. Do not delete this file.
+trimmed on 2026-06-20 (see app/superadmin/__init__.py). Only `is_token_revoked` is
+live — called from app/core/auth/deps.py on every authenticated request. Do not delete this file.
 """
 import json
 import logging
+import time
 from datetime import datetime
 
 from fastapi import APIRouter, Depends, HTTPException, Request
@@ -24,8 +24,7 @@ from app.superadmin.hotels.hotels import get_super_admin, _get_client_ip, requir
 
 logger = logging.getLogger(__name__)
 # NOTE: this router is intentionally NOT registered in app/superadmin/__init__.py.
-# The module is still imported for its helpers — record_session() and
-# is_token_revoked() are called on every authenticated request from
+# The module is still imported for is_token_revoked(), which is called on every authenticated request from
 # app/core/auth/deps.py, so this file must not be deleted. The two routes below
 # (list active sessions / force-logout a user) are dead until someone builds UI
 # for them; wire them into the superadmin router at that point rather than
@@ -37,24 +36,25 @@ REVOKED_PREFIX = "revoked_token:"
 SESSION_PREFIX = "active_session:"
 
 
-def record_session(user_id: str, token_prefix: str, data: dict) -> None:
-    """Called from auth deps to track an active session."""
-    key = f"{SESSION_PREFIX}{user_id}:{token_prefix}"
-    try:
-        redis_client.set_value(key, json.dumps({
-            **data,
-            "last_seen": datetime.utcnow().isoformat(),
-        }), expire=SESSION_TTL)
-    except Exception:
-        pass
+# The list is in Redis, a network trip away, and is asked on every request.
+_REVOKED_RECHECK_SECONDS = 30
+_revoked_seen: dict[str, tuple[float, bool]] = {}
 
 
-def is_token_revoked(token_prefix: str) -> bool:
-    """Check if a token has been force-revoked by superadmin."""
+async def is_token_revoked(token_prefix: str) -> bool:
+    """Whether superadmin force-revoked a token; takes effect within 30 seconds."""
+    now = time.monotonic()
+    seen = _revoked_seen.get(token_prefix)
+    if seen and now - seen[0] < _REVOKED_RECHECK_SECONDS:
+        return seen[1]
     try:
-        return redis_client.get_value(f"{REVOKED_PREFIX}{token_prefix}") is not None
+        revoked = await redis_client.aget_value(f"{REVOKED_PREFIX}{token_prefix}") is not None
     except Exception:
-        return False
+        revoked = False
+    if len(_revoked_seen) > 1000:
+        _revoked_seen.clear()
+    _revoked_seen[token_prefix] = (now, revoked)
+    return revoked
 
 
 def _parse_sessions() -> list[dict]:

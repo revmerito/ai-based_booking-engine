@@ -17,6 +17,7 @@ async def assistant(monkeypatch, seeded_hotel):
     import agno.models.openai as openai_models
     from agno.db.in_memory import InMemoryDb
     from agno.models.base import Model
+    from agno.models.metrics import MessageMetrics
     from agno.models.response import ModelResponse
     from app.ai_engine import agent as engine_module
     from app.core.db.database import engine
@@ -31,9 +32,10 @@ async def assistant(monkeypatch, seeded_hotel):
             seen.append({t["function"]["name"] for t in kwargs.get("tools") or []})
             sizes.append(len(json.dumps(kwargs.get("tools"))) + sum(len(str(m.content)) for m in kwargs["messages"]))
             turn = script.pop(0)
+            usage = MessageMetrics(input_tokens=90, output_tokens=10, total_tokens=100)
             if isinstance(turn, str):
-                return ModelResponse(role="assistant", content=turn)
-            return ModelResponse(role="assistant", tool_calls=[
+                return ModelResponse(role="assistant", content=turn, response_usage=usage)
+            return ModelResponse(role="assistant", response_usage=usage, tool_calls=[
                 {"id": uuid.uuid4().hex, "type": "function", "function": {"name": n, "arguments": json.dumps(a)}}
                 for n, a in turn])
 
@@ -117,10 +119,13 @@ async def test_a_price_change_waits_for_the_answer(assistant, decision, price):
     assert await agent.aget_run_output(paused.run_id, paused.session_id, user_id=other_hotel) is None
     run = await agent.aget_run_output(paused.run_id, paused.session_id, user_id=assistant.owner)
     assert run.is_paused
+    from app.ai_engine.ai_usage import extract_total_tokens
+    assert extract_total_tokens(run) == 100
     for request in run.active_requirements:
         request.confirm() if decision == "proceed" else request.reject(note="no")
     result = await agent.acontinue_run(run_response=run, requirements=run.requirements, session_id=paused.session_id, user_id=assistant.owner)
     assert result.content == "Done." and not result.is_paused
+    assert extract_total_tokens(result) == 200  # the paused part included
     assert await _price(assistant) == price
 
 
@@ -128,6 +133,6 @@ async def test_streamed_answer_ends_with_the_events_the_page_reads(assistant):
     agent = await assistant.make([("get_room_inventory", {})], "Lake is 1000.", query="rates")
     events = [e async for e in agent.arun("rates", user_id=assistant.owner, stream=True, stream_events=True)]
     names = [e.event for e in events]
-    assert "TeamToolCallStarted" in names
+    assert "TeamToolCallStarted" in names and "TeamRunContent" in names
     done = next(e for e in events if e.event == "TeamRunCompleted")
     assert done.content == "Lake is 1000." and done.session_id

@@ -289,7 +289,7 @@ async def whatsapp_webhook_receive(
 
                     try:
                         from app.ai_engine.guest_agent import create_guest_agent_graph
-                        from app.ai_engine.ai_usage import enforce_ai_token_quota, record_ai_usage, persist_ai_usage_db
+                        from app.ai_engine.ai_usage import enforce_ai_token_quota, persist_ai_usage_db
                         # Enforce per-hotel WhatsApp AI daily token budget before running agent
                         await enforce_ai_token_quota("whatsapp", resolved_hotel.id, session)
                         agent = await create_guest_agent_graph(
@@ -303,7 +303,6 @@ async def whatsapp_webhook_receive(
                                 input_messages = chat_history + [Message(role="user", content=user_message)]
                                 result = await agent.arun(input_messages)
                                 # sender_phone identifies the guest -> real unique-guest count
-                                record_ai_usage(resolved_hotel.id, result, agent_type="whatsapp", user_identifier=sender_phone)
                                 await persist_ai_usage_db(resolved_hotel.id, result, agent_type="whatsapp", user_identifier=sender_phone)
                                 agent_reply = answer_text(result)
 

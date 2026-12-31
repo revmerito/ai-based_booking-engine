@@ -535,8 +535,7 @@ async def hitl_client(monkeypatch):
 
     monkeypatch.setattr(engine_mod, "create_agent_executor", _fake_create)
     monkeypatch.setattr(route_mod, "enforce_ai_token_quota", _noop_async)
-    monkeypatch.setattr(route_mod, "record_ai_usage", lambda *a, **k: None)
-    monkeypatch.setattr(route_mod, "persist_ai_usage_db", _noop_async)
+    monkeypatch.setattr(route_mod, "record_usage_soon", lambda *a, **k: None)
 
     app.dependency_overrides[get_current_active_user] = lambda: user
     async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:

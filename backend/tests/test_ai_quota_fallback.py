@@ -1,10 +1,12 @@
 """
 Tests for the in-process AI quota fallback (AI-08).
 
-When Redis is unavailable the per-agent daily cost cap must NOT silently fail
+When the usage counter cannot be read the per-agent daily cost cap must NOT silently fail
 open. The in-process fallback in ai_usage.py enforces a conservative per-process
 floor instead, keyed by agent_type + hotel_id.
 """
+import uuid
+
 import pytest
 from fastapi import HTTPException
 
@@ -70,80 +72,54 @@ def test_inprocess_fallback_is_per_agent_type(monkeypatch):
     ai_usage._enforce_inprocess_fallback("whatsapp", "hotel-A", day, limit)
 
 
-# ─── Real message / unique-user accounting (AI-09) ──────────────────────────────
+# ─── One counter for the limit and the Usage tab ────────────────────────────────
 
-class _FakePipeline:
-    """Minimal Redis pipeline that applies ops on execute()."""
-    def __init__(self, store, sets):
-        self._store, self._sets, self._ops = store, sets, []
-
-    def incr(self, key):
-        self._ops.append(("incr", key)); return self
-
-    def incrby(self, key, amount):
-        self._ops.append(("incrby", key, amount)); return self
-
-    def sadd(self, key, member):
-        self._ops.append(("sadd", key, member)); return self
-
-    def expire(self, key, ttl):
-        return self  # TTL is a no-op in the fake
-
-    def execute(self):
-        for op in self._ops:
-            if op[0] == "incr":
-                self._store[op[1]] = self._store.get(op[1], 0) + 1
-            elif op[0] == "incrby":
-                self._store[op[1]] = self._store.get(op[1], 0) + op[2]
-            elif op[0] == "sadd":
-                self._sets.setdefault(op[1], set()).add(op[2])
-        self._ops.clear()
-
-
-class _FakeRedis:
-    def __init__(self):
-        self.store, self.sets = {}, {}
-
-    def pipeline(self):
-        return _FakePipeline(self.store, self.sets)
-
-    def get(self, key):
-        v = self.store.get(key)
-        return str(v) if v is not None else None
-
-    def scard(self, key):
-        return len(self.sets.get(key, set()))
-
-
-class _FakeResult:
+class _Run:
     def __init__(self, total_tokens):
         self.metrics = {"total_tokens": total_tokens}
 
 
-def test_record_ai_usage_tracks_messages_and_unique_users(monkeypatch):
-    fake = _FakeRedis()
-    monkeypatch.setattr(ai_usage.redis_client, "get_instance", lambda: fake)
-    monkeypatch.setattr(ai_usage, "utcnow", lambda: __import__("datetime").datetime(2026, 6, 11))
-
-    day = "20260611"
-    # Two messages from the same guest "+91999" -> 2 messages, 1 unique user.
-    ai_usage.record_ai_usage("hotel-X", _FakeResult(300), agent_type="whatsapp", user_identifier="+91999")
-    ai_usage.record_ai_usage("hotel-X", _FakeResult(200), agent_type="whatsapp", user_identifier="+91999")
-    # A different guest -> unique users becomes 2.
-    ai_usage.record_ai_usage("hotel-X", _FakeResult(100), agent_type="whatsapp", user_identifier="+91888")
-
-    assert fake.store[f"ai_runs:whatsapp:hotel-X:{day}"] == 3
-    assert fake.store[f"ai_tokens:whatsapp:hotel-X:{day}"] == 600
-    assert fake.scard(f"ai_users:whatsapp:hotel-X:{day}") == 2
+async def _usage(hotel_id, agent="hotelier"):
+    return (await ai_usage.read_ai_usage_db(hotel_id, 1))[agent]
 
 
-def test_record_ai_usage_hashes_identifier(monkeypatch):
-    """Raw PII (phone/email) must never be stored — only its hash."""
-    fake = _FakeRedis()
-    monkeypatch.setattr(ai_usage.redis_client, "get_instance", lambda: fake)
-    monkeypatch.setattr(ai_usage, "utcnow", lambda: __import__("datetime").datetime(2026, 6, 11))
+@pytest.mark.asyncio
+async def test_a_confirmed_action_is_not_counted_twice():
+    """The run is recorded when it pauses; its later total includes that part."""
+    hotel_id = str(uuid.uuid4())
+    await ai_usage.persist_ai_usage_db(hotel_id, _Run(3000), user_identifier="u")
+    await ai_usage.persist_ai_usage_db(hotel_id, _Run(5000), user_identifier="u", already_recorded=3000)
+    after = await _usage(hotel_id)
+    assert sum(after["daily_tokens"].values()) == 5000
+    assert after["messages_today"] == 1
 
-    ai_usage.record_ai_usage("hotel-X", _FakeResult(50), agent_type="guest", user_identifier="guest@example.com")
-    members = fake.sets[f"ai_users:guest:hotel-X:20260611"]
-    assert "guest@example.com" not in members
-    assert ai_usage._hash_id("guest@example.com") in members
+
+@pytest.mark.asyncio
+async def test_a_renewed_plan_still_has_its_limit():
+    """Renewing leaves the expired row behind; two rows used to switch the limit off."""
+    from datetime import timedelta
+    from sqlalchemy.ext.asyncio import AsyncSession
+    from app.core.db.database import engine
+    from app.superadmin.subscriptions.subscription import Subscription
+
+    hotel_id = str(uuid.uuid4())
+    now = ai_usage.utcnow()
+    async with AsyncSession(engine, expire_on_commit=False) as s:
+        rows = [Subscription(hotel_id=hotel_id, plan_name="Basic", status=status, amount=1,
+                             end_date=now + timedelta(days=9), ai_hotelier_daily_limit=limit)
+                for status, limit in (("expired", 10_000_000), ("active", 10))]
+        s.add_all(rows)
+        await s.commit()
+        try:
+            await ai_usage.persist_ai_usage_db(hotel_id, _Run(50), user_identifier="u")
+            with pytest.raises(HTTPException) as exc:
+                await ai_usage.enforce_ai_token_quota("hotelier", hotel_id, s)
+            assert exc.value.status_code == 429
+        finally:
+            for row in rows:
+                await s.delete(row)
+            await s.commit()
+
+
+def test_identifier_is_stored_hashed():
+    assert "guest" not in ai_usage._hash_id("guest@example.com")
