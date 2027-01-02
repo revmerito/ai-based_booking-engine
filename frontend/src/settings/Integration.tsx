@@ -149,15 +149,17 @@ const IntegrationPage = () => {
         }
     };
 
-    const loadKeysData = async () => {
-        setLoadingKeys(true);
+    // A refresh after a change keeps the tab on screen: it holds the new key,
+    // which is shown only once.
+    const loadKeysData = async (refresh = false) => {
+        if (!refresh) setLoadingKeys(true);
         try {
             const keysData = await apiClient.get<ApiKey[]>('/integration/api-keys');
             setApiKeys(keysData);
             setKeysFailed(false);
         } catch (error) {
             console.error('Error fetching API keys:', error);
-            setKeysFailed(true);
+            if (!refresh) setKeysFailed(true);
             toast.error('Failed to load API keys');
         } finally {
             setLoadingKeys(false);
@@ -197,7 +199,7 @@ const IntegrationPage = () => {
     const createAPIKey = async (name: string) => {
         try {
             const data = await apiClient.post<any>('/integration/api-keys', { name });
-            loadKeysData();
+            loadKeysData(true);
             toast.success('API key created successfully');
             return data;
         } catch (error) {
@@ -208,7 +210,7 @@ const IntegrationPage = () => {
     const toggleAPIKey = async (keyId: string) => {
         try {
             await apiClient.put(`/integration/api-keys/${keyId}/toggle`, {});
-            loadKeysData();
+            loadKeysData(true);
             toast.success('API key updated');
         } catch (error) {
             toast.error(error instanceof ApiClientError ? error.message : 'Failed to update API key');
@@ -218,7 +220,7 @@ const IntegrationPage = () => {
     const deleteAPIKey = async (keyId: string) => {
         try {
             await apiClient.delete(`/integration/api-keys/${keyId}`);
-            loadKeysData();
+            loadKeysData(true);
             toast.success('API key deleted');
         } catch (error) {
             toast.error(error instanceof ApiClientError ? error.message : 'Failed to delete API key');
