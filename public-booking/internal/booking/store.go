@@ -136,11 +136,11 @@ func (s *Service) Hotel(ctx context.Context, id string) (object, error) {
 
 func publicHotel(h hotel) object {
 	out := object{}
-	for _, k := range []string{"id", "slug", "name", "description", "star_rating", "logo_url", "primary_color", "address", "contact"} {
+	for _, k := range []string{"id", "slug", "name", "description", "star_rating", "logo_url", "primary_color", "address", "contact", "photos", "videos", "amenities"} {
 		out[k] = h.Public[k]
 	}
 	settings := object{}
-	for _, k := range []string{"currency", "timezone", "check_in_time", "check_out_time", "cancellation_policy", "cancellation_mode", "payment_policy", "child_policy", "privacy_policy", "important_info", "terms_conditions", "gst_number", "payment_mode", "razorpay_key_id", "room_tax_rate", "room_tax_type", "room_tax_calculation_method", "room_tax_slabs", "addon_tax_rate", "addon_tax_type", "tax_name", "multi_room_cart", "featured_room_type_id"} {
+	for _, k := range []string{"currency", "timezone", "check_in_time", "check_out_time", "cancellation_policy", "cancellation_mode", "payment_policy", "child_policy", "privacy_policy", "important_info", "terms_conditions", "gst_number", "payment_mode", "razorpay_key_id", "room_tax_rate", "room_tax_type", "room_tax_calculation_method", "room_tax_slabs", "addon_tax_rate", "addon_tax_type", "tax_name", "multi_room_cart", "featured_room_type_id", "show_viewers_count", "show_last_booked", "show_popular_badge", "popular_badge_text"} {
 		if v, ok := h.Settings[k]; ok {
 			settings[k] = v
 		}
