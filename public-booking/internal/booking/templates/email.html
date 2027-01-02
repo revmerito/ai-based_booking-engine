@@ -1,0 +1,86 @@
+{{define "row"}}<tr><td style="padding:7px 0;font-size:14px;line-height:20px;color:#64748b">{{.Label}}</td><td align="right" style="padding:7px 0;font-size:14px;line-height:20px;color:#0f172a;font-weight:600">{{.Value}}</td></tr>{{end -}}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="color-scheme" content="light">
+<title>{{.Title}}</title>
+</head>
+<body style="margin:0;padding:0;background:#eef1f5;font-family:'Segoe UI',Roboto,Helvetica,Arial,sans-serif;-webkit-text-size-adjust:100%">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0">{{.Preheader}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#eef1f5">
+<tr><td align="center" style="padding:24px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="max-width:600px;background:#ffffff;border-radius:16px;overflow:hidden">
+
+<tr><td align="center" style="padding:28px 24px 22px;border-top:6px solid {{.Accent}}">
+{{if .Logo}}<img src="{{.Logo}}" alt="" height="64" style="display:block;height:64px;max-width:220px;margin:0 auto 10px;border:0">{{end}}
+<div style="font-size:20px;line-height:26px;font-weight:700;color:#0f172a">{{.Hotel}}</div>
+{{if .Stars}}<div style="font-size:14px;line-height:20px;color:#f59e0b;letter-spacing:2px">{{.Stars}}</div>{{end}}
+{{if .City}}<div style="font-size:13px;line-height:18px;color:#64748b">{{.City}}</div>{{end}}
+</td></tr>
+
+{{if .Photo}}<tr><td><img src="{{.Photo}}" alt="{{.RoomTitle}}" width="600" style="display:block;width:100%;height:auto;border:0"></td></tr>{{end}}
+
+<tr><td align="center" style="padding:28px 28px 8px">
+<span style="display:inline-block;padding:5px 14px;border-radius:999px;background:{{.BadgeBack}};color:{{.BadgeText}};font-size:12px;line-height:18px;font-weight:700;letter-spacing:.4px">{{.Badge}}</span>
+<h1 style="margin:14px 0 8px;font-size:25px;line-height:32px;color:#0f172a">{{.Title}}</h1>
+{{range .Intro}}<p style="margin:0 0 6px;font-size:15px;line-height:23px;color:#475569">{{.}}</p>{{end}}
+</td></tr>
+
+<tr><td style="padding:16px 28px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="border:1px dashed #cbd5e1;border-radius:12px"><tr><td align="center" style="padding:14px">
+<div style="font-size:11px;line-height:16px;color:#64748b;letter-spacing:1px">BOOKING REFERENCE</div>
+<div style="font-size:18px;line-height:26px;font-weight:700;color:{{.Ink}};font-family:Consolas,Menlo,monospace;word-break:break-all">{{.Reference}}</div>
+</td></tr></table>
+</td></tr>
+
+<tr><td style="padding:16px 28px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#f8fafc;border-radius:12px"><tr>
+<td width="50%" valign="top" style="padding:16px"><div style="font-size:11px;line-height:16px;color:#64748b;letter-spacing:1px">CHECK-IN</div><div style="font-size:16px;line-height:24px;font-weight:700;color:#0f172a">{{.CheckIn}}</div>{{if .CheckInTime}}<div style="font-size:13px;line-height:18px;color:#64748b">from {{.CheckInTime}}</div>{{end}}</td>
+<td width="50%" valign="top" style="padding:16px;border-left:1px solid #e2e8f0"><div style="font-size:11px;line-height:16px;color:#64748b;letter-spacing:1px">CHECK-OUT</div><div style="font-size:16px;line-height:24px;font-weight:700;color:#0f172a">{{.CheckOut}}</div>{{if .CheckOutTime}}<div style="font-size:13px;line-height:18px;color:#64748b">until {{.CheckOutTime}}</div>{{end}}</td>
+</tr></table>
+</td></tr>
+
+<tr><td style="padding:22px 28px 0">
+<div style="font-size:16px;line-height:24px;font-weight:700;color:#0f172a;padding-bottom:4px">Stay details{{if .Nights}} &middot; {{.Nights}}{{end}}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+{{range .Rooms}}<tr><td valign="top" style="padding:10px 0;border-bottom:1px solid #eef1f5"><div style="font-size:15px;line-height:22px;font-weight:600;color:#0f172a">{{.Name}}</div>{{if .Detail}}<div style="font-size:13px;line-height:19px;color:#64748b">{{.Detail}}</div>{{end}}</td><td align="right" valign="top" style="padding:10px 0;border-bottom:1px solid #eef1f5;font-size:15px;line-height:22px;font-weight:600;color:#0f172a">{{.Price}}</td></tr>{{end}}
+</table>
+</td></tr>
+
+<tr><td style="padding:10px 28px 0">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">
+{{range .Costs}}{{template "row" .}}{{end}}
+<tr><td style="padding:12px 0;border-top:2px solid #e2e8f0;font-size:16px;line-height:24px;font-weight:700;color:#0f172a">Total</td><td align="right" style="padding:12px 0;border-top:2px solid #e2e8f0;font-size:20px;line-height:26px;font-weight:700;color:{{.Ink}}">{{.Total}}</td></tr>
+{{range .Payments}}{{template "row" .}}{{end}}
+</table>
+</td></tr>
+
+{{if .Buttons}}<tr><td align="center" style="padding:20px 28px 4px">
+{{range .Buttons}}<a href="{{.URL}}" style="display:inline-block;margin:4px;padding:13px 24px;border-radius:10px;font-size:15px;line-height:20px;font-weight:700;text-decoration:none;{{if .Primary}}background:{{$.Accent}};color:{{$.OnAccent}};border:1px solid {{$.Accent}}{{else}}background:#ffffff;color:#0f172a;border:1px solid #cbd5e1{{end}}">{{.Label}}</a>{{end}}
+</td></tr>{{end}}
+
+{{if .People}}<tr><td style="padding:22px 28px 0">
+<div style="font-size:16px;line-height:24px;font-weight:700;color:#0f172a">Guest details</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0">{{range .People}}{{template "row" .}}{{end}}</table>
+</td></tr>{{end}}
+
+{{if .Notes}}<tr><td style="padding:22px 28px 0">
+<div style="font-size:16px;line-height:24px;font-weight:700;color:#0f172a;padding-bottom:4px">Good to know</div>
+{{range .Notes}}<p style="margin:0 0 10px;font-size:14px;line-height:21px;color:#475569"><strong style="color:#0f172a">{{.Label}}:</strong> {{.Value}}</p>{{end}}
+</td></tr>{{end}}
+
+{{if .Signature}}<tr><td style="padding:20px 28px 0;font-size:14px;line-height:22px;color:#475569">{{.Signature}}</td></tr>{{end}}
+
+<tr><td align="center" style="padding:26px 28px 28px">
+<div style="border-top:1px solid #e2e8f0;padding-top:20px;font-size:14px;line-height:22px;font-weight:700;color:#0f172a">{{.Hotel}}</div>
+{{if .Address}}<div style="font-size:13px;line-height:20px;color:#64748b">{{.Address}}</div>{{end}}
+<div style="font-size:13px;line-height:22px;color:#64748b">{{if .Phone}}<a href="{{.PhoneURL}}" style="color:{{.Ink}};text-decoration:none">{{.Phone}}</a>{{end}}{{if and .Phone .Email}} &nbsp;&middot;&nbsp; {{end}}{{if .Email}}<a href="mailto:{{.Email}}" style="color:{{.Ink}};text-decoration:none">{{.Email}}</a>{{end}}</div>
+{{if .Website}}<div style="font-size:13px;line-height:20px"><a href="{{.Website}}" style="color:{{.Ink}};text-decoration:none">Visit our website</a></div>{{end}}
+{{if .TaxNumber}}<div style="font-size:12px;line-height:18px;color:#94a3b8">GSTIN: {{.TaxNumber}}</div>{{end}}
+</td></tr>
+
+</table>
+</td></tr></table>
+</body></html>

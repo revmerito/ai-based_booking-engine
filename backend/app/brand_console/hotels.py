@@ -216,12 +216,17 @@ async def test_email_connection(
     try:
         from app.services.email_service import EmailService
         email_svc = EmailService()
-        html_content = "<html><body><h2>Test Connection Successful!</h2><p>Your email settings are working correctly.</p></body></html>"
+        # Show the hotel the email its guests really get, with a made-up booking.
+        from app.bookings.booking_email import sample_booking_email
+        sample = await sample_booking_email(hotel.slug, hotel_settings) or {
+            "subject": "Test email from Staybooker",
+            "html": "<html><body><h2>Test email</h2><p>Your email settings are working correctly.</p></body></html>",
+        }
         success = await email_svc._dispatch_hotel_email(
             hotel_settings=hotel_settings,
             to_emails=[test_email],
-            subject="Test Email Connection - StayBooker",
-            html_content=html_content,
+            subject="[Test] " + sample["subject"],
+            html_content=sample["html"],
             # Platform email would arrive too, and hide that the hotel's own server is broken.
             platform_fallback=False,
         )

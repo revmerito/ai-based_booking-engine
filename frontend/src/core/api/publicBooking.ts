@@ -94,6 +94,11 @@ async function goFetch<T>(path: string, init: RequestInit = {}, retried = false)
 const goPost = <T>(path: string, data: unknown, headers?: Record<string, string>) =>
     goFetch<T>(path, { method: 'POST', body: JSON.stringify(data), headers });
 
+/** The real booking email with a made-up booking, for the settings page. Sends nothing. */
+export const previewBookingEmail = (slug: string, body: {
+    event: 'booking_confirmed' | 'booking_cancelled'; staff: boolean; message: string; signature: string; template: string;
+}) => goPost<{ subject: string; html: string }>(`/hotels/${encodeURIComponent(slug)}/email-preview`, body);
+
 const inFlight = new Map<string, Promise<unknown>>();
 
 /** Read-only public endpoint served identically by Go and Python. `path` starts after `/public`. */

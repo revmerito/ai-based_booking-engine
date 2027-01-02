@@ -26,19 +26,62 @@ func TestBookingEmailTemplates(t *testing.T) {
 	for _, tc := range []struct{ event, contains string }{
 		{"booking_confirmed", "&lt;img src=x&gt; [TOTAL_AMOUNT] BOOK123 123.45 INR"},
 		{"booking_cancelled", "50.00 pending"},
-		{"booking_cancel_requested", "cancel requested"},
-		{"booking_expired", "booking expired"},
+		{"cancellation_requested", "We received your cancellation request"},
+		{"booking_expired", "Your booking was not completed"},
 	} {
 		t.Run(tc.event, func(t *testing.T) {
-			message := bookingEmail(h, b, g, tc.event, true)
+			message := bookingEmail(h, b, g, tc.event, "", true)
 			if !strings.Contains(message.HTML, tc.contains) || strings.Contains(message.HTML, "<img") || message.ReplyTo != "hotel@example.com" {
 				t.Fatalf("unsafe or incorrect template: %#v", message)
 			}
 		})
 	}
-	staff := bookingEmail(h, b, g, "booking_confirmed", false)
-	if !strings.Contains(staff.HTML, "Property:") {
+	staff := bookingEmail(h, b, g, "booking_confirmed", "", false)
+	if !strings.Contains(staff.HTML, "You have a new booking") || strings.Contains(staff.HTML, "<img src=x>") {
 		t.Fatal("guest template used for staff")
+	}
+}
+
+func TestBookingEmailDesign(t *testing.T) {
+	t.Setenv("PUBLIC_ORIGIN", "https://book.example")
+	h := hotel{Name: "Sea View", Slug: "sea-view", Settings: object{
+		"currency": "INR", "check_in_time": "14:00", "email_signature": "Team\n{HOTEL_NAME}", "email_reply_to": "not an address",
+		"email_message_confirmed": "Hi {GUEST_NAME} <b>\nSee you soon",
+	}, Public: object{
+		"logo_url": "https://cdn.example/logo.png", "primary_color": "#195d21", "star_rating": 4.0,
+		"contact": map[string]any{"phone": "+91 95405 00004", "email": "stay@example.com", "website": "javascript:alert(1)"},
+		"address": map[string]any{"street": "1 Beach Road", "city": "Goa"},
+	}}
+	b := object{
+		"booking_number": "BOOK123", "check_in": "2027-01-25", "check_out": "2027-01-27", "total_amount": 123456.0, "paid_amount": 23456.0,
+		"subtotal_amount": 120000.0, "tax_amount": 4456.0, "discount_amount": 1000.0,
+		"rooms": []any{map[string]any{"room_type_name": "Deluxe", "guests": 2.0, "children": 2.0, "total_price": 120000.0, "cancellation_policy": "Non-refundable"}},
+	}
+	g := object{"first_name": "Asha\r\nBcc: x@example.com", "phone": "9000000001", "email": "asha@example.com"}
+	guest := bookingEmail(h, b, g, "booking_confirmed", "https://cdn.example/room.jpg", true)
+	for _, want := range []string{
+		"https://cdn.example/logo.png", "https://cdn.example/room.jpg", "#195d21", "★★★★", "Mon, 25 Jan 2027", "2:00 PM", "2 nights",
+		"2 adults · 2 children", "₹1,23,456", "₹1,00,000", "-₹1,000", "Non-refundable", "tel:&#43;919540500004", "1 Beach Road, Goa",
+		"https://book.example/book/sea-view/cancel", "&lt;b&gt;", "See you soon", "Team<br>Sea View",
+	} {
+		if !strings.Contains(guest.HTML, want) {
+			t.Errorf("guest email is missing %q", want)
+		}
+	}
+	for _, bad := range []string{"javascript:", "ZgotmplZ", "9000000001", "/sea-view/bookings"} {
+		if strings.Contains(guest.HTML, bad) {
+			t.Errorf("guest email contains %q", bad)
+		}
+	}
+	if guest.ReplyTo != "" || guest.validate("", "asha@example.com") != nil {
+		t.Errorf("unusable headers: %q %q", guest.Subject, guest.ReplyTo)
+	}
+	staff := bookingEmail(h, b, g, "booking_confirmed", "", false)
+	if !strings.Contains(staff.HTML, "9000000001") || !strings.Contains(staff.HTML, "/sea-view/bookings") || staff.ReplyTo != "asha@example.com" || staff.validate("", "a@example.com") != nil {
+		t.Errorf("staff email lacks the guest's details: %q", staff.Subject)
+	}
+	if _, on, ink := emailColors("#ffee00"); on == "#ffffff" || ink == "#ffee00" {
+		t.Error("text on a pale brand colour is unreadable")
 	}
 }
 

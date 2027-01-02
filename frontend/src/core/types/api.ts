@@ -128,6 +128,8 @@ export interface HotelSettings {
   email_cc_list?: string;
   email_signature?: string;
   email_reply_to?: string;
+  email_message_confirmed?: string;
+  email_message_cancelled?: string;
   email_template?: string;
   whatsapp_api_key?: string;
   whatsapp_phone_number_id?: string;

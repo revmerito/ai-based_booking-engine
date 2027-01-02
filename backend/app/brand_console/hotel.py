@@ -79,6 +79,10 @@ class HotelSettings(SQLModel):
     email_sender_address: Optional[str] = None
     email_cc_list: Optional[str] = None
     email_signature: Optional[str] = None
+    email_reply_to: Optional[str] = None
+    # The hotel's own words at the top of the designed booking emails.
+    email_message_confirmed: Optional[str] = None
+    email_message_cancelled: Optional[str] = None
 
     # WhatsApp Configuration
     whatsapp_api_key: Optional[str] = None

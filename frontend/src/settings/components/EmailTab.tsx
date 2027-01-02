@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { Save, Loader2, Mail, Send, ShieldCheck, MessageSquare } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
+import { Save, Loader2, Mail, Palette, Send, ShieldCheck, MessageSquare } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -8,6 +9,9 @@ import { Textarea } from '@/components/ui/textarea';
 import { TabsContent } from '@/components/ui/tabs';
 import { useToast } from '@/core/hooks/use-toast';
 import { apiClient } from '@/core/api/client';
+import { previewBookingEmail } from '@/core/api/publicBooking';
+import { useHotelPath } from '@/core/lib/hotelPath';
+import { CcEmailsField } from './CcEmailsField';
 
 
 /**
@@ -27,6 +31,10 @@ export function EmailTab({ formData, handleUpdate, handleSave, isSaving, hotel }
     const { toast } = useToast();
     const [isTesting, setIsTesting] = useState(false);
     const [testEmail, setTestEmail] = useState('');
+    const { to } = useHotelPath();
+    const [event, setEvent] = useState<'booking_confirmed' | 'booking_cancelled'>('booking_confirmed');
+    const [staff, setStaff] = useState(false);
+    const [preview, setPreview] = useState({ subject: '', html: '', failed: false });
 
     const handleTestConnection = async () => {
         if (!testEmail) {
@@ -59,28 +67,54 @@ export function EmailTab({ formData, handleUpdate, handleSave, isSaving, hotel }
         }
     };
 
+    const settings = formData.settings;
+    const confirmedTemplate = settings.email_template_booking_confirmed || settings.email_template || '';
+    const message = (event === 'booking_confirmed' ? settings.email_message_confirmed : settings.email_message_cancelled) || '';
+    const template = (event === 'booking_confirmed' ? confirmedTemplate : settings.email_template_booking_cancelled) || '';
+    const signature = settings.email_signature || '';
+    const slug = hotel?.slug;
+
+    useEffect(() => {
+        if (!slug) return;
+        let current = true;
+        // Wait for a pause in typing before asking for a new preview.
+        const timer = setTimeout(() => {
+            previewBookingEmail(slug, { event, staff, message, signature, template })
+                .then((result) => { if (current) setPreview({ ...result, failed: false }); })
+                .catch(() => { if (current) setPreview({ subject: '', html: '', failed: true }); });
+        }, 500);
+        return () => { current = false; clearTimeout(timer); };
+    }, [slug, event, staff, message, signature, template]);
+
+    const saveButton = (
+        <div className="flex justify-end">
+            <Button onClick={handleSave} disabled={isSaving} className="gap-2">
+                {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
+                Save Email Settings
+            </Button>
+        </div>
+    );
+
     return (
         <TabsContent value="email" className="space-y-6 mt-0">
-            {/* SENDER PROFILE & TEMPLATE */}
+            {/* WHO SENDS AND RECEIVES */}
             <Card>
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                         <Mail className="h-5 w-5 text-primary" />
-                        Sender Profile & Email Template
+                        Sender & CC
                     </CardTitle>
-                    <CardDescription>
-                        Configure how your booking emails look to guests. Provider credentials are
-                        managed by your platform admin.
-                    </CardDescription>
+                    <CardDescription>Who booking emails come from, and who at the hotel gets a copy.</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
+                    <CcEmailsField formData={formData} handleUpdate={handleUpdate} />
                     <div className="grid gap-4 md:grid-cols-2">
                         <div className="space-y-2">
                             <Label htmlFor="emailSenderName">Sender Name</Label>
                             <Input
                                 id="emailSenderName"
-                                placeholder="e.g. Grand Plaza Reservations"
-                                value={formData.settings.email_sender_name || ''}
+                                placeholder={hotel?.name || 'e.g. Grand Plaza Reservations'}
+                                value={settings.email_sender_name || ''}
                                 onChange={(e) => handleUpdate('settings', 'email_sender_name', e.target.value)}
                             />
                         </div>
@@ -89,72 +123,127 @@ export function EmailTab({ formData, handleUpdate, handleSave, isSaving, hotel }
                             <Input
                                 id="emailReplyTo"
                                 type="email"
-                                placeholder="reservations@yourhotel.com"
-                                value={formData.settings.email_reply_to || ''}
+                                placeholder={formData.contact?.email || 'reservations@yourhotel.com'}
+                                value={settings.email_reply_to || ''}
                                 onChange={(e) => handleUpdate('settings', 'email_reply_to', e.target.value)}
                             />
                             <p className="text-xs text-muted-foreground">
-                                If using the platform email service, replies from guests will be sent to this address.
+                                Guest replies come here. Empty means the hotel's contact email.
                             </p>
                         </div>
-                        <div className="space-y-2 md:col-span-2">
-                            <Label htmlFor="emailCcList">Hotel Notification CC List</Label>
-                            <Input
-                                id="emailCcList"
-                                placeholder="manager@hotel.com, frontdesk@hotel.com"
-                                value={formData.settings.email_cc_list || ''}
-                                onChange={(e) => handleUpdate('settings', 'email_cc_list', e.target.value)}
-                            />
-                            <p className="text-xs text-muted-foreground">
-                                Comma-separated list of emails that should receive new booking alerts.
-                            </p>
-                        </div>
-                        <div className="space-y-2 md:col-span-2">
-                            <Label htmlFor="emailTemplateConfirmed">Booking Confirmation Template (HTML)</Label>
+                    </div>
+                    {saveButton}
+                </CardContent>
+            </Card>
+
+            {/* DESIGN */}
+            <Card>
+                <CardHeader>
+                    <CardTitle className="flex items-center gap-2">
+                        <Palette className="h-5 w-5 text-primary" />
+                        Booking Email Design
+                    </CardTitle>
+                    <CardDescription>
+                        Logo and colour come from{' '}
+                        <Link className="text-primary underline" to={to('/settings/branding')}>Branding</Link>, address and phone from{' '}
+                        <Link className="text-primary underline" to={to('/settings/hotel')}>Hotel Profile</Link>, and rules from{' '}
+                        <Link className="text-primary underline" to={to('/settings/policies')}>Policies</Link>.
+                    </CardDescription>
+                </CardHeader>
+                <CardContent className="grid gap-6 xl:grid-cols-2">
+                    <div className="space-y-4">
+                        <div className="space-y-2">
+                            <Label htmlFor="emailMessageConfirmed">Message when a booking is confirmed</Label>
                             <Textarea
-                                id="emailTemplateConfirmed"
-                                rows={6}
-                                placeholder="<p>Dear {GUEST_NAME}, Thanks for booking with us! Reference: {BOOKING_REFERENCE}</p>"
-                                value={formData.settings.email_template_booking_confirmed || formData.settings.email_template || ''}
-                                onChange={(e) => {
-                                    handleUpdate('settings', 'email_template_booking_confirmed', e.target.value);
-                                    // The older single template would come back when this one is emptied.
-                                    handleUpdate('settings', 'email_template', '');
-                                }}
+                                id="emailMessageConfirmed"
+                                rows={3}
+                                maxLength={1000}
+                                placeholder="Dear {GUEST_NAME}, thank you for choosing {HOTEL_NAME}. We look forward to welcoming you."
+                                value={settings.email_message_confirmed || ''}
+                                onFocus={() => setEvent('booking_confirmed')}
+                                onChange={(e) => handleUpdate('settings', 'email_message_confirmed', e.target.value)}
                             />
-                            <p className="text-xs text-muted-foreground">
-                                Available tags: {"{GUEST_NAME}"}, {"{BOOKING_REFERENCE}"}, {"{CHECK_IN}"}, {"{CHECK_OUT}"}, {"{TOTAL_AMOUNT}"}
-                            </p>
                         </div>
-                        <div className="space-y-2 md:col-span-2">
-                            <Label htmlFor="emailTemplateCancelled">Booking Cancellation Template (HTML)</Label>
+                        <div className="space-y-2">
+                            <Label htmlFor="emailMessageCancelled">Message when a booking is cancelled</Label>
                             <Textarea
-                                id="emailTemplateCancelled"
-                                rows={6}
-                                placeholder="<p>Dear {GUEST_NAME}, Your booking {BOOKING_REFERENCE} has been cancelled.</p>"
-                                value={formData.settings.email_template_booking_cancelled || ''}
-                                onChange={(e) => handleUpdate('settings', 'email_template_booking_cancelled', e.target.value)}
+                                id="emailMessageCancelled"
+                                rows={3}
+                                maxLength={1000}
+                                placeholder="Dear {GUEST_NAME}, your booking at {HOTEL_NAME} has been cancelled."
+                                value={settings.email_message_cancelled || ''}
+                                onFocus={() => setEvent('booking_cancelled')}
+                                onChange={(e) => handleUpdate('settings', 'email_message_cancelled', e.target.value)}
                             />
                             <p className="text-xs text-muted-foreground">
-                                Available tags: {"{GUEST_NAME}"}, {"{BOOKING_REFERENCE}"}, {"{REFUND_AMOUNT}"}
+                                You can use {'{GUEST_NAME}'}, {'{HOTEL_NAME}'}, {'{CHECK_IN}'}, {'{CHECK_OUT}'} and {'{BOOKING_REFERENCE}'}. Empty uses our text.
                             </p>
                         </div>
-                        <div className="space-y-2 md:col-span-2">
-                            <Label htmlFor="emailSignature">Email Signature</Label>
+                        <div className="space-y-2">
+                            <Label htmlFor="emailSignature">Signature</Label>
                             <Textarea
                                 id="emailSignature"
                                 rows={3}
-                                placeholder="Best regards, The Team at [HOTEL_NAME]"
-                                value={formData.settings.email_signature || ''}
+                                placeholder={'Warm regards,\nThe Team at {HOTEL_NAME}'}
+                                value={settings.email_signature || ''}
                                 onChange={(e) => handleUpdate('settings', 'email_signature', e.target.value)}
                             />
                         </div>
+                        <details className="rounded-lg border p-3" open={!!(confirmedTemplate || settings.email_template_booking_cancelled) || undefined}>
+                            <summary className="cursor-pointer text-sm font-medium">Advanced: use your own HTML</summary>
+                            <p className="mt-2 text-xs text-muted-foreground">
+                                Your HTML replaces our whole design for guests. Keep these empty to use our design.
+                                Extra tags: {'{ROOM_NAME}'}, {'{NIGHTS}'}, {'{TOTAL_AMOUNT}'}, {'{PAID_AMOUNT}'}, {'{BALANCE_AMOUNT}'}, {'{REFUND_AMOUNT}'}, {'{CURRENCY}'}, {'{LOGO_URL}'}, {'{HOTEL_PHONE}'}, {'{HOTEL_EMAIL}'}
+                            </p>
+                            <div className="mt-3 space-y-2">
+                                <Label htmlFor="emailTemplateConfirmed">Booking confirmed (HTML)</Label>
+                                <Textarea
+                                    id="emailTemplateConfirmed"
+                                    rows={5}
+                                    className="font-mono text-xs"
+                                    value={confirmedTemplate}
+                                    onFocus={() => setEvent('booking_confirmed')}
+                                    onChange={(e) => {
+                                        handleUpdate('settings', 'email_template_booking_confirmed', e.target.value);
+                                        // The older single template would come back when this one is emptied.
+                                        handleUpdate('settings', 'email_template', '');
+                                    }}
+                                />
+                            </div>
+                            <div className="mt-3 space-y-2">
+                                <Label htmlFor="emailTemplateCancelled">Booking cancelled (HTML)</Label>
+                                <Textarea
+                                    id="emailTemplateCancelled"
+                                    rows={5}
+                                    className="font-mono text-xs"
+                                    value={settings.email_template_booking_cancelled || ''}
+                                    onFocus={() => setEvent('booking_cancelled')}
+                                    onChange={(e) => handleUpdate('settings', 'email_template_booking_cancelled', e.target.value)}
+                                />
+                            </div>
+                        </details>
+                        {saveButton}
                     </div>
-                    <div className="flex justify-end mt-4">
-                        <Button onClick={handleSave} disabled={isSaving} className="gap-2">
-                            {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
-                            Save Email Settings
-                        </Button>
+
+                    <div className="space-y-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                            {([['booking_confirmed', 'Confirmed'], ['booking_cancelled', 'Cancelled']] as const).map(([id, label]) => (
+                                <Button key={id} type="button" size="sm" variant={event === id ? 'default' : 'outline'} aria-pressed={event === id} onClick={() => setEvent(id)}>{label}</Button>
+                            ))}
+                            <span className="mx-1 h-5 w-px bg-border" />
+                            {([[false, 'Guest email'], [true, 'Hotel copy']] as const).map(([id, label]) => (
+                                <Button key={label} type="button" size="sm" variant={staff === id ? 'secondary' : 'ghost'} aria-pressed={staff === id} onClick={() => setStaff(id)}>{label}</Button>
+                            ))}
+                        </div>
+                        {preview.subject && <p className="truncate text-sm"><span className="text-muted-foreground">Subject:</span> {preview.subject}</p>}
+                        {preview.html ? (
+                            <iframe title="Booking email preview" sandbox="" srcDoc={preview.html} className="h-[640px] w-full rounded-lg border bg-white" />
+                        ) : (
+                            <div className="flex h-[240px] items-center justify-center rounded-lg border text-sm text-muted-foreground">
+                                {preview.failed ? 'Preview is not available right now. Your emails are not affected.' : <Loader2 className="h-5 w-5 animate-spin" />}
+                            </div>
+                        )}
+                        <p className="text-xs text-muted-foreground">Sample booking. Save Branding or Hotel Profile changes first to see them here.</p>
                     </div>
                 </CardContent>
             </Card>
@@ -208,8 +297,7 @@ export function EmailTab({ formData, handleUpdate, handleSave, isSaving, hotel }
                         Test Your Configuration
                     </CardTitle>
                     <CardDescription>
-                        Send a test email to verify everything is wired up correctly. The actual SMTP
-                        or Brevo provider is configured by your platform admin.
+                        Sends your saved booking email with a sample booking, so you can see it in a real inbox.
                     </CardDescription>
                 </CardHeader>
                 <CardContent>

@@ -331,30 +331,29 @@ async def create_booking(
         session, hotel.settings if hotel and hotel.settings else {}
     )
 
-    background_tasks.add_task(
-        email_service.send_guest_booking_confirmation,
-        guest_email=guest.email,
-        guest_name=f"{guest.first_name} {guest.last_name}",
-        booking_number=booking.booking_number,
-        check_in=str(booking.check_in),
-        check_out=str(booking.check_out),
-        total_amount=booking.total_amount,
-        hotel_settings=h_settings
-    )
-    
-    # Send to hotel (can get from hotel contact or settings, fallback to global)
+    guest_name = f"{guest.first_name} {guest.last_name}"
+    booking_id, booking_number = booking.id, booking.booking_number
+    check_in, check_out, booking_total = str(booking.check_in), str(booking.check_out), booking.total_amount
+    guest_email = guest.email
+    # Hotel's contact email; empty falls back to the platform address.
     hotel_emails = hotel.contact.get("email", "") if hotel and hotel.contact else ""
-    background_tasks.add_task(
-        email_service.send_hotel_booking_notification,
-        hotel_emails=hotel_emails, 
-        booking_number=booking.booking_number,
-        guest_name=f"{guest.first_name} {guest.last_name}",
-        check_in=str(booking.check_in),
-        check_out=str(booking.check_out),
-        total_amount=booking.total_amount,
-        hotel_settings=h_settings
-    )
-    
+
+    async def send_booking_emails():
+        from app.bookings.booking_email import queue_booking_email
+        if await queue_booking_email(booking_id, "booking_confirmed"):
+            return
+        if guest_email:
+            await email_service.send_guest_booking_confirmation(
+                guest_email=guest_email, guest_name=guest_name, booking_number=booking_number,
+                check_in=check_in, check_out=check_out, total_amount=booking_total, hotel_settings=h_settings,
+            )
+        await email_service.send_hotel_booking_notification(
+            hotel_emails=hotel_emails, booking_number=booking_number, guest_name=guest_name,
+            check_in=check_in, check_out=check_out, total_amount=booking_total, hotel_settings=h_settings,
+        )
+
+    background_tasks.add_task(send_booking_emails)
+
     try:
         import sentry_sdk
         sentry_sdk.add_breadcrumb(
@@ -564,6 +563,11 @@ async def update_booking(
             "old_status": old_status.value if old_status != new_status else booking.status.value,
         }
     )
+
+    if new_status == BookingStatus.CANCELLED and old_status != BookingStatus.CANCELLED:
+        # The guest must hear about it also when the hotel cancels.
+        from app.bookings.booking_email import queue_booking_email
+        background_tasks.add_task(queue_booking_email, booking.id, "booking_cancelled")
 
     guest_result = await session.execute(select(Guest).where(Guest.id == booking.guest_id))
     guest = guest_result.scalar_one_or_none()

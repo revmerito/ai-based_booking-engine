@@ -259,12 +259,15 @@ func (s *Service) deliverNext(ctx context.Context) (resultErr error) {
 	}
 	leased = true
 	if event != "booking_created" {
-		b, err := one(ctx, s.pool, `SELECT jsonb_build_object('booking',COALESCE(o.payload->'booking',to_jsonb(b)),'guest',to_jsonb(g),'hotel',to_jsonb(h),'status',b.status) FROM bookings b JOIN guests g ON b.guest_id=g.id JOIN hotels h ON b.hotel_id=h.id JOIN public_booking_outbox o ON o.booking_id=b.id WHERE b.id=$1 AND o.id=$2`, id, eventID)
+		b, err := one(ctx, s.pool, `SELECT jsonb_build_object('booking',to_jsonb(b)||COALESCE(o.payload->'booking','{}'),'photos',(SELECT r.doc->'photos' FROM (SELECT to_jsonb(t) doc FROM room_types t WHERE t.id=b.rooms->0->>'room_type_id') r),'guest',to_jsonb(g),'hotel',to_jsonb(h),'color',(SELECT to_jsonb(i)->>'widget_primary_color' FROM integration_settings i WHERE i.hotel_id=h.id LIMIT 1),'status',b.status) FROM bookings b JOIN guests g ON b.guest_id=g.id JOIN hotels h ON b.hotel_id=h.id JOIN public_booking_outbox o ON o.booking_id=b.id WHERE b.id=$1 AND o.id=$2`, id, eventID)
 		if err != nil {
 			return err
 		}
 		bm, gm, hm := nested(b, "booking"), nested(b, "guest"), nested(b, "hotel")
-		h := hotel{ID: str(hm, "id", ""), Name: str(hm, "name", "Hotel"), Settings: nested(hm, "settings")}
+		h := hotel{ID: str(hm, "id", ""), Slug: str(hm, "slug", ""), Name: str(hm, "name", "Hotel"), Settings: nested(hm, "settings"), Public: hm}
+		// The booking page uses the widget colour when one is set; so do its emails.
+		hm["primary_color"] = str(b, "color", str(hm, "primary_color", ""))
+		photo := firstPhoto(b["photos"])
 		deliveries := s.whatsappDeliveries(h, bm, gm, event)
 		guestEmail := strings.ToLower(str(gm, "email", ""))
 		staffEmails := str(nested(hm, "contact"), "email", os.Getenv("HOTEL_NOTIFICATION_EMAILS"))
@@ -277,13 +280,18 @@ func (s *Service) deliverNext(ctx context.Context) (resultErr error) {
 			staffEmails = ""
 		}
 		seen := map[string]bool{}
-		for _, address := range append([]string{guestEmail}, strings.Split(staffEmails, ",")...) {
+		for _, address := range append([]string{guestEmail}, strings.FieldsFunc(staffEmails, func(r rune) bool { return r == ',' || r == ';' || r == '\n' })...) {
 			to := strings.ToLower(strings.TrimSpace(address))
 			if to == "" || seen[to] {
 				continue
 			}
 			seen[to] = true
-			message := bookingEmail(h, bm, gm, event, to == guestEmail)
+			// One mistyped address in the CC list must not keep the event pending forever.
+			if _, err := mail.ParseAddress(to); err != nil {
+				slog.Warn("skipped an invalid notification address", "hotel_id", h.ID)
+				continue
+			}
+			message := bookingEmail(h, bm, gm, event, photo, to == guestEmail)
 			deliveries = append(deliveries, notificationDelivery{to, func(ctx context.Context) error { return s.sendEmail(ctx, h, to, message) }})
 		}
 		// A delayed confirmation must not arrive after the booking was cancelled.

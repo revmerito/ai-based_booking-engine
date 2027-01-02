@@ -90,6 +90,7 @@ func New(service *booking.Service, origins []string, production bool, logger *sl
 	mux.HandleFunc("GET "+prefix+"hotels/{hotel}/rooms", s.search)
 	mux.HandleFunc("GET "+prefix+"hotels/{hotel}/addons", s.addons)
 	mux.HandleFunc("GET "+prefix+"hotels/{hotel}/calendar", s.calendar)
+	mux.HandleFunc("POST "+prefix+"hotels/{hotel}/email-preview", s.emailPreview)
 	mux.HandleFunc("GET "+prefix+"chain/{chain}", s.chain)
 	mux.HandleFunc("GET "+prefix+"social-proof/{hotel}", s.socialProof)
 	mux.HandleFunc("GET "+prefix+"booking-session", s.session)
@@ -240,6 +241,15 @@ func (s *Server) session(w http.ResponseWriter, r *http.Request) {
 }
 func (s *Server) hotel(w http.ResponseWriter, r *http.Request) {
 	v, e := s.service.Hotel(r.Context(), r.PathValue("hotel"))
+	s.result(w, r, v, e)
+}
+func (s *Server) emailPreview(w http.ResponseWriter, r *http.Request) {
+	var req booking.EmailPreviewRequest
+	if e := s.decode(w, r, &req); e != nil {
+		s.fail(w, r, e)
+		return
+	}
+	v, e := s.service.EmailPreview(r.Context(), r.PathValue("hotel"), req)
 	s.result(w, r, v, e)
 }
 func (s *Server) addons(w http.ResponseWriter, r *http.Request) {
