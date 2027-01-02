@@ -34,7 +34,7 @@ import { useCurrencyConverter, useGuestPreferences } from '@/core/contexts/Guest
 // Extracted Booking Sub-Components
 import { RoomSearchHeader } from '@/guest_booking/components/public/booking/RoomSearchHeader';
 import { FlexibleDatesStrip } from '@/guest_booking/components/public/booking/FlexibleDatesStrip';
-import { parseDay } from '@/guest_booking/dates';
+import { allowedStay, parseDay, stayProblem } from '@/guest_booking/dates';
 import { validatePromo, type PromoStatus } from '@/guest_booking/promo';
 import { filterOptions, filterRooms, priceCeilingFor, type RoomFilters } from '@/guest_booking/roomFilters';
 import { RoomFiltersSort } from '@/guest_booking/components/public/booking/RoomFiltersSort';
@@ -542,6 +542,7 @@ export default function BookingSelection() {
                 setIsLoading(false);
                 return;
             }
+            const hotelRequest = publicGet<Hotel>(`/hotels/${hotelSlug}`);
             try {
                 if (!isBackgroundRefresh) {
                     setIsLoading(true);
@@ -571,7 +572,7 @@ export default function BookingSelection() {
                 });
                 const [roomsData, hotelData] = await Promise.all([
                     publicGet<PublicRoomSearchResult[]>(`/hotels/${hotelSlug}/rooms?${query}`),
-                    publicGet<Hotel>(`/hotels/${hotelSlug}`)
+                    hotelRequest
                 ]);
 
                 setRooms(roomsData);
@@ -596,6 +597,20 @@ export default function BookingSelection() {
 
 
             } catch (error) {
+                // Rooms are refused for a stay the hotel does not take (minimum
+                // nights, days ahead), which a plain booking link can ask for.
+                // Open the nearest stay it does take instead of an error.
+                const rules = (await hotelRequest.catch(() => null))?.settings;
+                const from = parseDay(checkIn), to = parseDay(checkOut);
+                if (rules && stayProblem(from, to, rules)) {
+                    const stay = allowedStay(from, to, rules);
+                    const params = new URLSearchParams(location.search);
+                    ['checkin', 'checkout'].forEach(name => params.delete(name));
+                    params.set('check_in', format(stay.from, 'yyyy-MM-dd'));
+                    params.set('check_out', format(stay.to, 'yyyy-MM-dd'));
+                    navigate(`/book/${hotelSlug}/rooms?${params.toString()}`, { replace: true });
+                    return;
+                }
                 console.error('Failed to fetch data:', error);
                 setLoadError(true);
             } finally {
@@ -607,90 +622,6 @@ export default function BookingSelection() {
         fetchDataRef.current = fetchData;
         fetchData();
     }, [hotelSlug, checkIn, checkOut, paramGuests, paramAdults, paramChildren, paramRooms, urlPromo, location.state]);
-
-    // Enforce hotel constraints on initial load (advance purchase and min nights)
-    useEffect(() => {
-        if (!hotel || !checkInDate || !checkOutDate) return;
-        if (userPickedDatesRef.current) return;
-        
-        const advancePurchaseDays = hotel.settings?.advance_purchase_days || 0;
-        const minNights = hotel.settings?.min_nights || 1;
-        
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        
-        // Safely extract the calendar day, avoiding timezone shift issues 
-        // if checkInDate was parsed from 'yyyy-MM-dd' (which parses as UTC midnight).
-        let newCheckIn = new Date(
-            checkInDate.getFullYear(), 
-            checkInDate.getMonth(), 
-            checkInDate.getDate()
-        );
-        // If it was parsed as UTC midnight, its local time might be previous day. 
-        // We can recover the intended day using UTC methods if its hours are shifted.
-        if (checkInDate.getHours() !== 0) {
-            newCheckIn = new Date(
-                checkInDate.getUTCFullYear(),
-                checkInDate.getUTCMonth(),
-                checkInDate.getUTCDate()
-            );
-        }
-        newCheckIn.setHours(0, 0, 0, 0);
-        
-        let newCheckOut = new Date(
-            checkOutDate.getFullYear(),
-            checkOutDate.getMonth(),
-            checkOutDate.getDate()
-        );
-        if (checkOutDate.getHours() !== 0) {
-            newCheckOut = new Date(
-                checkOutDate.getUTCFullYear(),
-                checkOutDate.getUTCMonth(),
-                checkOutDate.getUTCDate()
-            );
-        }
-        newCheckOut.setHours(0, 0, 0, 0);
-        
-        let needsUpdate = false;
-        
-        // Enforce Advance Purchase
-        if (advancePurchaseDays > 0) {
-            const earliestCheckIn = new Date(today);
-            earliestCheckIn.setDate(today.getDate() + advancePurchaseDays);
-            
-            if (newCheckIn < earliestCheckIn) {
-                newCheckIn = earliestCheckIn;
-                needsUpdate = true;
-            }
-        }
-        
-        // Enforce Min Nights
-        const minCheckOut = new Date(newCheckIn);
-        minCheckOut.setDate(minCheckOut.getDate() + minNights);
-        
-        if (newCheckOut < minCheckOut) {
-            newCheckOut = minCheckOut;
-            needsUpdate = true;
-        }
-        
-        if (needsUpdate) {
-            setCheckInDate(newCheckIn);
-            setCheckOutDate(newCheckOut);
-            
-            // Auto-update URL so the data re-fetches with new dates
-            const totalGuests = adults + children;
-            const params = new URLSearchParams({
-                check_in: format(newCheckIn, 'yyyy-MM-dd'),
-                check_out: format(newCheckOut, 'yyyy-MM-dd'),
-                guests: totalGuests.toString(),
-                adults: adults.toString(),
-                children: children.toString(),
-                rooms: roomsCount.toString(),
-                promo_code: promoCode
-            });
-            navigate(`/book/${hotelSlug}/rooms?${params.toString()}`, { replace: true });
-        }
-    }, [hotel?.id, hotel?.settings?.min_nights, hotel?.settings?.advance_purchase_days]);
 
     /**
      * Surgical rate refresh — called by SSE on price change.

@@ -24,3 +24,11 @@ export function stayProblem(from: Date, to: Date, rules: StayRules): string | nu
     if (differenceInCalendarDays(to, from) < nights) return `Minimum ${days(nights, 'night')}`;
     return null;
 }
+
+/** The nearest stay the hotel accepts: later and longer only where its rules ask for it. */
+export function allowedStay(from: Date, to: Date, rules: StayRules): { from: Date; to: Date } {
+    const earliest = addDays(new Date(), rules.advance_purchase_days || 0);
+    const start = differenceInCalendarDays(from, earliest) < 0 ? earliest : from;
+    const shortest = addDays(start, rules.min_nights || 1);
+    return { from: start, to: differenceInCalendarDays(to, shortest) < 0 ? shortest : to };
+}
