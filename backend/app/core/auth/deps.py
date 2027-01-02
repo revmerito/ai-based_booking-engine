@@ -192,10 +192,9 @@ async def get_current_active_user(
         )
 
     # Check if token has been force-revoked by superadmin
-    token_prefix = token[:16] if token else ""
     try:
-        from app.superadmin.platform.sessions import is_token_revoked
-        if await is_token_revoked(token_prefix):
+        from app.superadmin.platform.sessions import is_token_revoked, token_fingerprint
+        if await is_token_revoked(token_fingerprint(token)):
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Session revoked by admin")
     except HTTPException:
         raise

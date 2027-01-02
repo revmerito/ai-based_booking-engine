@@ -29,6 +29,23 @@ func programMilestones(p object) []object {
 	return result
 }
 
+// earnedMilestone is the reward for a guest's latest stay, or nil. Milestones
+// (lowest first) pay on the exact count. A guest already past them when the
+// hotel set them up, who never got any reward, gets the highest one passed:
+// once only, so changing milestones cannot pay a guest again and again.
+func earnedMilestone(milestones []object, completed, rewards int) object {
+	var passed object
+	for _, m := range milestones {
+		switch at := int(num(m, "milestone_bookings", 0)); {
+		case at == completed:
+			return m
+		case at < completed && rewards == 0:
+			passed = m
+		}
+	}
+	return passed
+}
+
 // rewardLabel is the guest-facing text of a stay offer or loyalty reward.
 func rewardLabel(kind string, value float64, currency string) string {
 	switch kind {
@@ -130,10 +147,7 @@ func awardLoyalty(ctx context.Context, tx pgx.Tx, id string) error {
 	if _, err = tx.Exec(ctx, `UPDATE bookings SET loyalty_points_earned=$2 WHERE id=$1`, id, points); err != nil {
 		return err
 	}
-	for _, m := range programMilestones(p) {
-		if int(num(m, "milestone_bookings", 0)) != completed {
-			continue
-		}
+	if m := earnedMilestone(programMilestones(p), completed, int(num(wallet, "rewards_earned", 0))); m != nil {
 		kind, value := str(m, "reward_type", "percentage"), num(m, "reward_value", 10)
 		if kind == "free_night" {
 			value = 1 // one night's share of the stay, priced when the coupon is used
@@ -146,7 +160,6 @@ func awardLoyalty(ctx context.Context, tx pgx.Tx, id string) error {
 		if _, err = tx.Exec(ctx, `UPDATE guest_loyalty SET rewards_earned=rewards_earned+1 WHERE id=$1`, str(wallet, "id", "")); err != nil {
 			return err
 		}
-		break
 	}
 	return nil
 }

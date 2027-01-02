@@ -1,6 +1,7 @@
 from sqlmodel import select
 from app.rooms.room import RoomType
 from app.rate_plans.promo import PromoCode
+from app.loyalty.points import return_points
 from app.rate_plans.promo_usage import release_promo
 from app.core.db.database import engine
 from app.core.utils.time import utcnow
@@ -113,6 +114,7 @@ async def logic_cancel_booking(session, user, booking_number: str) -> str:
         booking.status = BookingStatus.CANCELLED
         booking.updated_at = utcnow()
         await release_promo(session, booking)
+        await return_points(session, booking)
         session.add(booking)
         session.add(BookingTimeline(
             booking_id=booking.id,

@@ -145,10 +145,6 @@ func cancellation(b object, settings object, now time.Time) (Money, Money, strin
 	if !ok || len(rooms) == 0 {
 		return 0, paid, "pending", nil
 	}
-	r, ok := rooms[0].(map[string]any)
-	if !ok {
-		return 0, 0, "", fault(500, "Invalid stored cancellation policy")
-	}
 	// Hotel-configured grace period (Settings → Policies): a booking cancelled
 	// within this many minutes of being made is free, whatever the rate's
 	// deadline. 0 / unset = no grace period.
@@ -157,32 +153,82 @@ func cancellation(b object, settings object, now time.Time) (Money, Money, strin
 			return free(paid)
 		}
 	}
-	if !flag(r, "is_refundable", true) {
-		return total, 0, "retained", nil
-	}
-	hours, hasHours := optNum(r, "cancellation_hours")
-	if !hasHours {
-		// No deadline configured by the hotel: free until check-in.
-		return free(paid)
-	}
-	zone, err := time.LoadLocation(str(settings, "timezone", "Asia/Kolkata"))
+	shares, err := roomShares(rooms, total)
 	if err != nil {
-		return 0, 0, "", fault(503, "Property timezone is not configured correctly")
-	}
-	checkIn, err := time.ParseInLocation("2006-01-02 15:04", str(b, "check_in", "")+" "+str(settings, "check_in_time", "14:00"), zone)
-	if err != nil {
-		return 0, 0, "", fault(503, "Property check-in time is not configured correctly")
+		return 0, 0, "", err
 	}
 	var fee Money
-	if checkIn.Sub(now).Hours() < hours {
-		fee = lateCharge(r, total)
+	// charged also covers a bill of 0 (paid fully with points): the terms still
+	// charge this cancellation even though no money is left to keep.
+	charged, kept := false, 0
+	for i, item := range rooms {
+		r := object(item.(map[string]any))
+		if !flag(r, "is_refundable", true) {
+			fee += shares[i]
+			charged = true
+			kept++
+			continue
+		}
+		hours, hasHours := optNum(r, "cancellation_hours")
+		if !hasHours {
+			// No deadline configured by the hotel: free until check-in.
+			continue
+		}
+		zone, err := time.LoadLocation(str(settings, "timezone", "Asia/Kolkata"))
+		if err != nil {
+			return 0, 0, "", fault(503, "Property timezone is not configured correctly")
+		}
+		checkIn, err := time.ParseInLocation("2006-01-02 15:04", str(b, "check_in", "")+" "+str(settings, "check_in_time", "14:00"), zone)
+		if err != nil {
+			return 0, 0, "", fault(503, "Property check-in time is not configured correctly")
+		}
+		if checkIn.Sub(now).Hours() < hours {
+			fee += lateCharge(r, shares[i])
+			charged = charged || lateCharge(r, shares[i]+money(1000)) > 0
+		}
+	}
+	if kept == len(rooms) {
+		return total, 0, "retained", nil
 	}
 	refund := max(0, paid-fee)
 	status := "none"
 	if refund > 0 {
 		status = "pending"
-	} else if fee > 0 {
+	} else if charged {
 		status = "retained"
 	}
 	return fee, refund, status, nil
+}
+
+// roomShares splits the booking total (tax, add-ons and discounts included)
+// over its rooms by room price, so each room is charged by its own terms. The
+// shares always add up to the total.
+func roomShares(rooms []any, total Money) ([]Money, error) {
+	prices, sum := make([]float64, len(rooms)), 0.0
+	priced := true
+	for i, item := range rooms {
+		r, ok := item.(map[string]any)
+		if !ok {
+			return nil, fault(500, "Invalid stored cancellation policy")
+		}
+		prices[i] = num(r, "total_price", 0)
+		priced = priced && prices[i] > 0
+		sum += prices[i]
+	}
+	shares := make([]Money, len(rooms))
+	running, given := 0.0, Money(0)
+	for i := range rooms {
+		if priced {
+			running += prices[i] / sum
+		} else {
+			running = float64(i+1) / float64(len(rooms))
+		}
+		upTo := money(total.amount() * running)
+		if i == len(rooms)-1 {
+			upTo = total
+		}
+		shares[i] = upTo - given
+		given = upTo
+	}
+	return shares, nil
 }

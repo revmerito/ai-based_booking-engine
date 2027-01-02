@@ -2,7 +2,7 @@
 Super Admin — Active session tracking and force-logout.
 
 Sessions are tracked in Redis when users call authenticated endpoints.
-Key: session:{user_id}:{session_token_prefix}
+Key: session:{user_id}:{token_fingerprint}
 Value: JSON { user_id, email, role, hotel_id, ip, user_agent, last_seen, created_at }
 
 NOTE: The HTTP routes (GET /sessions, DELETE /sessions/{user_id}) defined at the
@@ -10,6 +10,7 @@ bottom of this file are intentionally NOT mounted. The superadmin router was sco
 trimmed on 2026-06-20 (see app/superadmin/__init__.py). Only `is_token_revoked` is
 live — called from app/core/auth/deps.py on every authenticated request. Do not delete this file.
 """
+import hashlib
 import json
 import logging
 import time
@@ -41,19 +42,26 @@ _REVOKED_RECHECK_SECONDS = 30
 _revoked_seen: dict[str, tuple[float, bool]] = {}
 
 
-async def is_token_revoked(token_prefix: str) -> bool:
+def token_fingerprint(token: str) -> str:
+    """Identifies one login in the session and revocation keys. Never use the
+    start of a token: that is its header, the same for every user, so revoking
+    one person would log everyone out."""
+    return hashlib.sha256(token.encode()).hexdigest() if token else ""
+
+
+async def is_token_revoked(fingerprint: str) -> bool:
     """Whether superadmin force-revoked a token; takes effect within 30 seconds."""
     now = time.monotonic()
-    seen = _revoked_seen.get(token_prefix)
+    seen = _revoked_seen.get(fingerprint)
     if seen and now - seen[0] < _REVOKED_RECHECK_SECONDS:
         return seen[1]
     try:
-        revoked = await redis_client.aget_value(f"{REVOKED_PREFIX}{token_prefix}") is not None
+        revoked = await redis_client.aget_value(f"{REVOKED_PREFIX}{fingerprint}") is not None
     except Exception:
         revoked = False
     if len(_revoked_seen) > 1000:
         _revoked_seen.clear()
-    _revoked_seen[token_prefix] = (now, revoked)
+    _revoked_seen[fingerprint] = (now, revoked)
     return revoked
 
 
@@ -110,9 +118,9 @@ async def revoke_user_sessions(
         try:
             keys = r.keys(pattern)
             for key in keys:
-                # Extract token_prefix and mark as revoked for 7 days
-                token_prefix = key.split(":")[-1]
-                r.setex(f"{REVOKED_PREFIX}{token_prefix}", SESSION_TTL, "1")
+                # Extract fingerprint and mark as revoked for 7 days
+                fingerprint = key.split(":")[-1]
+                r.setex(f"{REVOKED_PREFIX}{fingerprint}", SESSION_TTL, "1")
                 r.delete(key)
                 revoked += 1
         except Exception as e:
@@ -121,8 +129,8 @@ async def revoke_user_sessions(
         # In-memory fallback
         to_del = [k for k in redis_client._local_memory_cache if k.startswith(f"{SESSION_PREFIX}{user_id}:")]
         for k in to_del:
-            token_prefix = k.split(":")[-1]
-            redis_client.set_value(f"{REVOKED_PREFIX}{token_prefix}", "1", expire=SESSION_TTL)
+            fingerprint = k.split(":")[-1]
+            redis_client.set_value(f"{REVOKED_PREFIX}{fingerprint}", "1", expire=SESSION_TTL)
             redis_client.delete_value(k)
             revoked += 1
 

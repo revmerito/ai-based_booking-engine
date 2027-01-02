@@ -2,6 +2,7 @@ package booking
 
 import (
 	"context"
+	"errors"
 	"strconv"
 	"strings"
 
@@ -73,6 +74,14 @@ func (s *Service) Cancel(ctx context.Context, token string, r CancelRequest, con
 		if err = releasePromo(ctx, tx, b); err != nil {
 			return nil, err
 		}
+		// Points follow the money: kept when the terms charge the guest. A hold
+		// that was never paid is given up free, as when it expires.
+		unpaidHold := status == "pending" && money(num(b, "paid_amount", 0)) == 0
+		if unpaidHold || (fee == 0 && refundStatus != "retained") {
+			if err = returnPoints(ctx, tx, b); err != nil {
+				return nil, err
+			}
+		}
 	}
 	if err = emit(ctx, tx, str(b, "id", ""), event); err != nil {
 		return nil, err
@@ -93,6 +102,31 @@ func releasePromo(ctx context.Context, tx pgx.Tx, b object) error {
 		return nil
 	}
 	_, err := tx.Exec(ctx, `UPDATE promo_codes SET current_usage=current_usage-1 WHERE current_usage>0 AND id=(SELECT p.id FROM promo_codes p JOIN hotels h ON h.id=$1 WHERE p.code=$2 AND (p.hotel_id=h.id OR p.chain_id=h.chain_id) AND p.current_usage>0 ORDER BY p.id LIMIT 1)`, str(b, "hotel_id", ""), code)
+	return err
+}
+
+// returnPoints puts the points a cancelled booking used back in the guest's
+// wallet. The booking stores their money value, so the guest gets that value
+// back at the hotel's current rate. tax_details.points_returned records how many
+// were returned: it stops a second return, and the PMS takes exactly that many
+// again if staff reopen the booking (backend app/loyalty/points.py).
+func returnPoints(ctx context.Context, tx pgx.Tx, b object) error {
+	value := num(b, "loyalty_points_redeemed", 0)
+	if value <= 0 || num(nested(b, "tax_details"), "points_returned", 0) > 0 {
+		return nil
+	}
+	var points float64
+	err := tx.QueryRow(ctx, `WITH scope AS (SELECT h.id hotel_id,COALESCE(h.chain_id,'') chain_id,lower(g.email) email FROM hotels h JOIN guests g ON g.id=$2 WHERE h.id=$1),
+rate AS (SELECT p.point_value FROM loyalty_programs p,scope s WHERE p.point_value>0 AND (p.hotel_id=s.hotel_id OR (s.chain_id<>'' AND p.chain_id=s.chain_id)) ORDER BY p.is_active DESC,p.hotel_id NULLS LAST,p.id LIMIT 1),
+wallet AS (SELECT l.id FROM guest_loyalty l,scope s WHERE lower(l.guest_email)=s.email AND ((s.chain_id<>'' AND l.chain_id=s.chain_id) OR (s.chain_id='' AND l.hotel_id=s.hotel_id)) ORDER BY l.id LIMIT 1)
+UPDATE guest_loyalty l SET points_balance=l.points_balance+$3::float8/rate.point_value::float8,updated_at=now() FROM rate,wallet WHERE l.id=wallet.id RETURNING $3::float8/rate.point_value::float8`, str(b, "hotel_id", ""), str(b, "guest_id", ""), value).Scan(&points)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil // the wallet or the points program no longer exists
+	}
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `UPDATE bookings SET tax_details=CASE WHEN jsonb_typeof(tax_details::jsonb)='object' THEN tax_details::jsonb ELSE '{}'::jsonb END||jsonb_build_object('points_returned',$2::float8) WHERE id=$1`, str(b, "id", ""), points)
 	return err
 }
 
