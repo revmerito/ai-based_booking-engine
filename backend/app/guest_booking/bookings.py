@@ -26,6 +26,7 @@ from app.brand_console.hotel import Hotel
 from app.loyalty.loyalty_model import GuestLoyalty, LoyaltyProgram, LoyaltyOffer
 from app.bookings.guest_lookup import find_guest
 from app.rate_plans.promo import PromoCode
+from app.loyalty.points import return_points
 from app.rate_plans.promo_usage import release_promo, usable_at
 from app.calendar.rate_calendar import RateCalendar
 from app.rate_plans.rates_model import RatePlan
@@ -1097,6 +1098,7 @@ async def public_cancel_confirm(request: Request, data: GuestCancelRequest, sess
     booking.cancellation_fee = fee
     booking.refund_amount = refund
     booking.refund_status = ref_status
+    await return_points(session, booking)
     booking.updated_at = utcnow()
     session.add(booking)
     await session.commit()

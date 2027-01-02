@@ -151,17 +151,40 @@ def calculate_cancellation_fee(booking, settings: Optional[dict] = None,
         if (now - created).total_seconds() <= grace * 60:
             return free()
 
-    room = booking.rooms[0]
-    if not room.get("is_refundable", True):
+    ci = _check_in_dt(booking.check_in, settings)
+    fee, charged, kept = 0.0, False, 0
+    for room, share in zip(booking.rooms, room_shares(booking.rooms, total)):
+        if not room.get("is_refundable", True):
+            fee += share
+            charged = True
+            kept += 1
+            continue
+        hours = _num(room.get("cancellation_hours"))
+        if hours is None or ci is None or (ci - now).total_seconds() / 3600 >= hours:
+            continue
+        fee += late_charge(room, share)
+        # Also true for a bill of 0 (paid fully with points): the terms still
+        # charge this cancellation even though no money is left to keep.
+        charged = charged or late_charge(room, share + 1000) > 0
+    if kept == len(booking.rooms):
         return total, 0.0, "retained"
 
-    hours = _num(room.get("cancellation_hours"))
-    if hours is None:
-        return free()
-    ci = _check_in_dt(booking.check_in, settings)
-    if ci is None or (ci - now).total_seconds() / 3600 >= hours:
-        return free()
-
-    fee = late_charge(room, total)
+    fee = round(fee, 2)
     refund = round(max(0.0, paid - fee), 2)
-    return fee, refund, "pending" if refund > 0 else ("retained" if fee > 0 else "none")
+    return fee, refund, "pending" if refund > 0 else ("retained" if charged else "none")
+
+
+def room_shares(rooms: list, total: float) -> list[float]:
+    """Split the booking total (tax, add-ons and discounts included) over its
+    rooms by room price, so each room is charged by its own terms. The shares
+    always add up to the total."""
+    prices = [_num(r.get("total_price")) or 0.0 for r in rooms]
+    if min(prices) <= 0:
+        prices = [1.0] * len(rooms)
+    shares, running, given = [], 0.0, 0.0
+    for i, price in enumerate(prices):
+        running += price / sum(prices)
+        up_to = total if i == len(prices) - 1 else round(total * running, 2)
+        shares.append(round(up_to - given, 2))
+        given = up_to
+    return shares

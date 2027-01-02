@@ -18,6 +18,7 @@ from app.bookings.booking import (
     Guest, GuestCreate, GuestRead, BookingStatus, BookingSource,
 )
 from app.bookings.guest_lookup import find_guest
+from app.loyalty.points import return_points, retake_points
 from app.rate_plans.promo_usage import release_promo, retake_promo
 from app.rooms.room import RoomType
 from app.calendar import clear_availability_cache
@@ -520,8 +521,10 @@ async def update_booking(
 
     if new_status == BookingStatus.CANCELLED and old_status != BookingStatus.CANCELLED:
         await release_promo(session, booking)
+        await return_points(session, booking)
     elif old_status == BookingStatus.CANCELLED and new_status != BookingStatus.CANCELLED:
         await retake_promo(session, booking)
+        await retake_points(session, booking)
 
     if moving:
         from app.core.utils.tasks import log_timeline_task

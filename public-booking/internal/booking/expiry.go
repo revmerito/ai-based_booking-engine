@@ -170,6 +170,9 @@ func (s *Service) expireNext(ctx context.Context) (bool, error) {
 	if err = releasePromo(ctx, closing, locked); err != nil {
 		return true, err
 	}
+	if err = returnPoints(ctx, closing, locked); err != nil {
+		return true, err
+	}
 	if err = emit(ctx, closing, id, "booking_expired"); err != nil {
 		return true, err
 	}

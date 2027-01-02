@@ -25,6 +25,19 @@ def generate_booking_number() -> str:
     return f"BK{timestamp}{unique_part}"
 
 
+def earned_milestone(milestones: list, completed: int, rewards: int):
+    """The reward for this booking, or None (mirrors earnedMilestone in loyalty.go).
+
+    Pays on the exact count. A guest already past every milestone when the hotel
+    set them up, who never got a reward, gets the highest one passed, once only.
+    """
+    counts = {int(m.get("milestone_bookings") or 0): m for m in reversed(milestones)}
+    if completed in counts:
+        return counts[completed]
+    passed = [n for n in counts if 0 < n < completed]
+    return counts[max(passed)] if passed and not rewards else None
+
+
 async def _update_guest_loyalty(
     session,
     hotel_id: str,
@@ -83,11 +96,8 @@ async def _update_guest_loyalty(
                 "reward_description": program.reward_description
             }]
             
-        just_hit_milestone = None
-        for m in milestones:
-            if loyal.total_completed_bookings == m.get("milestone_bookings", 0):
-                just_hit_milestone = m
-                break
+        just_hit_milestone = earned_milestone(
+            milestones, loyal.total_completed_bookings, loyal.rewards_earned or 0)
 
         if just_hit_milestone:
             code = f"LOYAL-{secrets.token_hex(4).upper()}-{loyal.total_completed_bookings}"

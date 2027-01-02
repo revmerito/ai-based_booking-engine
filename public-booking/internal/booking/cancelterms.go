@@ -117,7 +117,7 @@ func freeCancellationOpen(terms, settings object, checkIn, now time.Time) bool {
 }
 
 // lateCharge is what the hotel charges for a cancellation after the deadline,
-// from the booking's frozen terms; never more than the booking total.
+// from the room's frozen terms; never more than that room's share of the total.
 func lateCharge(r object, total Money) Money {
 	value, _ := optNum(r, "late_cancel_charge_value")
 	var fee Money
