@@ -222,9 +222,16 @@ async def test_email_connection(
             to_emails=[test_email],
             subject="Test Email Connection - StayBooker",
             html_content=html_content,
+            # Platform email would arrive too, and hide that the hotel's own server is broken.
+            platform_fallback=False,
         )
         if success:
             return {"status": "success", "message": "Test email sent successfully"}
+        if hotel_settings.get("smtp_host") and hotel_settings.get("smtp_password"):
+            raise HTTPException(status_code=400, detail=(
+                "Your own mail server (SMTP) did not send the email. Guests still get their emails "
+                "through Staybooker's email service. Ask Staybooker to check the SMTP settings."
+            ))
         raise HTTPException(status_code=400, detail="Failed to send test email. Check your SMTP credentials.")
     except HTTPException:
         raise

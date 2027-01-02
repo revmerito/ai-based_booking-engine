@@ -78,7 +78,9 @@ async def get_current_user(
     from app.core.utils.config import get_settings
     settings = get_settings()
     admin_emails = settings.master_admin_email_set
-    effective_email = (email or (user.email if user else "") or "").lower().strip()
+    # The email of our own user row, never the one in the token: a person can
+    # change the address on their login, and must not become a master admin by it.
+    effective_email = ((user.email if user else "") or "").lower().strip()
     is_master = effective_email in admin_emails
 
     # User exists but has no active hotel: pick one they are linked to.

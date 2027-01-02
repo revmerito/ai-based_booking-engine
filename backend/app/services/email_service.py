@@ -54,6 +54,10 @@ class EmailService:
         self, to_emails, subject, html_content,
         smtp_host, smtp_port, smtp_username, smtp_password, smtp_from, cc_emails=None
     ):
+        if smtp_port not in (465, 587):
+            # Any other port would send the password unencrypted.
+            logger.error("SMTP needs port 465 or 587, got %s", smtp_port)
+            return False
         try:
             msg = EmailMessage()
             msg.set_content("Please enable HTML to view this email.")
@@ -69,8 +73,8 @@ class EmailService:
                 port=smtp_port,
                 username=smtp_username,
                 password=smtp_password,
-                start_tls=True if smtp_port == 587 else False,
-                use_tls=True if smtp_port == 465 else False,
+                start_tls=smtp_port == 587,
+                use_tls=smtp_port == 465,
                 timeout=10,
             )
             logger.info("SMTP email sent to %s", to_emails)
@@ -114,7 +118,9 @@ class EmailService:
         """Hotel's configured currency code (Settings → Hotel Profile)."""
         return (hotel_settings or {}).get("currency") or "INR"
 
-    async def _dispatch_hotel_email(self, hotel_settings: dict, to_emails, subject, html_content, cc_emails=None):
+    async def _dispatch_hotel_email(
+        self, hotel_settings: dict, to_emails, subject, html_content, cc_emails=None, platform_fallback=True
+    ):
         smtp_host = hotel_settings.get("smtp_host")
         smtp_password = hotel_settings.get("smtp_password")
         # When the hotel's own server fails, the platform sends instead, so the
@@ -125,7 +131,7 @@ class EmailService:
                 subject=subject,
                 html_content=html_content,
                 smtp_host=smtp_host,
-                smtp_port=int(hotel_settings.get("smtp_port", 587)),
+                smtp_port=int(hotel_settings.get("smtp_port") or 587),
                 smtp_username=hotel_settings.get("smtp_username"),
                 smtp_password=smtp_password,
                 smtp_from=hotel_settings.get("smtp_from_email") or hotel_settings.get("smtp_username"),
@@ -133,6 +139,8 @@ class EmailService:
             )
             if sent:
                 return True
+            if not platform_fallback:
+                return False
             logger.warning("Hotel mail server failed; using platform email")
 
         custom_client = None

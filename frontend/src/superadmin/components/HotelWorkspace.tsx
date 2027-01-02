@@ -154,6 +154,10 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
             toast.error(`Max Tokens must be a whole number between 64 and ${AI_MAX_TOKENS_LIMIT}.`);
             return;
         }
+        if (smtpPort && ![465, 587].includes(Number(smtpPort))) {
+            toast.error('SMTP Port must be 587 or 465.');
+            return;
+        }
         // Secret keys are never sent back to the client (redacted server-side), so
         // a blank field ALWAYS means "keep what's stored" — there is no "clear"
         // control in this form. Send the KEEP sentinel for any blank secret so the
@@ -988,7 +992,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                 <div className="space-y-2">
                                     <Label className="text-xs font-bold">SMTP Port</Label>
                                     <Input
-                                        placeholder="e.g. 587"
+                                        placeholder="587 or 465"
                                         value={smtpPort}
                                         onChange={(e) => setSmtpPort(e.target.value)}
                                     />
