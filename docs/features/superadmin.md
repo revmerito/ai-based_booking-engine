@@ -41,7 +41,7 @@ superadmin-go/internal/admin/access.go  ← SUPER_ADMIN check, revoked sessions,
 | Legacy admin screens | `frontend/src/admin/` | `legacy.go` |
 
 ## Secrets
-Razorpay secret, webhook secret, SMTP password, WhatsApp key aur AI key **Supabase Vault** mein jaate hain (`vault.go`).
+Razorpay secret, webhook secret, WhatsApp key aur AI key **Supabase Vault** mein jaate hain (`vault.go`).
 Form `__KEEP__` / khali bheje to purana secret nahi badalta; `__CLEAR__` bheje to hatta hai. UI ko sirf `*_hint` (masked) aur `has_*` flags milte hain.
 
 ## Common Bugs & Where to Look

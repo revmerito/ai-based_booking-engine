@@ -424,7 +424,9 @@ func TestPostgresBookingAndPayment(t *testing.T) {
 	})
 	t.Run("successful recipient survives another recipient failure", func(t *testing.T) {
 		// Isolate a single due event so earlier deferred deliveries cannot mask it.
-		if _, e := s.pool.Exec(ctx, `UPDATE public_booking_outbox SET next_attempt_at=now()+interval '1 hour' WHERE delivered_at IS NULL; UPDATE hotels SET contact='{"email":"staff@example.com"}',settings=settings||'{"email_cc_list":"not an address","brevo_api_key":"fixture-mail-key","email_sender_address":"sender@example.com"}'::jsonb WHERE id='hotel'`); e != nil {
+		t.Setenv("BREVO_API_KEY", "fixture-mail-key")
+		t.Setenv("BREVO_SENDER_EMAIL", "sender@example.com")
+		if _, e := s.pool.Exec(ctx, `UPDATE public_booking_outbox SET next_attempt_at=now()+interval '1 hour' WHERE delivered_at IS NULL; UPDATE hotels SET contact='{"email":"staff@example.com"}',settings=settings||'{"email_cc_list":"not an address"}'::jsonb WHERE id='hotel'`); e != nil {
 			t.Fatal(e)
 		}
 		var eventID int64

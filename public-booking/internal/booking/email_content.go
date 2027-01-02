@@ -1,15 +1,9 @@
 package booking
 
 import (
-	"bytes"
 	"fmt"
 	"html"
-	"io"
-	"mime"
-	"mime/multipart"
-	"mime/quotedprintable"
 	"net/mail"
-	"net/textproto"
 	"sort"
 	"strings"
 )
@@ -48,39 +42,4 @@ func renderEmailTemplate(source string, values map[string]string) string {
 		pairs = append(pairs, "["+key+"]", value, "{"+key+"}", value)
 	}
 	return strings.NewReplacer(pairs...).Replace(source)
-}
-
-func smtpMessage(from, to string, message emailContent) ([]byte, error) {
-	if err := message.validate(from, to); err != nil {
-		return nil, err
-	}
-	var out bytes.Buffer
-	writer := multipart.NewWriter(&out)
-	// Construct the headers before the multipart body, retaining Unicode safely.
-	out.WriteString("From: " + from + "\r\nTo: " + to + "\r\nSubject: " + mime.QEncoding.Encode("UTF-8", message.Subject) + "\r\nMIME-Version: 1.0\r\n")
-	if message.ReplyTo != "" {
-		out.WriteString("Reply-To: " + message.ReplyTo + "\r\n")
-	}
-	out.WriteString("Content-Type: multipart/alternative; boundary=\"" + writer.Boundary() + "\"\r\n\r\n")
-	for _, part := range []struct{ kind, body string }{{"text/plain", message.Text}, {"text/html", message.HTML}} {
-		if part.body == "" {
-			continue
-		}
-		header := textproto.MIMEHeader{"Content-Type": {part.kind + "; charset=UTF-8"}, "Content-Transfer-Encoding": {"quoted-printable"}}
-		target, err := writer.CreatePart(header)
-		if err != nil {
-			return nil, err
-		}
-		encoded := quotedprintable.NewWriter(target)
-		if _, err = io.WriteString(encoded, part.body); err != nil {
-			return nil, err
-		}
-		if err = encoded.Close(); err != nil {
-			return nil, err
-		}
-	}
-	if err := writer.Close(); err != nil {
-		return nil, err
-	}
-	return out.Bytes(), nil
 }

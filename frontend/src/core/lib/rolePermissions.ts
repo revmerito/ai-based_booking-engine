@@ -11,7 +11,6 @@ export const DASHBOARD_SECTIONS = [
   { path: '/agent', label: 'AI Assistant' },
   { path: '/rooms', label: 'Rooms' },
   { path: '/rates', label: 'Rate Plans' },
-  { path: '/rate-shopper', label: 'Rate Shopper' },
   { path: '/availability', label: 'Calendar' },
   { path: '/bookings', label: 'Bookings' },
   { path: '/taxes', label: 'Taxes' },
@@ -30,7 +29,7 @@ export const DASHBOARD_SECTIONS = [
 export const DEFAULT_ROLE_PERMISSIONS: Record<string, string[]> = {
   OWNER: DASHBOARD_SECTIONS.map(s => s.path),
   MANAGER: [
-    '/dashboard', '/analytics', '/reports', '/rooms', '/rates', '/rate-shopper', '/availability',
+    '/dashboard', '/analytics', '/reports', '/rooms', '/rates', '/availability',
     '/bookings', '/taxes', '/guests', '/payments', '/reviews', '/loyalty', '/addons',
     '/revenue/pricing', '/revenue/recovery', '/settings',
   ],

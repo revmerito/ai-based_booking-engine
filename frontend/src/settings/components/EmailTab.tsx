@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Save, Loader2, Mail, Palette, Send, ShieldCheck, MessageSquare } from 'lucide-react';
+import { Save, Loader2, Mail, Palette, Send, MessageSquare } from 'lucide-react';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -17,12 +17,8 @@ import { CcEmailsField } from './CcEmailsField';
 /**
  * Email settings — HOTELIER-FACING.
  *
- * Multi-tenant security: this tab is intentionally limited to display
- * and template concerns. All provider credentials (SMTP password,
- * Brevo API key, SMTP host/port/username) are configured by the
- * super-admin in their dashboard and are NOT shown here. Sending
- * credentials would be a credential leak — any hotelier who leaves
- * the platform would have to rotate every shared SMTP/Brevo key.
+ * Every hotel sends through the platform's own email account, so there are
+ * no provider credentials here.
  *
  * Hoteliers control: sender display name, reply-to, CC list, custom
  * booking email template, signature.
@@ -59,7 +55,7 @@ export function EmailTab({ formData, handleUpdate, handleSave, isSaving, hotel }
         } catch (error: any) {
             toast({
                 title: "Test Failed",
-                description: error.message || "Failed to send test email. Please contact your platform admin to verify provider credentials.",
+                description: error.message || "Failed to send test email. Please try again or contact Staybooker.",
                 variant: "destructive"
             });
         } finally {
@@ -294,7 +290,7 @@ export function EmailTab({ formData, handleUpdate, handleSave, isSaving, hotel }
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                         <Send className="h-5 w-5 text-primary" />
-                        Test Your Configuration
+                        Send a Test Email
                     </CardTitle>
                     <CardDescription>
                         Sends your saved booking email with a sample booking, so you can see it in a real inbox.
@@ -320,46 +316,6 @@ export function EmailTab({ formData, handleUpdate, handleSave, isSaving, hotel }
                 </CardContent>
             </Card>
 
-            {/* PROVIDER STATUS — read-only */}
-            <Card className="border-emerald-100 bg-emerald-50/30">
-                <CardHeader>
-                    <CardTitle className="flex items-center gap-2 text-emerald-950">
-                        <ShieldCheck className="h-5 w-5 text-emerald-600" />
-                        Email Provider Status
-                    </CardTitle>
-                    <CardDescription>
-                        For security reasons, email provider credentials (SMTP, Brevo) are managed
-                        centrally by your platform admin. Contact them if you need changes.
-                    </CardDescription>
-                </CardHeader>
-                <CardContent>
-                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3 text-sm">
-                        <ProviderStatus
-                            label="Brevo"
-                            isOn={!!hotel?.settings?.has_brevo_key}
-                        />
-                        <ProviderStatus
-                            label="SMTP"
-                            isOn={!!hotel?.settings?.has_smtp_config}
-                        />
-                        <ProviderStatus
-                            label="Custom SMTP Password"
-                            isOn={!!hotel?.settings?.has_smtp_password}
-                        />
-                    </div>
-                </CardContent>
-            </Card>
         </TabsContent>
-    );
-}
-
-function ProviderStatus({ label, isOn }: { label: string; isOn: boolean }) {
-    return (
-        <div className={`p-3 rounded-xl border ${isOn ? 'border-emerald-200 bg-emerald-50' : 'border-slate-200 bg-slate-50'}`}>
-            <p className="text-xs font-bold text-slate-600 uppercase tracking-wider">{label}</p>
-            <p className={`text-sm mt-1 font-medium ${isOn ? 'text-emerald-700' : 'text-slate-500'}`}>
-                {isOn ? '✓ Configured' : '— Not set'}
-            </p>
-        </div>
     );
 }

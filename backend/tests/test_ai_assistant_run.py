@@ -82,7 +82,7 @@ async def test_every_question_reaches_every_tool(assistant):
     agent = await assistant.make("hello", query="What are my room rates?")
     await agent.arun("What are my room rates?", user_id=assistant.owner)
     assert {"get_room_inventory", "update_room_price", "create_quick_booking", "find_guest", "get_revenue_trend",
-            "block_room_dates", "get_weather_forecast", "get_local_events", "get_competitor_rates"} <= assistant.seen[0]
+            "block_room_dates", "get_weather_forecast", "get_local_events"} <= assistant.seen[0]
     assert "cancel_booking" not in assistant.seen[0]
     # About 4 characters a token, paid on every call from the hotel's daily limit.
     assert assistant.sizes[0] < 12_500

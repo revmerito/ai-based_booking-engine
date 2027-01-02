@@ -35,7 +35,6 @@ const ProfilePage = lazy(() => import("@/settings/Profile"));
 const AnalyticsDashboard = lazy(() => import("@/analytics/AnalyticsDashboard"));
 const PublicReport = lazy(() => import("@/analytics/PublicReport"));
 const HotelReport = lazy(() => import("@/reports/HotelReport"));
-const RateShopperPage = lazy(() => import("@/dashboard/RateShopper"));
 const SuperAdminDashboard = lazy(() => import("@/superadmin/SuperAdminDashboard"));
 const GoogleReviewsPage = lazy(() => import("@/marketing/GoogleReviews"));
 const LoyaltyProgramPage = lazy(() => import("@/marketing/LoyaltyProgram"));
@@ -81,7 +80,8 @@ const dashboardPages = (
     <Route path="dashboard" element={<DashboardPage />} />
     <Route path="rooms" element={<RoomsPage />} />
     <Route path="rates" element={<RatesPage />} />
-    <Route path="rate-shopper" element={<RateShopperPage />} />
+    {/* Rate Shopper is switched off for now; its page and API are kept. */}
+    <Route path="rate-shopper" element={<Navigate to="../rates" replace />} />
     <Route path="availability" element={<AvailabilityPage />} />
     <Route path="analytics" element={<AnalyticsDashboard />} />
     <Route path="analytics/:tab" element={<AnalyticsDashboard />} />

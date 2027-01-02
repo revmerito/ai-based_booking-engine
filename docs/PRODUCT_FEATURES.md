@@ -203,7 +203,7 @@ The central command center for daily hotel operations.
 | General | Name, slug, stars, address (street / city / state / country / postal), phone, email, website, currency, timezone |
 | Branding | Logo upload, primary color picker, featured room selector, live widget preview |
 | Policies | Cancellation policy text, cancellation mode (Instant / Request), payment mode (Online / At Property / Both), child policy, privacy policy, T&C, important notes |
-| Email / SMTP | Host, port, username, password, from address, sender name, CC list, email signature, notification toggles (new booking, cancellation) |
+| Email | Sender name, CC list, email signature, notification toggles (new booking, cancellation) |
 | Team | Add / Edit / Remove team members, assign roles (Owner / Manager / Staff) |
 | AI Agent | Configure concierge behavior, model, response style |
 | Google Hotel Ads | Link Google Hotel Ads account |

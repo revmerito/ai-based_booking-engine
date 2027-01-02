@@ -118,13 +118,7 @@ export interface HotelSettings {
   widget_show_packages?: boolean;
   widget_show_flexible_dates?: boolean;
   widget_custom_css?: string;
-  smtp_host?: string;
-  smtp_port?: string | number;
-  smtp_username?: string;
-  smtp_password?: string;
-  smtp_from_email?: string;
   email_sender_name?: string;
-  email_sender_address?: string;
   email_cc_list?: string;
   email_signature?: string;
   email_reply_to?: string;

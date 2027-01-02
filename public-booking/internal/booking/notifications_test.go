@@ -1,15 +1,11 @@
 package booking
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"io"
-	"mime"
-	"mime/multipart"
 	"net/http"
-	"net/mail"
 	"strings"
 	"testing"
 	"time"
@@ -85,38 +81,9 @@ func TestBookingEmailDesign(t *testing.T) {
 	}
 }
 
-func TestSMTPMessageRoundTrip(t *testing.T) {
-	content := emailContent{Subject: "बुकिंग confirmation", Text: "Hello\nGuest café", HTML: "<p>Hello café</p>", ReplyTo: "hotel@example.com"}
-	raw, err := smtpMessage("sender@example.com", "guest@example.com", content)
-	if err != nil {
-		t.Fatal(err)
-	}
-	parsed, err := mail.ReadMessage(bytes.NewReader(raw))
-	if err != nil {
-		t.Fatal(err)
-	}
-	subject, err := new(mime.WordDecoder).DecodeHeader(parsed.Header.Get("Subject"))
-	if err != nil || subject != content.Subject || parsed.Header.Get("Reply-To") != content.ReplyTo {
-		t.Fatal("mail headers did not round trip", err)
-	}
-	_, params, err := mime.ParseMediaType(parsed.Header.Get("Content-Type"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	reader := multipart.NewReader(parsed.Body, params["boundary"])
-	for _, want := range []string{content.Text, content.HTML} {
-		part, err := reader.NextPart()
-		if err != nil {
-			t.Fatal(err)
-		}
-		body, err := io.ReadAll(part)
-		if err != nil || strings.ReplaceAll(string(body), "\r\n", "\n") != want {
-			t.Fatal("mail body did not round trip", string(body), err)
-		}
-		closeResource(part)
-	}
+func TestEmailHeaderValidation(t *testing.T) {
 	for _, invalid := range []emailContent{{Subject: "hello\r\nBcc: other@example.com"}, {ReplyTo: "hotel@example.com\nBcc: other@example.com"}, {ReplyTo: "invalid"}} {
-		if _, err := smtpMessage("sender@example.com", "guest@example.com", invalid); err == nil {
+		if invalid.validate("sender@example.com", "guest@example.com") == nil {
 			t.Fatal("invalid header accepted")
 		}
 	}
@@ -141,7 +108,9 @@ func TestNativeNotificationProviders(t *testing.T) {
 	for _, name := range []string{"CENTRAL_WHATSAPP_TOKEN", "CENTRAL_WHATSAPP_PHONE_ID", "WHATSAPP_GRAPH_VERSION", "SUPER_ADMIN_WHATSAPP"} {
 		t.Setenv(name, "")
 	}
-	h := hotel{Name: "Property", Settings: object{"whatsapp_access_token": "tenant-token", "whatsapp_phone_number_id": "123456789", "whatsapp_default_country_code": "91", "brevo_api_key": "tenant-mail-key", "email_sender_address": "sender@example.com"}}
+	h := hotel{Name: "Property", Settings: object{"whatsapp_access_token": "tenant-token", "whatsapp_phone_number_id": "123456789", "whatsapp_default_country_code": "91", "smtp_host": "old.example.com", "brevo_api_key": "old-key"}}
+	t.Setenv("BREVO_API_KEY", "platform-key")
+	t.Setenv("BREVO_SENDER_EMAIL", "platform@example.com")
 	s := New(nil, 20*time.Minute)
 	calls := 0
 	s.gateway.client = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
@@ -156,7 +125,7 @@ func TestNativeNotificationProviders(t *testing.T) {
 				t.Error("wrong tenant or WhatsApp payload", payload)
 			}
 		case "api.brevo.com":
-			if r.Header.Get("api-key") != "tenant-mail-key" || str(payload, "htmlContent", "") != "<p>safe</p>" || str(nested(payload, "replyTo"), "email", "") != "hotel@example.com" {
+			if r.Header.Get("api-key") != "platform-key" || str(nested(payload, "sender"), "email", "") != "platform@example.com" || str(nested(payload, "sender"), "name", "") != "Property" || str(payload, "htmlContent", "") != "<p>safe</p>" || str(nested(payload, "replyTo"), "email", "") != "hotel@example.com" {
 				t.Error("incorrect email payload", payload)
 			}
 		default:
@@ -179,35 +148,6 @@ func TestNativeNotificationProviders(t *testing.T) {
 	h.Settings["whatsapp_phone_number_id"] = "../other-account"
 	if err := s.sendWhatsApp(t.Context(), h, "+919876543210", "booking_confirmation_guest", nil); err == nil || calls != 2 {
 		t.Fatal("invalid phone ID reached provider")
-	}
-}
-
-// A hotel whose own mail server cannot take the message still gets its guest
-// email out through the platform account, with replies going to the hotel.
-func TestUnusableHotelMailServerUsesPlatform(t *testing.T) {
-	t.Setenv("BREVO_API_KEY", "platform-key")
-	t.Setenv("BREVO_SENDER_EMAIL", "platform@example.com")
-	for name, settings := range map[string]object{
-		"no password":      {"smtp_host": "smtp.example.com", "smtp_username": "hotel@example.com", "smtp_port": 465.0},
-		"unsupported port": {"smtp_host": "smtp.example.com", "smtp_username": "hotel@example.com", "smtp_password": "x", "smtp_port": 25.0},
-		"private address":  {"smtp_host": "127.0.0.1", "smtp_username": "hotel@example.com", "smtp_password": "x", "smtp_port": 587.0},
-	} {
-		t.Run(name, func(t *testing.T) {
-			s := New(nil, 20*time.Minute)
-			var payload object
-			s.gateway.client = &http.Client{Transport: roundTripper(func(r *http.Request) (*http.Response, error) {
-				if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
-					return nil, err
-				}
-				return &http.Response{StatusCode: 201, Body: io.NopCloser(strings.NewReader("{}")), Header: make(http.Header)}, nil
-			})}
-			if err := s.sendEmail(t.Context(), hotel{Name: "Property", Settings: settings}, "guest@example.com", emailContent{Subject: "Booking", Text: "safe"}); err != nil {
-				t.Fatal(err)
-			}
-			if str(nested(payload, "sender"), "email", "") != "platform@example.com" || str(nested(payload, "replyTo"), "email", "") != "hotel@example.com" {
-				t.Fatal("wrong sender or reply address", payload)
-			}
-		})
 	}
 }
 

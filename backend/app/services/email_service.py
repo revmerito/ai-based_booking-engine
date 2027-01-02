@@ -1,12 +1,9 @@
 """
-Email Service — transactional emails via Brevo or hotel-custom SMTP.
+Email Service — transactional emails via the platform's Brevo account.
 Brevo is imported lazily so the module loads cleanly in test environments
 where the brevo SDK isn't installed.
 """
 import logging
-from email.message import EmailMessage
-
-import aiosmtplib
 
 from app.core.utils.config import get_settings
 
@@ -41,51 +38,18 @@ class EmailService:
             if not self.default_api_key:
                 logger.warning("BREVO_API_KEY is not set — platform email will be skipped")
 
-    def _get_sender(self, custom_email: str = None, custom_name: str = None):
+    def _get_sender(self, custom_name: str = None):
         _, SendTransacEmailRequestSender, *_ = _get_brevo()
         if not SendTransacEmailRequestSender:
             return None
         return SendTransacEmailRequestSender(
-            email=custom_email or self.settings.BREVO_SENDER_EMAIL,
+            email=self.settings.BREVO_SENDER_EMAIL,
             name=custom_name or self.settings.BREVO_SENDER_NAME,
         )
 
-    async def _send_via_smtp(
-        self, to_emails, subject, html_content,
-        smtp_host, smtp_port, smtp_username, smtp_password, smtp_from, cc_emails=None
-    ):
-        if smtp_port not in (465, 587):
-            # Any other port would send the password unencrypted.
-            logger.error("SMTP needs port 465 or 587, got %s", smtp_port)
-            return False
-        try:
-            msg = EmailMessage()
-            msg.set_content("Please enable HTML to view this email.")
-            msg.add_alternative(html_content, subtype="html")
-            msg["Subject"] = subject
-            msg["From"] = smtp_from
-            msg["To"] = ", ".join(to_emails)
-            if cc_emails:
-                msg["Cc"] = ", ".join(cc_emails)
-            await aiosmtplib.send(
-                msg,
-                hostname=smtp_host,
-                port=smtp_port,
-                username=smtp_username,
-                password=smtp_password,
-                start_tls=smtp_port == 587,
-                use_tls=smtp_port == 465,
-                timeout=10,
-            )
-            logger.info("SMTP email sent to %s", to_emails)
-            return True
-        except Exception as e:
-            logger.error("SMTP send failed to %s: %s", to_emails, e)
-            return False
-
-    async def _send_email(self, to_emails, subject, html_content, sender, cc_emails=None, reply_to=None, custom_client=None):
+    async def _send_email(self, to_emails, subject, html_content, sender, cc_emails=None, reply_to=None):
         _, _, SendTransacEmailRequestToItem, SendTransacEmailRequestReplyTo = _get_brevo()
-        client = custom_client or self.default_client
+        client = self.default_client
         if not client or not SendTransacEmailRequestToItem:
             logger.warning("Brevo not available — simulating email to %s: %s", to_emails, subject)
             return False
@@ -118,66 +82,15 @@ class EmailService:
         """Hotel's configured currency code (Settings → Hotel Profile)."""
         return (hotel_settings or {}).get("currency") or "INR"
 
-    async def _dispatch_hotel_email(
-        self, hotel_settings: dict, to_emails, subject, html_content, cc_emails=None, platform_fallback=True
-    ):
-        smtp_host = hotel_settings.get("smtp_host")
-        smtp_password = hotel_settings.get("smtp_password")
-        # When the hotel's own server fails, the platform sends instead, so the
-        # guest still gets the email; replies go to the hotel.
-        if smtp_host and smtp_password:
-            sent = await self._send_via_smtp(
-                to_emails=to_emails,
-                subject=subject,
-                html_content=html_content,
-                smtp_host=smtp_host,
-                smtp_port=int(hotel_settings.get("smtp_port") or 587),
-                smtp_username=hotel_settings.get("smtp_username"),
-                smtp_password=smtp_password,
-                smtp_from=hotel_settings.get("smtp_from_email") or hotel_settings.get("smtp_username"),
-                cc_emails=cc_emails,
-            )
-            if sent:
-                return True
-            if not platform_fallback:
-                return False
-            logger.warning("Hotel mail server failed; using platform email")
-
-        custom_client = None
-        custom_brevo_key = hotel_settings.get("brevo_api_key")
-        if custom_brevo_key:
-            AsyncBrevo, *_ = _get_brevo()
-            if AsyncBrevo:
-                try:
-                    custom_client = AsyncBrevo(api_key=custom_brevo_key)
-                except Exception as e:
-                    logger.error("Failed to initialize custom Brevo client: %s", e)
-
-        reply_to_email = hotel_settings.get("email_reply_to")
-        own_address = hotel_settings.get("smtp_from_email") or hotel_settings.get("smtp_username") or ""
-        if not reply_to_email and smtp_host and "@" in own_address:
-            reply_to_email = own_address
-        sender_name = hotel_settings.get("email_sender_name")
-        # When the hotel brings its *own* Brevo account, the platform default
-        # sender email isn't a verified sender on their account — Brevo would
-        # reject it (or send from the wrong identity). Use the hotel's own
-        # sender address in that case. On the shared platform Brevo we must keep
-        # the platform's verified sender, so only override for a custom client.
-        custom_sender_email = None
-        if custom_client:
-            custom_sender_email = (
-                hotel_settings.get("email_sender_address")
-                or hotel_settings.get("smtp_from_email")
-                or reply_to_email
-            )
-        sender = self._get_sender(custom_email=custom_sender_email, custom_name=sender_name)
+    async def _dispatch_hotel_email(self, hotel_settings: dict, to_emails, subject, html_content, cc_emails=None):
+        """Every hotel's mail leaves from the platform's verified address under its own name."""
+        sender = self._get_sender(custom_name=hotel_settings.get("email_sender_name"))
         return await self._send_email(
-            to_emails, subject, html_content, sender, cc_emails,
-            reply_to=reply_to_email, custom_client=custom_client
+            to_emails, subject, html_content, sender, cc_emails, reply_to=hotel_settings.get("email_reply_to")
         )
 
     async def send_hotel_email(self, hotel_settings: dict, to_email: str, subject: str, html_content: str) -> bool:
-        """Send one email with the hotel's own mail settings. True when accepted."""
+        """Send one email in the hotel's name. True when accepted."""
         return bool(await self._dispatch_hotel_email(hotel_settings or {}, [to_email], subject, html_content))
 
     async def send_guest_booking_confirmation(

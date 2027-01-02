@@ -5,7 +5,7 @@ import { useHotelPath } from '@/core/lib/hotelPath';
 import {
   LayoutDashboard, Bed, IndianRupee, Calendar, BookOpen,
   Users, CreditCard, Settings, LogOut, Building2, Plug,
-  Sparkles, Link2, TrendingUp, Bot, LineChart, Percent, Star, Gift,
+  Sparkles, Link2, Bot, LineChart, Percent, Star, Gift,
   Zap, Send, FileBarChart2, ChevronRight, type LucideIcon,
 } from 'lucide-react';
 import { NavLink } from '@/components/layout/NavLink';
@@ -42,7 +42,6 @@ const NAV: (NavItem | NavGroup)[] = [
     { title: 'Rooms', url: '/rooms', icon: Bed },
     { title: 'Rate Plans', url: '/rates', icon: IndianRupee },
     { title: 'Dynamic Pricing', url: '/revenue/pricing', icon: Zap },
-    { title: 'Rate Shopper', url: '/rate-shopper', icon: TrendingUp },
     { title: 'Taxes', url: '/taxes', icon: Percent },
     { title: 'Channel Manager', url: '/channel-settings', icon: Link2 },
   ] },
