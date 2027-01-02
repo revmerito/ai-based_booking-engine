@@ -17,6 +17,7 @@ interface SocialProofStats {
     active_viewers?: number;
     hours_since_last_booking?: number;
     bookings_this_month?: number;
+    popular_badge_text?: string;
     review_count?: number;
     avg_rating?: number;
     custom_badges?: Array<{ label: string; icon: string }>;
@@ -28,6 +29,7 @@ interface PublicSocialProofResponse {
     active_viewers?: number | null;
     hours_since_last_booking?: number | null;
     bookings_this_month?: number | null;
+    popular_badge_text?: string | null;
     review_count?: number | null;
     avg_rating?: number | null;
     custom_badges?: Array<{ label: string; icon: string }>;
@@ -141,7 +143,7 @@ export const SocialProofWidget: React.FC<SocialProofWidgetProps> = ({ hotel, sta
             stats.bookings_this_month > 0
         ) {
             const count = stats.bookings_this_month;
-            const template = (settings?.popular_badge_text as string) || 'Popular choice! {count} bookings this month';
+            const template = stats.popular_badge_text || 'Popular choice! {count} bookings this month';
             const text = template.replace('{count}', count.toString());
             proofs.push({
                 key: 'popular',

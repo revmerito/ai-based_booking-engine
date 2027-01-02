@@ -136,7 +136,7 @@ func (s *Service) Hotel(ctx context.Context, id string) (object, error) {
 
 func publicHotel(h hotel) object {
 	out := object{}
-	for _, k := range []string{"id", "slug", "name", "description", "star_rating", "logo_url", "primary_color", "address", "contact"} {
+	for _, k := range []string{"id", "slug", "name", "description", "star_rating", "logo_url", "primary_color", "address", "contact", "photos", "videos", "amenities"} {
 		out[k] = h.Public[k]
 	}
 	settings := object{}

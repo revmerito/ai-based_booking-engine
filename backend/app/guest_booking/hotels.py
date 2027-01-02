@@ -44,6 +44,21 @@ def _sanitize_widget_css(css: Optional[str]) -> str:
     # Hard cap to avoid abuse via giant payloads.
     return css[:10000]
 
+_STAFF_ONLY = ("ai_", "has_", "email_", "smtp_", "notify_", "whatsapp_", "total_messages_sent")
+
+
+def _guest_view(hotel: Any) -> Dict[str, Any]:
+    """Hotel details anyone may read: the dashboard's view without staff settings."""
+    from app.core.auth.sensitive_fields import mask_hotel_for_hotelier
+
+    def public(values: Optional[dict]) -> dict:
+        return {k: v for k, v in (values or {}).items() if not k.startswith(_STAFF_ONLY)}
+
+    view = public(mask_hotel_for_hotelier(hotel))
+    view["settings"] = public(view.get("settings"))
+    return view
+
+
 class RateOption(BaseModel):
     id: str # rate_plan_id
     name: str # rate_plan_name (e.g. "Room Only", "Breakfast Included")
@@ -164,8 +179,6 @@ async def get_public_hotel_by_slug(request: Request, hotel_slug: str, session: D
     /hotels/me endpoint uses, so the public never sees platform
     credentials.
     """
-    from app.core.auth.sensitive_fields import mask_hotel_for_hotelier
-
     hotel_id = await resolve_hotel_id(hotel_slug, session)
 
     cache_key = f"public:hotel-details:{hotel_id}"
@@ -183,7 +196,7 @@ async def get_public_hotel_by_slug(request: Request, hotel_slug: str, session: D
     if not hotel.is_active:
         raise HTTPException(status_code=404, detail="Hotel not found")
 
-    masked = mask_hotel_for_hotelier(hotel)
+    masked = _guest_view(hotel)
     
     from app.integration.integration import IntegrationSettings
     settings_query = select(IntegrationSettings).where(IntegrationSettings.hotel_id == hotel.id)
@@ -304,8 +317,6 @@ async def get_public_hotel(request: Request, hotel_identifier: str, session: DbS
 
     SENSITIVE FIELDS ARE STRIPPED — see /hotels/slug/{slug} above.
     """
-    from app.core.auth.sensitive_fields import mask_hotel_for_hotelier
-
     hotel_id = await resolve_hotel_id(hotel_identifier, session)
 
     cache_key = f"public:hotel-details:{hotel_id}"
@@ -327,7 +338,7 @@ async def get_public_hotel(request: Request, hotel_identifier: str, session: DbS
     settings_query = select(IntegrationSettings).where(IntegrationSettings.hotel_id == hotel.id)
     settings_res = await session.execute(settings_query)
     int_settings = settings_res.scalar_one_or_none()
-    masked = mask_hotel_for_hotelier(hotel)
+    masked = _guest_view(hotel)
     if int_settings:
         if getattr(int_settings, 'widget_primary_color', None):
             masked["primary_color"] = int_settings.widget_primary_color

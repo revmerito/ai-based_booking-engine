@@ -20,6 +20,7 @@ func (s *Service) SocialProof(ctx context.Context, slug string) (object, error) 
 	}
 	if flag(p, "show_popular_badge", true) {
 		result["bookings_this_month"] = p["cached_booking_count"]
+		result["popular_badge_text"] = str(p, "popular_badge_text", "")
 	}
 	if flag(p, "show_review_summary", true) {
 		result["review_count"] = p["cached_review_count"]
