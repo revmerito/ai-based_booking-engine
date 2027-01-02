@@ -70,6 +70,11 @@ func run(logger *slog.Logger) error {
 		return errors.New("database unavailable")
 	}
 
+	if err = admin.EnsureSchema(startup, pool); err != nil {
+		// Hotels and logins still work without the team pages.
+		logger.Error("team tables are not ready", "error", err)
+	}
+
 	var cache *redis.Client
 	if redisURL := os.Getenv("REDIS_URL"); redisURL != "" {
 		options, e := redis.ParseURL(redisURL)

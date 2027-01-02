@@ -10,6 +10,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { apiClient } from '@/core/api/client';
 import { LOCKABLE_MODULES } from '@/core/lib/moduleLocks';
 import { cn } from '@/core/lib/utils';
+import { useAccess } from '@/superadmin/access';
 
 interface Subscription {
     plan_name: string;
@@ -43,6 +44,7 @@ const emptyForm = (): Subscription => ({
 /** Plan & Billing: the hotel's subscription, renewals and history. */
 export const HotelPlanPanel = ({ hotelId }: { hotelId: string }) => {
     const qc = useQueryClient();
+    const canEdit = useAccess().can('superadmin.subscriptions.write');
     const { data, isLoading } = useQuery<{ current: Subscription | null; history: (Subscription & { id: string; created_at: string })[] }>({
         queryKey: ['superadmin-subscription', hotelId],
         queryFn: () => apiClient.get(`/superadmin/hotels/${hotelId}/subscription`),
@@ -84,7 +86,7 @@ export const HotelPlanPanel = ({ hotelId }: { hotelId: string }) => {
                 )}
             </div>
 
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+            <fieldset disabled={!canEdit} className="grid grid-cols-2 lg:grid-cols-4 gap-4">
                 <div className="space-y-1.5">
                     <Label className="text-xs">Plan</Label>
                     <Select value={PLAN_OPTIONS.includes(form.plan_name) ? form.plan_name : 'Custom'} onValueChange={v => set('plan_name', v)}>
@@ -120,9 +122,9 @@ export const HotelPlanPanel = ({ hotelId }: { hotelId: string }) => {
                         <Input type="number" min={0} className="h-9 rounded-xl" value={form[f.key] as number} onChange={e => set(f.key, Number(e.target.value))} />
                     </div>
                 ))}
-            </div>
+            </fieldset>
 
-            <div className="flex gap-2 justify-end">
+            {canEdit && <div className="flex gap-2 justify-end">
                 {data?.current && (
                     <Button variant="outline" className="rounded-xl h-9 text-xs font-bold" disabled={save.isPending} onClick={() => save.mutate(true)}>
                         Start new plan (renew)
@@ -131,7 +133,7 @@ export const HotelPlanPanel = ({ hotelId }: { hotelId: string }) => {
                 <Button className="rounded-xl h-9 text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white" disabled={save.isPending} onClick={() => save.mutate(false)}>
                     {data?.current ? 'Save plan' : 'Create plan'}
                 </Button>
-            </div>
+            </div>}
 
             {!!data?.history?.length && (
                 <div className="space-y-1.5 pt-2 border-t border-border">
@@ -150,6 +152,7 @@ export const HotelPlanPanel = ({ hotelId }: { hotelId: string }) => {
 
 /** Per-hotel dashboard module locks (hotel.settings.locked_modules). */
 export const HotelModuleLocks = ({ hotel }: { hotel: any }) => {
+    const canEdit = useAccess().can('superadmin.hotels.features');
     const qc = useQueryClient();
     const locked: string[] = Array.isArray(hotel.settings?.locked_modules) ? hotel.settings.locked_modules : [];
     const toggle = useMutation({
@@ -174,7 +177,7 @@ export const HotelModuleLocks = ({ hotel }: { hotel: any }) => {
                             </div>
                             <Switch
                                 checked={on}
-                                disabled={toggle.isPending}
+                                disabled={!canEdit || toggle.isPending}
                                 onCheckedChange={val => toggle.mutate(val ? locked.filter(p => p !== m.path) : [...locked, m.path])}
                             />
                         </div>
@@ -187,6 +190,7 @@ export const HotelModuleLocks = ({ hotel }: { hotel: any }) => {
 
 /** Single property vs chain membership for one hotel. */
 export const HotelPropertyType = ({ hotel }: { hotel: any }) => {
+    const canEdit = useAccess().can('superadmin.hotels.write');
     const qc = useQueryClient();
     const { data: chains = [] } = useQuery<{ id: string; name: string }[]>({
         queryKey: ['superadmin-chains'],
@@ -214,7 +218,7 @@ export const HotelPropertyType = ({ hotel }: { hotel: any }) => {
             <select
                 className="h-9 rounded-xl border border-input bg-background px-3 text-sm min-w-[240px]"
                 value={hotel.chain_id || ''}
-                disabled={save.isPending}
+                disabled={!canEdit || save.isPending}
                 onChange={e => save.mutate(e.target.value || null)}
             >
                 <option value="">Single property</option>

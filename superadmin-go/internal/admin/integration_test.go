@@ -183,6 +183,12 @@ func newFixture(t *testing.T) *fixture {
 	if _, err = db.Exec(ctx, schemaSQL); err != nil {
 		t.Fatal(err)
 	}
+	if err = EnsureSchema(ctx, db); err != nil {
+		t.Fatal(err)
+	}
+	if err = EnsureSchema(ctx, db); err != nil { // every start runs it
+		t.Fatal(err)
+	}
 	seed := `
 INSERT INTO hotels(id,name,slug,feature_ai_agent,feature_guest_bot,feature_ai_assistant,feature_new_booking,feature_color_palette,feature_custom_logo,feature_custom_widget,feature_google_ads,is_paused,settings,photos,videos,logo_url,is_active,created_at,updated_at,ai_provider,ai_model)
 VALUES('h1','Sea View','sea-view',false,false,false,true,false,false,false,false,false,'{"currency":"INR","razorpay_key_id":"rzp_live_x","razorpay_key_secret":"plain-secret","smtp_password_vault_id":null}','[{"url":"https://p.supabase.co/storage/v1/object/public/hotel-assets/h1/a.jpg"}]','[]','https://p.supabase.co/storage/v1/object/public/hotel-assets/logo.png',true,now(),now(),'groq','llama');
@@ -286,7 +292,7 @@ func TestAuthorization(t *testing.T) {
 		t.Fatalf("viewer access %d %v", code, access)
 	}
 	code, access, _ = f.do("GET", "/api/v1/superadmin/me/access", admin, nil)
-	if code != 200 || access["is_owner"] != true || len(access["allowed_tabs"].([]any)) != 19 {
+	if code != 200 || access["is_owner"] != true || len(access["allowed_tabs"].([]any)) != len(tabPermissions) {
 		t.Fatalf("owner access %d %v", code, access)
 	}
 	// Changing the address on a login must not turn it into a master admin.
@@ -587,7 +593,7 @@ func TestTeamTiersAndOwnerOnlyActions(t *testing.T) {
 	if code, _, _ = f.do("PATCH", "/api/v1/superadmin/hotels/h1", ops, map[string]any{"settings": map[string]any{"razorpay_key_secret": secretKeep, "locked_modules": []string{"/rate-shopper"}}}); code != 200 {
 		t.Fatalf("ops keep-secret + module lock %d", code)
 	}
-	for _, c := range []struct{ method, path string }{{"DELETE", "/api/v1/superadmin/hotels/h1"}, {"POST", "/api/v1/superadmin/impersonate/h1"}} {
+	for _, c := range []struct{ method, path string }{{"DELETE", "/api/v1/superadmin/hotels/h1"}, {"DELETE", "/api/v1/superadmin/users/viewer"}, {"POST", "/api/v1/superadmin/employees"}} {
 		if code, _, _ = f.do(c.method, c.path, ops, map[string]any{}); code != 403 {
 			t.Fatalf("ops %s %s got %d", c.method, c.path, code)
 		}

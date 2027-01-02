@@ -302,7 +302,7 @@ func (s *Server) setUserPassword(_ http.ResponseWriter, r *request) (any, error)
 		return nil, err
 	}
 	email := str(user, "email")
-	if str(user, "role") == "SUPER_ADMIN" && !r.admin.IsMaster {
+	if (str(user, "role") == "SUPER_ADMIN" || s.isMaster(email)) && !r.admin.IsMaster {
 		return nil, errf(403, "Only a master admin can set a Staybooker staff password")
 	}
 	authID := str(user, "supabase_id")

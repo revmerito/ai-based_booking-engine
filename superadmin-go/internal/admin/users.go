@@ -20,6 +20,9 @@ func (s *Server) isMaster(email string) bool {
 func (s *Server) listUsers(_ http.ResponseWriter, r *request) (any, error) {
 	q := r.URL.Query()
 	where, args := []string{"true"}, []any{}
+	if !permissionGranted(r.admin.Permissions, "superadmin.team.read") {
+		where = append(where, "u.role::text<>'SUPER_ADMIN'") // only hotel logins
+	}
 	if role := q.Get("role"); role != "" {
 		if !userRoles[role] {
 			return nil, errf(400, "Invalid role filter")
@@ -60,6 +63,14 @@ func (s *Server) loadUser(r *request, id string) (object, error) {
 	return u, nil
 }
 
+// mayManage keeps a team member from changing another Staybooker login.
+func (s *Server) mayManage(a *adminUser, target object) error {
+	if !a.IsOwner && str(target, "id") != a.ID && (str(target, "role") == "SUPER_ADMIN" || s.isMaster(str(target, "email"))) {
+		return errf(403, "Only an owner can change a Staybooker employee's login")
+	}
+	return nil
+}
+
 func (s *Server) updateUserRole(_ http.ResponseWriter, r *request) (any, error) {
 	ctx := r.Context()
 	var body struct {
@@ -74,6 +85,9 @@ func (s *Server) updateUserRole(_ http.ResponseWriter, r *request) (any, error) 
 	}
 	if !userRoles[body.Role] {
 		return nil, errf(400, "Invalid role. Must be one of: %s", roleList)
+	}
+	if err = s.mayManage(r.admin, user); err != nil {
+		return nil, err
 	}
 	if str(user, "id") == r.admin.ID && body.Role != "SUPER_ADMIN" {
 		return nil, errf(400, "You cannot change your own super-admin role")
@@ -116,6 +130,9 @@ func (s *Server) updateUserStatus(_ http.ResponseWriter, r *request) (any, error
 		return nil, errf(400, "Missing 'is_active' in request body")
 	}
 	active := truthy(raw)
+	if err = s.mayManage(r.admin, user); err != nil {
+		return nil, err
+	}
 	if str(user, "id") == r.admin.ID && !active {
 		return nil, errf(400, "You cannot suspend your own account")
 	}
@@ -166,6 +183,9 @@ func (s *Server) deleteUser(_ http.ResponseWriter, r *request) (any, error) {
 	}
 	if str(user, "id") == r.admin.ID {
 		return nil, errf(400, "You cannot delete your own account")
+	}
+	if err = s.mayManage(r.admin, user); err != nil {
+		return nil, err
 	}
 	if s.isMaster(str(user, "email")) && !r.admin.IsMaster {
 		return nil, errf(403, "Only a master admin can delete a master admin")
@@ -221,7 +241,7 @@ func (s *Server) createEmployee(_ http.ResponseWriter, r *request) (any, error) 
 		tier = "support" // least privilege by default
 	}
 	if !validTier(tier) {
-		return nil, errf(400, "Invalid role. Choose owner, ops, support, finance or viewer")
+		return nil, errf(400, "Invalid role. Choose "+tierChoices)
 	}
 	var exists bool
 	if err := s.db.QueryRow(ctx, `SELECT EXISTS(SELECT 1 FROM users WHERE lower(email)=$1)`, email).Scan(&exists); err != nil {

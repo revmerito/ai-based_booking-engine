@@ -11,19 +11,13 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel,
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { apiClient } from '@/core/api/client';
 import { toast } from 'sonner';
+import { TEAMS, teamLabel, useAccess } from '@/superadmin/access';
 
-// Internal team roles (see superadmin-go/internal/admin/tiers.go).
-const TEAM_TIERS = [
-    { id: 'support', label: 'Support', desc: 'View hotels, users and plans' },
-    { id: 'ops', label: 'Operations', desc: 'Edit hotels, features, plans and hotel users' },
-    { id: 'finance', label: 'Finance', desc: 'View hotels, manage plans & billing' },
-    { id: 'viewer', label: 'Viewer', desc: 'Read-only' },
-    { id: 'owner', label: 'Owner (full access)', desc: 'Everything incl. delete, login-as and secrets' },
-];
-const tierLabel = (t?: string) => TEAM_TIERS.find(x => x.id === t)?.label ?? 'Owner (full access)';
 
 export function UsersTab() {
     const queryClient = useQueryClient();
+    // Only the founders' logins manage the team; the server enforces this too.
+    const canManage = !!useAccess().access?.is_master;
     const [userSearchQuery, setUserSearchQuery] = useState('');
     const [addOpen, setAddOpen] = useState(false);
     const [form, setForm] = useState({ name: '', email: '', password: '', role_tier: 'support' });
@@ -54,16 +48,6 @@ export function UsersTab() {
     const { data: users = [], isLoading: isLoadingUsers } = useQuery<any[]>({
         queryKey: ['superadmin-users', 'SUPER_ADMIN'],
         queryFn: () => apiClient.get('/superadmin/users', { role: 'SUPER_ADMIN' })
-    });
-
-    const updateRoleMutation = useMutation({
-        mutationFn: ({ id, role }: { id: string, role: string }) =>
-            apiClient.patch(`/superadmin/users/${id}/role`, { role }),
-        onSuccess: () => {
-            toast.success("User role updated successfully");
-            queryClient.invalidateQueries({ queryKey: ['superadmin-users'] });
-        },
-        onError: (err: any) => toast.error(err?.response?.data?.detail || err?.message || 'Failed to update user role'),
     });
 
     const toggleUserStatusMutation = useMutation({
@@ -141,7 +125,7 @@ export function UsersTab() {
                                 value={form.role_tier}
                                 onChange={e => setForm(f => ({ ...f, role_tier: e.target.value }))}
                             >
-                                {TEAM_TIERS.map(t => <option key={t.id} value={t.id}>{t.label} — {t.desc}</option>)}
+                                {TEAMS.map(t => <option key={t.id} value={t.id}>{t.label} — {t.desc}</option>)}
                             </select>
                         </div>
                     </div>
@@ -162,7 +146,7 @@ export function UsersTab() {
                 <div className="flex items-center justify-between mb-8">
                     <div>
                         <h3 className="text-2xl font-black text-foreground tracking-tight">Staybooker Core Team</h3>
-                        <p className="text-sm text-muted-foreground font-medium mt-1">Manage internal Super Admins with full platform access.</p>
+                        <p className="text-sm text-muted-foreground font-medium mt-1">Each person sees only what their team needs.</p>
                     </div>
                     <div className="flex items-center gap-3">
                         <div className="relative">
@@ -174,12 +158,12 @@ export function UsersTab() {
                                 onChange={(e) => setUserSearchQuery(e.target.value)}
                             />
                         </div>
-                        <Button
+                        {canManage && <Button
                             className="rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold gap-1.5 h-10"
                             onClick={() => setAddOpen(true)}
                         >
                             <UserPlus className="w-4 h-4" /> Add Employee
-                        </Button>
+                        </Button>}
                     </div>
                 </div>
 
@@ -203,7 +187,7 @@ export function UsersTab() {
                                     </div>
                                     <div className="flex items-center gap-2">
                                         <Badge className={`rounded-lg px-2 py-0.5 text-[8px] uppercase tracking-wider border shadow-none bg-indigo-500/15 text-indigo-600 dark:text-indigo-400 border-indigo-500/20 font-bold`}>
-                                            {tierLabel(u.admin_tier)}
+                                            {teamLabel(u.admin_tier)}
                                         </Badge>
                                         <Badge className={`rounded-lg px-2 py-0.5 text-[8px] uppercase tracking-wider border shadow-none ${
                                             u.is_active 
@@ -212,7 +196,7 @@ export function UsersTab() {
                                         }`}>
                                             {u.is_active ? 'Active' : 'Suspended'}
                                         </Badge>
-                                        <DropdownMenu>
+                                        {canManage && <DropdownMenu>
                                             <DropdownMenuTrigger asChild>
                                                 <Button variant="ghost" size="icon" className="rounded-xl w-8 h-8 hover:bg-background hover:shadow-sm">
                                                     <MoreVertical className="w-4 h-4 text-muted-foreground" />
@@ -223,7 +207,7 @@ export function UsersTab() {
                                                 <DropdownMenuSeparator className="bg-muted/30" />
                                                 
                                                 <DropdownMenuLabel className="text-[9px] font-black text-muted-foreground uppercase tracking-wider px-3 py-1">Team Role</DropdownMenuLabel>
-                                                {TEAM_TIERS.map((t) => (
+                                                {TEAMS.map((t) => (
                                                     <DropdownMenuItem
                                                         key={t.id}
                                                         className={`rounded-xl py-2 cursor-pointer font-semibold text-xs ${(u.admin_tier ?? 'owner') === t.id ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-foreground'}`}
@@ -232,18 +216,6 @@ export function UsersTab() {
                                                         {t.label}
                                                     </DropdownMenuItem>
                                                 ))}
-                                                <DropdownMenuSeparator className="bg-muted/30" />
-                                                <DropdownMenuLabel className="text-[9px] font-black text-muted-foreground uppercase tracking-wider px-3 py-1">Change Role</DropdownMenuLabel>
-                                                {['SUPER_ADMIN', 'OWNER', 'MANAGER', 'STAFF'].map((roleOpt) => (
-                                                    <DropdownMenuItem 
-                                                        key={roleOpt} 
-                                                        className={`rounded-xl py-2 cursor-pointer font-semibold text-xs ${u.role === roleOpt ? 'bg-indigo-50 text-indigo-700 font-bold' : 'text-foreground'}`}
-                                                        onClick={() => updateRoleMutation.mutate({ id: u.id, role: roleOpt })}
-                                                    >
-                                                        {roleOpt === 'SUPER_ADMIN' ? 'Super Admin' : roleOpt === 'OWNER' ? 'Owner' : roleOpt === 'MANAGER' ? 'Manager' : 'Staff'}
-                                                    </DropdownMenuItem>
-                                                ))}
-                                                
                                                 <DropdownMenuSeparator className="bg-muted/30" />
                                                 
                                                 <DropdownMenuItem 
@@ -276,7 +248,7 @@ export function UsersTab() {
                                                     <span className="font-bold">Delete Account</span>
                                                 </DropdownMenuItem>
                                             </DropdownMenuContent>
-                                        </DropdownMenu>
+                                        </DropdownMenu>}
                                     </div>
                                 </div>
                                 <div className="space-y-1">

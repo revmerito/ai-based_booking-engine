@@ -20,6 +20,10 @@ import { DASHBOARD_SECTIONS, DEFAULT_ROLE_PERMISSIONS } from '@/core/lib/rolePer
 import { DASHBOARD_LOGIN_URL, generatePassword, loginDetailsText } from '@/superadmin/components/loginCredentials';
 import { toast } from 'sonner';
 import { cn } from '@/core/lib/utils';
+import { useAccess } from '@/superadmin/access';
+import { TicketList } from '@/superadmin/components/TicketsPage';
+import { KycPanel } from '@/superadmin/components/OnboardingPage';
+import { ActivityPage } from '@/superadmin/components/ActivityPage';
 import { HotelPlanPanel, HotelModuleLocks, HotelPropertyType } from '@/superadmin/components/HotelPlanPanel';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
@@ -29,6 +33,9 @@ interface HotelWorkspaceProps {
     users: any[];
     onImpersonate: () => void;
     isImpersonating: boolean;
+    /** Open tab, from the address. */
+    tab?: string;
+    onTab: (tab: string) => void;
 }
 
 // All Staybooker feature flags with labels and descriptions
@@ -57,8 +64,25 @@ const AI_DEFAULT_MODELS: Record<string, string> = {
 // model's own output limit makes the provider reject every chat request.
 const AI_MAX_TOKENS_LIMIT = 8192;
 
-export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImpersonating }: HotelWorkspaceProps) => {
+export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImpersonating, tab, onTab }: HotelWorkspaceProps) => {
     const qc = useQueryClient();
+    const { can } = useAccess();
+    const canFeatures = can('superadmin.hotels.features');
+    const canKeys = can('superadmin.secrets.write');
+    const canRazorpay = can('superadmin.payments.write');
+    const canUsers = can('superadmin.users.write');
+    const tabs = [
+        { id: 'features', label: 'Features', show: true },
+        { id: 'plan', label: 'Plan & Billing', show: can('superadmin.subscriptions.read') },
+        { id: 'integrations', label: 'Integrations', show: canKeys || canRazorpay },
+        { id: 'permissions', label: 'Permissions', show: canFeatures },
+        { id: 'users', label: 'Users', show: can('superadmin.users.read') },
+        { id: 'kyc', label: 'KYC', show: can('superadmin.kyc.read') },
+        { id: 'tickets', label: 'Tickets', show: can('superadmin.tickets.read') },
+        { id: 'activity', label: 'Activity', show: can('superadmin.activity.read') },
+        { id: 'danger', label: 'Danger Zone', show: can('superadmin.hotels.write') },
+    ].filter(t => t.show);
+    const openTab = tabs.some(t => t.id === tab) ? tab : 'features';
 
     // Integrations State
     const [whatsappApiKey, setWhatsappApiKey] = useState(hotel.settings?.whatsapp_api_key || '');
@@ -132,11 +156,11 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
     });
 
     const handleSaveIntegrations = (): Promise<unknown> | undefined => {
-        if (!aiModel.trim() && (aiApiKey.trim() || hotel.ai_api_key_set)) {
+        if (canKeys && !aiModel.trim() && (aiApiKey.trim() || hotel.ai_api_key_set)) {
             toast.error('Choose the AI model for this hotel (exact model ID from the provider).');
             return;
         }
-        if (aiMaxTokensInvalid) {
+        if (canKeys && aiMaxTokensInvalid) {
             toast.error(`Max Tokens must be a whole number between 64 and ${AI_MAX_TOKENS_LIMIT}.`);
             return;
         }
@@ -150,18 +174,24 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
         const secret = (val: string) => (val && val.trim() ? val.trim() : KEEP);
 
         const payload: any = {
-            ai_provider: aiProvider,
-            ai_api_key: secret(aiApiKey),
-            ai_model: aiModel,
-            ai_base_url: aiBaseUrl || null,
-            ai_max_tokens: aiMaxTokensNum,
+            ...(canKeys && {
+                ai_provider: aiProvider,
+                ai_api_key: secret(aiApiKey),
+                ai_model: aiModel,
+                ai_base_url: aiBaseUrl || null,
+                ai_max_tokens: aiMaxTokensNum,
+            }),
             settings: {
-                whatsapp_phone_number_id: whatsappPhoneNumberId || null,
-                whatsapp_business_account_id: whatsappBusinessAccountId || null,
-                whatsapp_api_key: secret(whatsappApiKey),
-                razorpay_key_id: razorpayKeyId || null,
-                razorpay_key_secret: secret(razorpayKeySecret),
-                razorpay_webhook_secret: secret(razorpayWebhookSecret),
+                ...(canKeys && {
+                    whatsapp_phone_number_id: whatsappPhoneNumberId || null,
+                    whatsapp_business_account_id: whatsappBusinessAccountId || null,
+                    whatsapp_api_key: secret(whatsappApiKey),
+                }),
+                ...(canRazorpay && {
+                    razorpay_key_id: razorpayKeyId || null,
+                    razorpay_key_secret: secret(razorpayKeySecret),
+                    razorpay_webhook_secret: secret(razorpayWebhookSecret),
+                }),
             }
         };
         return updateIntegrationMutation.mutateAsync(payload);
@@ -350,13 +380,13 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                     </Badge>
                 </div>
 
-                <Button
+                {can('superadmin.hotels.impersonate') && <Button
                     className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl h-9 gap-2 font-bold text-sm"
                     onClick={onImpersonate}
                     disabled={isImpersonating}
                 >
                     <UserCheck className="w-4 h-4" /> Login as Owner
-                </Button>
+                </Button>}
             </div>
 
             {/* Quick stats row */}
@@ -383,14 +413,11 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
             )}
 
             {/* Main tabs */}
-            <Tabs defaultValue="features" className="space-y-5">
+            <Tabs value={openTab} onValueChange={onTab} className="space-y-5">
                 <TabsList className="rounded-xl bg-muted/50 p-1 flex-wrap h-auto gap-1">
-                    <TabsTrigger value="features" className="rounded-lg text-xs font-bold">Features</TabsTrigger>
-                    <TabsTrigger value="plan" className="rounded-lg text-xs font-bold">Plan & Billing</TabsTrigger>
-                    <TabsTrigger value="integrations" className="rounded-lg text-xs font-bold">Integrations</TabsTrigger>
-                    <TabsTrigger value="permissions" className="rounded-lg text-xs font-bold">Permissions</TabsTrigger>
-                    <TabsTrigger value="users" className="rounded-lg text-xs font-bold">Users</TabsTrigger>
-                    <TabsTrigger value="danger" className="rounded-lg text-xs font-bold text-red-600 data-[state=active]:bg-red-600 data-[state=active]:text-white">Danger Zone</TabsTrigger>
+                    {tabs.map(t => (
+                        <TabsTrigger key={t.id} value={t.id} className={cn('rounded-lg text-xs font-bold', t.id === 'danger' && 'text-red-600 data-[state=active]:bg-red-600 data-[state=active]:text-white')}>{t.label}</TabsTrigger>
+                    ))}
                 </TabsList>
 
                 {/* ── PLAN & BILLING ── */}
@@ -424,7 +451,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                     <Switch
                                         checked={isOn}
                                         onCheckedChange={(val) => toggleFeatureMutation.mutate({ flag: f.id, value: val })}
-                                        disabled={toggleFeatureMutation.isPending && toggleFeatureMutation.variables?.flag === f.id}
+                                        disabled={!canFeatures || toggleFeatureMutation.isPending && toggleFeatureMutation.variables?.flag === f.id}
                                     />
                                 </div>
                             );
@@ -434,7 +461,9 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                     <div className="mt-4"><HotelModuleLocks hotel={hotel} /></div>
                 </TabsContent>
 
-                {/* ── INTEGRATIONS ── */}
+                <TabsContent value="kyc" className="mt-0"><KycPanel hotelId={hotel.id} /></TabsContent>
+                <TabsContent value="tickets" className="mt-0"><TicketList hotels={[hotel]} hotelId={hotel.id} /></TabsContent>
+                <TabsContent value="activity" className="mt-0"><ActivityPage hotelId={hotel.id} /></TabsContent>
 
                 {/* ── PERMISSIONS ── */}
                 <TabsContent value="permissions" className="mt-0">
@@ -502,13 +531,13 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                     <div className="border border-border rounded-2xl bg-background overflow-hidden">
                         <div className="p-4 border-b border-border flex items-center justify-between">
                             <h3 className="text-sm font-black text-foreground">Hotel Users ({hotelUsers.length})</h3>
-                            <Button
+                            {canUsers && <Button
                                 size="sm"
                                 className="rounded-xl bg-indigo-600 hover:bg-indigo-750 text-white font-bold h-8 px-4"
                                 onClick={() => setIsAddUserOpen(true)}
                             >
                                 Add Employee
-                            </Button>
+                            </Button>}
                         </div>
                         {hotelUsers.length === 0 ? (
                             <div className="py-12 text-center text-muted-foreground">
@@ -541,7 +570,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                                 <span className="text-xs">{u.is_active ? 'Active' : 'Inactive'}</span>
                                             </td>
                                             <td className="py-3 pr-4 text-right whitespace-nowrap">
-                                                <Button
+                                                {canUsers && <><Button
                                                     variant="ghost"
                                                     size="sm"
                                                     className="h-7 px-2 text-xs font-semibold mr-1"
@@ -557,7 +586,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                                     disabled={deleteUserMutation.isPending}
                                                 >
                                                     <Trash2 className="w-3.5 h-3.5" />
-                                                </Button>
+                                                </Button></>}
                                             </td>
                                         </tr>
                                     ))}
@@ -711,7 +740,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
 
                 {/* ── INTEGRATIONS ── */}
                 <TabsContent value="integrations" className="mt-0 space-y-6">
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    {canKeys && <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                         {/* WhatsApp Meta Integration */}
                         <div className="border border-border rounded-2xl p-6 bg-background space-y-4">
                             <div className="flex items-center gap-2 pb-2 border-b border-border">
@@ -877,10 +906,10 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                 </div>
                             </div>
                         </div>
-                    </div>
+                    </div>}
 
-                    {/* Razorpay Payment Gateway */}
-                    <div className="border border-border rounded-2xl p-6 bg-background space-y-4 max-w-xl">
+                    {/* Razorpay: only finance and the owner decide where money goes */}
+                    {canRazorpay && <div className="border border-border rounded-2xl p-6 bg-background space-y-4 max-w-xl">
                         <div className="flex items-center gap-2 pb-2 border-b border-border">
                             <CreditCard className="w-5 h-5 text-emerald-600" />
                             <h3 className="text-sm font-black text-foreground">Razorpay Payment Gateway</h3>
@@ -926,7 +955,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                 <p className="text-[10px] text-muted-foreground">Used to verify incoming payment webhooks for this hotel. Never reuse the Key Secret here.</p>
                             </div>
                         </div>
-                    </div>
+                    </div>}
 
                     <div className="flex justify-end gap-3 pt-4 border-t border-border">
                         <Button
@@ -1011,7 +1040,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                         </div>
 
                         {/* Delete */}
-                        <div className="flex items-center justify-between p-4 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 rounded-xl">
+                        {can('superadmin.hotels.delete') && <div className="flex items-center justify-between p-4 bg-red-50 dark:bg-red-950/20 border border-red-200 dark:border-red-900 rounded-xl">
                             <div>
                                 <p className="font-bold text-sm text-red-700 dark:text-red-400">Delete Property Permanently</p>
                                 <p className="text-xs text-red-600/70 dark:text-red-500/70 mt-0.5">
@@ -1031,7 +1060,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                             >
                                 <Trash2 className="w-3.5 h-3.5" /> Delete
                             </Button>
-                        </div>
+                        </div>}
                     </div>
                 </TabsContent>
             </Tabs>

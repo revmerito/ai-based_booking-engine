@@ -11,9 +11,13 @@ from app.superadmin.subscriptions.subscription import Subscription
 
 router = APIRouter(prefix="/admin", tags=["Super Admin"])
 
-def check_admin_access(current_user: CurrentUser) -> User:
+async def check_admin_access(current_user: CurrentUser, session: DbSession) -> User:
     if current_user.role != UserRole.SUPER_ADMIN:
         raise HTTPException(status_code=403, detail="Super Admin access required")
+    # Limited Staybooker roles work through superadmin-go, which checks each action.
+    from app.superadmin.hotels.hotels import get_effective_permissions
+    if not (await get_effective_permissions(current_user, session))["is_owner"]:
+        raise HTTPException(status_code=403, detail="Your admin role does not permit this action")
     return current_user
 
 class SubscriptionCreate(BaseModel):

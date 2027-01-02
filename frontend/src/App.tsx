@@ -136,10 +136,11 @@ const App = () => {
                   <Route path="/">
                     {/* Only login is allowed on superadmin subdomain — no public signup */}
                     <Route path="login" element={<LoginPage />} />
-                    <Route index element={<Navigate to="/overview" replace />} />
-                    <Route path=":section" element={<SuperAdminDashboard />} />
+                    <Route index element={<Navigate to="/hotels" replace />} />
+                    {/* /hotels/<hotel>/<tab>, /tickets/<number>: every screen has its own address */}
+                    <Route path=":section/:item?/:tab?" element={<SuperAdminDashboard />} />
                     {/* Everything else (including /signup) redirects to superadmin panel */}
-                    <Route path="*" element={<Navigate to="/overview" replace />} />
+                    <Route path="*" element={<Navigate to="/hotels" replace />} />
                   </Route>
                 ) : (
                   <>
