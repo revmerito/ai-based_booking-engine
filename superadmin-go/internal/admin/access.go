@@ -70,11 +70,9 @@ func (s *Server) authenticate(ctx context.Context, r *http.Request, gate gateKin
 		return nil, errf(http.StatusForbidden, "Hotel is deactivated")
 	}
 	a := &adminUser{ID: str(u, "id"), Email: str(u, "email"), Name: str(u, "name")}
-	effective := strings.ToLower(strings.TrimSpace(claims.Email))
-	if effective == "" {
-		effective = strings.ToLower(strings.TrimSpace(a.Email))
-	}
-	a.IsMaster = s.cfg.MasterAdminEmails[effective] || s.cfg.MasterAdminEmails[strings.ToLower(strings.TrimSpace(a.Email))]
+	// Our own user row decides, never the token's email: a person can change the
+	// address on their login, and must not become a master admin by it.
+	a.IsMaster = s.isMaster(a.Email)
 	// MASTER_ADMIN_EMAILS are treated as SUPER_ADMIN (Python auto-promotes them on login).
 	if strings.ToUpper(str(u, "role")) != "SUPER_ADMIN" && !a.IsMaster {
 		if gate == adminOnly {
@@ -91,7 +89,7 @@ func (s *Server) authenticate(ctx context.Context, r *http.Request, gate gateKin
 	return a, nil
 }
 
-// loadPermissions resolves the sub-role. No (active) SuperAdminRole row means
+// loadPermissions resolves the sub-role. No SuperAdminRole row means
 // founder/owner access, exactly as in get_effective_permissions().
 func (s *Server) loadPermissions(ctx context.Context, a *adminUser) error {
 	if a.IsMaster { // founders always keep full access
@@ -102,12 +100,15 @@ func (s *Server) loadPermissions(ctx context.Context, a *adminUser) error {
 	if err != nil {
 		return err
 	}
-	if role == nil || !boolean(role, "is_active", false) {
+	if role == nil {
 		a.Tier, a.Permissions, a.IsOwner = "owner", []string{"*"}, true
 		return nil
 	}
 	a.Tier = str(role, "tier")
 	a.Permissions = []string{}
+	if !boolean(role, "is_active", false) { // a switched-off role must not turn into full access
+		return nil
+	}
 	if list, ok := role["permissions"].([]any); ok {
 		for _, p := range list {
 			if v, ok := p.(string); ok {

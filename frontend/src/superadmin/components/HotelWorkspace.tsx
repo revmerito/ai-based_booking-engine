@@ -9,7 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { motion } from 'framer-motion';
 import {
     ArrowLeft, UserCheck, Building2, Calendar, CreditCard,
-    Zap, BrainCircuit, Shield, Globe, Image, LayoutTemplate,
+    BrainCircuit, Shield, Globe, Image, LayoutTemplate,
     BarChart3, MessageSquare, XCircle, ShieldCheck, Trash2,
     AlertTriangle, Download, Users, RefreshCw, ServerCrash,
     CheckCircle2, Clock, Activity
@@ -64,20 +64,12 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
     const [whatsappApiKey, setWhatsappApiKey] = useState(hotel.settings?.whatsapp_api_key || '');
     const [whatsappPhoneNumberId, setWhatsappPhoneNumberId] = useState(hotel.settings?.whatsapp_phone_number_id || '');
     const [whatsappBusinessAccountId, setWhatsappBusinessAccountId] = useState(hotel.settings?.whatsapp_business_account_id || '');
-    const [brevoApiKey, setBrevoApiKey] = useState(hotel.settings?.brevo_api_key || '');
 
     // Razorpay State — each hotel settles into its own Razorpay account, so
     // key_id/key_secret/webhook_secret are all per-hotel (no platform fallback).
     const [razorpayKeyId, setRazorpayKeyId] = useState(hotel.settings?.razorpay_key_id || '');
     const [razorpayKeySecret, setRazorpayKeySecret] = useState('');
     const [razorpayWebhookSecret, setRazorpayWebhookSecret] = useState('');
-
-    // SMTP State
-    const [smtpHost, setSmtpHost] = useState(hotel.settings?.smtp_host || '');
-    const [smtpPort, setSmtpPort] = useState(hotel.settings?.smtp_port || '');
-    const [smtpUsername, setSmtpUsername] = useState(hotel.settings?.smtp_username || '');
-    const [smtpPassword, setSmtpPassword] = useState(hotel.settings?.smtp_password || '');
-    const [smtpFromEmail, setSmtpFromEmail] = useState(hotel.settings?.smtp_from_email || '');
 
     const [aiProvider, setAiProvider] = useState(hotel.ai_provider || 'groq');
     const [aiApiKey, setAiApiKey] = useState(hotel.ai_api_key || '');
@@ -99,15 +91,9 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
         setWhatsappApiKey(hotel.settings?.whatsapp_api_key || '');
         setWhatsappPhoneNumberId(hotel.settings?.whatsapp_phone_number_id || '');
         setWhatsappBusinessAccountId(hotel.settings?.whatsapp_business_account_id || '');
-        setBrevoApiKey(hotel.settings?.brevo_api_key || '');
         setRazorpayKeyId(hotel.settings?.razorpay_key_id || '');
         setRazorpayKeySecret('');
         setRazorpayWebhookSecret('');
-        setSmtpHost(hotel.settings?.smtp_host || '');
-        setSmtpPort(hotel.settings?.smtp_port || '');
-        setSmtpUsername(hotel.settings?.smtp_username || '');
-        setSmtpPassword(hotel.settings?.smtp_password || '');
-        setSmtpFromEmail(hotel.settings?.smtp_from_email || '');
         setAiProvider(hotel.ai_provider || 'groq');
         setAiApiKey(hotel.ai_api_key || '');
         setAiModel(hotel.ai_model || '');
@@ -159,7 +145,7 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
         // control in this form. Send the KEEP sentinel for any blank secret so the
         // backend leaves the stored Vault/secret untouched; only overwrite when the
         // admin types a new value. This makes it impossible to accidentally blank a
-        // configured SMTP password / Brevo key by opening the tab and re-saving.
+        // configured key by opening the tab and re-saving.
         const KEEP = '__KEEP__';
         const secret = (val: string) => (val && val.trim() ? val.trim() : KEEP);
 
@@ -173,15 +159,9 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                 whatsapp_phone_number_id: whatsappPhoneNumberId || null,
                 whatsapp_business_account_id: whatsappBusinessAccountId || null,
                 whatsapp_api_key: secret(whatsappApiKey),
-                brevo_api_key: secret(brevoApiKey),
                 razorpay_key_id: razorpayKeyId || null,
                 razorpay_key_secret: secret(razorpayKeySecret),
                 razorpay_webhook_secret: secret(razorpayWebhookSecret),
-                smtp_host: smtpHost || null,
-                smtp_port: smtpPort ? Number(smtpPort) : null,
-                smtp_username: smtpUsername || null,
-                smtp_password: secret(smtpPassword),
-                smtp_from_email: smtpFromEmail || null,
             }
         };
         return updateIntegrationMutation.mutateAsync(payload);
@@ -944,83 +924,6 @@ export const HotelWorkspace = ({ hotel, onBack, users, onImpersonate, isImperson
                                     className="h-10 rounded-xl"
                                 />
                                 <p className="text-[10px] text-muted-foreground">Used to verify incoming payment webhooks for this hotel. Never reuse the Key Secret here.</p>
-                            </div>
-                        </div>
-                    </div>
-
-                    {/* Email Service Integration */}
-                    <div className="border border-border rounded-2xl p-6 bg-background space-y-4 max-w-xl">
-                        <div className="flex items-center gap-2 pb-2 border-b border-border">
-                            <Zap className="w-5 h-5 text-amber-500" />
-                            <h3 className="text-sm font-black text-foreground">Email Service (Brevo) Configuration</h3>
-                        </div>
-                        <div className="space-y-4">
-                            <div className="space-y-1">
-                                <div className="flex items-center justify-between gap-2">
-                                    <Label className="text-xs font-bold">Brevo API Key (Overrides platform key)</Label>
-                                    <SecretStatus isSet={!!hotel.brevo_api_key_set} hint={hotel.settings?.brevo_api_key_hint} />
-                                </div>
-                                <Input
-                                    type="password"
-                                    placeholder={hotel.brevo_api_key_set ? '•••••• Configured — leave blank to keep' : 'xkeysib-...'}
-                                    value={brevoApiKey}
-                                    onChange={(e) => setBrevoApiKey(e.target.value)}
-                                    className="h-10 rounded-xl"
-                                />
-                                <p className="text-[10px] text-muted-foreground">Stored securely as `brevo_api_key` in hotel settings. Leave empty to use platform default key.</p>
-                            </div>
-                        </div>
-
-                        <div className="space-y-4 pt-4 border-t">
-                            <div>
-                                <h3 className="text-sm font-black text-foreground">Custom SMTP Configuration</h3>
-                                <p className="text-xs text-muted-foreground">Configure custom SMTP instead of Brevo. If both are set, SMTP takes precedence.</p>
-                            </div>
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="space-y-2">
-                                    <Label className="text-xs font-bold">SMTP Host</Label>
-                                    <Input
-                                        placeholder="e.g. smtp.gmail.com"
-                                        value={smtpHost}
-                                        onChange={(e) => setSmtpHost(e.target.value)}
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="text-xs font-bold">SMTP Port</Label>
-                                    <Input
-                                        placeholder="e.g. 587"
-                                        value={smtpPort}
-                                        onChange={(e) => setSmtpPort(e.target.value)}
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <Label className="text-xs font-bold">SMTP Username</Label>
-                                    <Input
-                                        placeholder="Username"
-                                        value={smtpUsername}
-                                        onChange={(e) => setSmtpUsername(e.target.value)}
-                                    />
-                                </div>
-                                <div className="space-y-2">
-                                    <div className="flex items-center justify-between gap-2">
-                                        <Label className="text-xs font-bold">SMTP Password</Label>
-                                        <SecretStatus isSet={!!hotel.settings?.has_smtp_password} hint={hotel.settings?.smtp_password_hint} />
-                                    </div>
-                                    <Input
-                                        type="password"
-                                        placeholder={hotel.settings?.has_smtp_password ? '•••••• Configured — leave blank to keep' : 'Password'}
-                                        value={smtpPassword}
-                                        onChange={(e) => setSmtpPassword(e.target.value)}
-                                    />
-                                </div>
-                                <div className="space-y-2 col-span-2">
-                                    <Label className="text-xs font-bold">SMTP From Email</Label>
-                                    <Input
-                                        placeholder="e.g. reservations@hotel.com"
-                                        value={smtpFromEmail}
-                                        onChange={(e) => setSmtpFromEmail(e.target.value)}
-                                    />
-                                </div>
                             </div>
                         </div>
                     </div>

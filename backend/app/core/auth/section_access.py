@@ -7,7 +7,7 @@ mirror frontend/src/core/lib/rolePermissions.ts.
 """
 DEFAULT_ROLE_SECTIONS = {
     "MANAGER": (
-        "/dashboard", "/analytics", "/reports", "/rooms", "/rates", "/rate-shopper", "/availability",
+        "/dashboard", "/analytics", "/reports", "/rooms", "/rates", "/availability",
         "/bookings", "/taxes", "/guests", "/payments", "/reviews", "/loyalty", "/addons",
         "/revenue/pricing", "/revenue/recovery", "/settings",
     ),

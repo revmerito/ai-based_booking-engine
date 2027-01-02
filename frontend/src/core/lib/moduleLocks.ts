@@ -4,7 +4,6 @@
 export const LOCKABLE_MODULES = [
   { path: '/analytics', label: 'Analytics' },
   { path: '/reports', label: 'BI Report' },
-  { path: '/rate-shopper', label: 'Rate Shopper' },
   { path: '/reviews', label: 'Google Reviews' },
   { path: '/channel-settings', label: 'Channel Manager' },
   { path: '/loyalty', label: 'Loyalty & Upsells' },

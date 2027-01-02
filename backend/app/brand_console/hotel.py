@@ -67,18 +67,14 @@ class HotelSettings(SQLModel):
     multi_room_cart: bool = True
     featured_room_type_id: Optional[str] = None
 
-    # SMTP Configuration
-    smtp_host: Optional[str] = None
-    smtp_port: Optional[int] = None
-    smtp_username: Optional[str] = None
-    smtp_password: Optional[str] = None
-    smtp_from_email: Optional[str] = None
-
     # Custom Email Notification Configuration
     email_sender_name: Optional[str] = None
-    email_sender_address: Optional[str] = None
     email_cc_list: Optional[str] = None
     email_signature: Optional[str] = None
+    email_reply_to: Optional[str] = None
+    # The hotel's own words at the top of the designed booking emails.
+    email_message_confirmed: Optional[str] = None
+    email_message_cancelled: Optional[str] = None
 
     # WhatsApp Configuration
     whatsapp_api_key: Optional[str] = None

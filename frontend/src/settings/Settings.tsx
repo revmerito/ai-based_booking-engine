@@ -32,6 +32,7 @@ import { VideoUploader, MediaVideo } from '@/components/common/VideoUploader';
 import { GeneralTab } from './components/GeneralTab';
 import { BrandingTab } from './components/BrandingTab';
 import { EmailTab } from './components/EmailTab';
+import { CcEmailsField, badEmails } from './components/CcEmailsField';
 import { PoliciesTab } from './components/PoliciesTab';
 import { TeamList } from './components/TeamList';
 import { PageShell } from '@/components/layout/PageShell';
@@ -88,11 +89,11 @@ export function SettingsPage() {
       gst_number: hotel?.settings?.gst_number || '',
       multi_room_cart: hotel?.settings?.multi_room_cart !== false,
       featured_room_type_id: hotel?.settings?.featured_room_type_id || '',
-      smtp_from_email: hotel?.settings?.smtp_from_email || '',
       email_sender_name: hotel?.settings?.email_sender_name || '',
-      email_sender_address: hotel?.settings?.email_sender_address || '',
       email_reply_to: hotel?.settings?.email_reply_to || '',
       email_cc_list: hotel?.settings?.email_cc_list || '',
+      email_message_confirmed: hotel?.settings?.email_message_confirmed || '',
+      email_message_cancelled: hotel?.settings?.email_message_cancelled || '',
       email_signature: hotel?.settings?.email_signature || '',
       // Templates must be hydrated from the saved hotel settings, otherwise the
       // editor shows blank on reload even though the values are persisted.
@@ -128,9 +129,13 @@ export function SettingsPage() {
 
   const handleSave = async () => {
     const color = formData.settings.primary_color;
+    const wrongCc = badEmails(formData.settings.email_cc_list);
+    const replyTo = formData.settings.email_reply_to.trim();
     const problem = !formData.name.trim() ? 'Hotel name cannot be empty.'
       : !formData.slug.trim() ? 'Custom booking link cannot be empty.'
       : !/^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(color) ? 'Primary color must look like #1a2b3c.'
+      : wrongCc.length ? `This CC email is not correct: ${wrongCc[0]}`
+      : badEmails(replyTo).length || /[,;\s]/.test(replyTo) ? 'Reply-To must be one correct email address.'
       : null;
     if (problem) {
       toast({ variant: 'destructive', title: 'Not saved', description: problem });
@@ -301,6 +306,7 @@ export function SettingsPage() {
                       />
                     </div>
                   ))}
+                  <CcEmailsField formData={formData} handleUpdate={handleUpdate} />
                   <div className="flex justify-end mt-4">
                     <Button onClick={handleSave} disabled={isSaving} className="gap-2">
                       {isSaving ? <Loader2 className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}

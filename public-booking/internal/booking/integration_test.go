@@ -409,9 +409,24 @@ func TestPostgresBookingAndPayment(t *testing.T) {
 			t.Fatal("notification retry was not saved", e)
 		}
 	})
+	t.Run("email preview shows the unsaved text and no saved settings", func(t *testing.T) {
+		preview, e := s.EmailPreview(ctx, "test-hotel", EmailPreviewRequest{Message: "Namaste {GUEST_NAME}", Signature: "Team {HOTEL_NAME}"})
+		if e != nil {
+			t.Fatal(e)
+		}
+		page := str(preview, "html", "")
+		if !strings.Contains(page, "Namaste Sample Guest") || !strings.Contains(page, "Team Test hotel") || !strings.Contains(page, "Deluxe") || strings.Contains(page, "secret") {
+			t.Fatalf("unexpected preview: %s", page)
+		}
+		if _, e = s.EmailPreview(ctx, "test-hotel", EmailPreviewRequest{Event: "booking_expired"}); e == nil {
+			t.Fatal("unknown preview was accepted")
+		}
+	})
 	t.Run("successful recipient survives another recipient failure", func(t *testing.T) {
 		// Isolate a single due event so earlier deferred deliveries cannot mask it.
-		if _, e := s.pool.Exec(ctx, `UPDATE public_booking_outbox SET next_attempt_at=now()+interval '1 hour' WHERE delivered_at IS NULL; UPDATE hotels SET contact='{"email":"staff@example.com"}',settings=settings||'{"brevo_api_key":"fixture-mail-key","email_sender_address":"sender@example.com"}'::jsonb WHERE id='hotel'`); e != nil {
+		t.Setenv("BREVO_API_KEY", "fixture-mail-key")
+		t.Setenv("BREVO_SENDER_EMAIL", "sender@example.com")
+		if _, e := s.pool.Exec(ctx, `UPDATE public_booking_outbox SET next_attempt_at=now()+interval '1 hour' WHERE delivered_at IS NULL; UPDATE hotels SET contact='{"email":"staff@example.com"}',settings=settings||'{"email_cc_list":"not an address"}'::jsonb WHERE id='hotel'`); e != nil {
 			t.Fatal(e)
 		}
 		var eventID int64

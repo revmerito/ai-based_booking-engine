@@ -202,8 +202,7 @@ async def test_email_connection(
     if "@" not in test_email or len(test_email) > 254:
         raise HTTPException(status_code=400, detail="Invalid test email address")
 
-    # SECURITY: Never use client-supplied SMTP settings directly — that allows
-    # open relay and SSRF. Load the hotel's own stored settings from the DB.
+    # SECURITY: Never use client-supplied settings directly. Load the hotel's own stored settings from the DB.
     hotel = (await session.execute(
         select(Hotel).where(Hotel.id == hotel_id)
     )).scalar_one_or_none()
@@ -216,20 +215,25 @@ async def test_email_connection(
     try:
         from app.services.email_service import EmailService
         email_svc = EmailService()
-        html_content = "<html><body><h2>Test Connection Successful!</h2><p>Your email settings are working correctly.</p></body></html>"
+        # Show the hotel the email its guests really get, with a made-up booking.
+        from app.bookings.booking_email import sample_booking_email
+        sample = await sample_booking_email(hotel.slug, hotel_settings) or {
+            "subject": "Test email from Staybooker",
+            "html": "<html><body><h2>Test email</h2><p>Your email settings are working correctly.</p></body></html>",
+        }
         success = await email_svc._dispatch_hotel_email(
-            hotel_settings=hotel_settings,
+            hotel_settings={**hotel_settings, "email_sender_name": hotel_settings.get("email_sender_name") or hotel.name},
             to_emails=[test_email],
-            subject="Test Email Connection - StayBooker",
-            html_content=html_content,
+            subject="[Test] " + sample["subject"],
+            html_content=sample["html"],
         )
         if success:
             return {"status": "success", "message": "Test email sent successfully"}
-        raise HTTPException(status_code=400, detail="Failed to send test email. Check your SMTP credentials.")
+        raise HTTPException(status_code=400, detail="The test email could not be sent. Please try again or contact Staybooker.")
     except HTTPException:
         raise
     except Exception:
         logger.exception("test-email-connection failed for hotel %s", hotel_id)
-        raise HTTPException(status_code=500, detail="Email test failed. Check your SMTP settings.")
+        raise HTTPException(status_code=500, detail="The test email could not be sent. Please try again or contact Staybooker.")
 
 

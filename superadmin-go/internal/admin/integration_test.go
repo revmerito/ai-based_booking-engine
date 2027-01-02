@@ -289,6 +289,14 @@ func TestAuthorization(t *testing.T) {
 	if code != 200 || access["is_owner"] != true || len(access["allowed_tabs"].([]any)) != 19 {
 		t.Fatalf("owner access %d %v", code, access)
 	}
+	// Changing the address on a login must not turn it into a master admin.
+	if code, _, _ = f.do("GET", "/api/v1/superadmin/hotels", f.token("sub-owner", "founder@staybooker.ai"), nil); code != 403 {
+		t.Fatalf("hotel owner with a master email in the token got %d", code)
+	}
+	f.exec(`UPDATE super_admin_roles SET is_active=false WHERE user_id='viewer'`)
+	if code, _, _ = f.do("GET", "/api/v1/superadmin/hotels", viewer, nil); code != 403 {
+		t.Fatalf("switched-off role got %d", code)
+	}
 	if _, err := f.db.Exec(context.Background(), `UPDATE users SET is_active=false WHERE id='viewer'`); err != nil {
 		t.Fatal(err)
 	}

@@ -71,8 +71,10 @@ async def get_effective_permissions(user: User, session) -> dict:
         select(SuperAdminRole).where(SuperAdminRole.user_id == user.id)
     )).scalar_one_or_none()
 
-    if not role or not role.is_active:
+    if not role:
         return {"tier": "owner", "permissions": ["*"], "is_owner": True}
+    if not role.is_active:  # a switched-off role must not turn into full access
+        return {"tier": role.role_tier, "permissions": [], "is_owner": False}
 
     perms = role.permissions or []
     is_owner = role.role_tier == "owner" or "*" in perms
