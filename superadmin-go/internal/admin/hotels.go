@@ -20,8 +20,8 @@ import (
 
 // defaultRolePermissions mirrors frontend/src/core/lib/rolePermissions.ts.
 var defaultRolePermissions = map[string][]string{
-	"OWNER":   {"/dashboard", "/analytics", "/reports", "/agent", "/rooms", "/rates", "/rate-shopper", "/availability", "/bookings", "/taxes", "/guests", "/payments", "/reviews", "/channel-settings", "/loyalty", "/addons", "/revenue/pricing", "/revenue/recovery", "/integration", "/settings"},
-	"MANAGER": {"/dashboard", "/analytics", "/reports", "/rooms", "/rates", "/rate-shopper", "/availability", "/bookings", "/taxes", "/guests", "/payments", "/reviews", "/loyalty", "/addons", "/revenue/pricing", "/revenue/recovery", "/settings"},
+	"OWNER":   {"/dashboard", "/analytics", "/reports", "/agent", "/rooms", "/rates", "/availability", "/bookings", "/taxes", "/guests", "/payments", "/reviews", "/channel-settings", "/loyalty", "/addons", "/revenue/pricing", "/revenue/recovery", "/integration", "/settings"},
+	"MANAGER": {"/dashboard", "/analytics", "/reports", "/rooms", "/rates", "/availability", "/bookings", "/taxes", "/guests", "/payments", "/reviews", "/loyalty", "/addons", "/revenue/pricing", "/revenue/recovery", "/settings"},
 	"STAFF":   {"/availability", "/bookings", "/guests"},
 }
 
