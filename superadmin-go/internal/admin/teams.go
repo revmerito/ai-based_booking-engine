@@ -475,12 +475,13 @@ func (s *Server) financeReport(_ http.ResponseWriter, r *request) (any, error) {
 	}
 	const india = 330 * time.Minute // stored times are UTC
 	from, to := start.Add(-india), start.AddDate(0, 1, 0).Add(-india)
+	// A payment that came in after the booking closed is owed back in full and has no refund_amount.
 	rows, err := many(r.Context(), s.db, `SELECT jsonb_build_object('id',h.id,'name',h.name,'slug',h.slug,'currency',COALESCE(h.settings->>'currency','INR'),
   'test_mode',COALESCE(h.settings->>'razorpay_key_id','') LIKE 'rzp_test%','payments',p.n,'collected',p.total,'refunds_due',b.due,
   'plan',s.plan_name,'plan_amount',s.amount,'plan_status',s.status,'plan_payment',s.payment_status,'plan_end',s.end_date)
 FROM hotels h
 CROSS JOIN LATERAL (SELECT count(*) n,COALESCE(sum(amount),0) total FROM payments WHERE hotel_id=h.id AND transaction_id IS NOT NULL AND lower(status::text)='completed' AND created_at>=$1 AND created_at<$2) p
-CROSS JOIN LATERAL (SELECT COALESCE(sum(refund_amount),0) due FROM bookings WHERE hotel_id=h.id AND lower(refund_status)='pending') b
+CROSS JOIN LATERAL (SELECT COALESCE(sum(COALESCE(NULLIF(refund_amount,0),paid_amount)),0) due FROM bookings WHERE hotel_id=h.id AND lower(refund_status)='pending') b
 LEFT JOIN LATERAL (SELECT * FROM subscriptions WHERE hotel_id=h.id ORDER BY created_at DESC LIMIT 1) s ON true
 ORDER BY p.total DESC,h.name`, from, to)
 	if err != nil {

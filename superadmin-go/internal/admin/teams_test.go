@@ -181,9 +181,10 @@ func TestKYCNeedsASecondPersonAndLeadsAndFinance(t *testing.T) {
 
 	f.exec(`INSERT INTO payments(id,hotel_id,amount,status,transaction_id,created_at) VALUES
 ('p1','h1',100,'COMPLETED','pay_1','2026-12-31 18:30:00'),('p2','h1',50,'COMPLETED','pay_2','2026-12-31 18:29:59'),('p3','h1',70,'PENDING','pay_3','2027-01-05'),('p4','h1',80,'COMPLETED',NULL,'2027-01-05');
-UPDATE bookings SET refund_amount=30,refund_status='pending'`)
+UPDATE bookings SET refund_amount=30,paid_amount=90,refund_status='pending';
+INSERT INTO bookings(id,hotel_id,refund_amount,paid_amount,refund_status) VALUES('late','h1',0,45,'pending')`)
 	code, body, _ = f.do("GET", "/api/v1/superadmin/finance?month=2027-01", finance, nil)
-	if h := body["hotels"].([]any)[0].(map[string]any); code != 200 || h["collected"] != 100.0 || h["payments"] != 1.0 || h["refunds_due"] != 30.0 || h["test_mode"] != false || h["plan"] != "Pro" {
+	if h := body["hotels"].([]any)[0].(map[string]any); code != 200 || h["collected"] != 100.0 || h["payments"] != 1.0 || h["refunds_due"] != 75.0 || h["test_mode"] != false || h["plan"] != "Pro" {
 		t.Fatalf("finance %d %v", code, body)
 	}
 	if code, _, _ = f.do("GET", "/api/v1/superadmin/finance?month=x", finance, nil); code != 422 {
