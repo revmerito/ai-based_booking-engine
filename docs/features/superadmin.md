@@ -64,7 +64,29 @@ Frontend deploy hamesha Pages production env ke saath build karo (Turnstile key 
 
 | Kya | Kahan | Notes |
 |---|---|---|
-| Team roles | Users → Add Employee / ⋮ menu | `support` (default), `ops`, `finance`, `viewer`, `owner`. Delete hotel, Login As, secrets = owner only. Sirf master admin role badal sakta hai (`tiers.go`) |
+| Team roles | Team → Add Employee / ⋮ menu | Neeche "Teams" section dekho. Sirf master admin role badal sakta hai |
 | Plan & Billing | Hotel → Plan & Billing tab | `GET/PUT /superadmin/hotels/{id}/subscription`, `renew: true` purana plan expire karke naya start karta hai |
 | Dashboard modules | Hotel → Features → Dashboard Modules | `settings.locked_modules`; dashboard mein chhupta hai (`frontend/src/core/lib/moduleLocks.ts`) aur Python API 403 deti hai (`backend/app/core/auth/deps.py`) |
 | Single vs Chain | Chains tab, Hotel → Features → Property Type, Provision dialog | `hotels.chain_id` null = single property. Chain admin = hotel user with `users.chain_id` (Brand Console). Single property ko property switcher / Brand Console nahi dikhta |
+
+## Teams, tickets, leads, KYC, finance (2027-01-02)
+
+Kaun kya kar sakta hai woh `superadmin-go/internal/admin/tiers.go` → `tierPermissions` mein hai. DB row sirf team ka naam deti hai,
+isliye wahan badla hua access deploy hote hi sab employees pe lag jata hai. UI `frontend/src/superadmin/access.ts` (`useAccess().can(...)`) se button chhupata hai;
+asli rok server pe hai. Ek hotel ka har field alag check hota hai: `hotels.go` → `hotelChangePermissions`.
+
+| Team (`role_tier`) | Kaam |
+|---|---|
+| Customer Care (`support`) | Features/modules, AI + WhatsApp keys, hotel logins, tickets |
+| Tech (`tech`) | Features, AI + WhatsApp settings, tickets, activity log |
+| Finance (`finance`) | Plans, Razorpay keys, Finance page, KYC approve |
+| Sales (`sales`) | Leads, hotels/plans dekhna |
+| Onboarding (`onboarding`) | Hotel/chain add, KYC details, hotel logins, keys |
+| Software Admin (`ops`) | Sab dekhna + hotel edit + Login As. Delete, team, Razorpay keys nahi |
+| Owner | Sab kuch |
+
+- Razorpay keys sirf finance/owner: jo key badle wahi decide karta hai paisa kahan jaye.
+- KYC jisne bhari, woh khud approve nahi kar sakta (owner ke alawa). Documents upload abhi nahi hai, sirf checklist.
+- Pages: `teams.go` + `TicketsPage`, `LeadsPage`, `OnboardingPage`, `FinancePage`, `ActivityPage`. Tables (`team_tickets`, `team_ticket_messages`, `sales_leads`, `hotel_kyc`) service start hone pe `EnsureSchema` banata hai.
+- Address: `/hotels/<slug>/<tab>`, `/tickets/<number>`, filters query mein.
+- Python fallback routes (`backend/app/superadmin`, `/admin`) sirf owner ke liye khule hain, warna limited employee seedha API se role bypass kar leta.

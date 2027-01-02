@@ -9,6 +9,7 @@ import { toast } from 'sonner';
 import { cn } from '@/core/lib/utils';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { ProvisionHotelDialog } from './ProvisionHotelDialog';
+import { useAccess } from '@/superadmin/access';
 
 interface Hotel {
     id: string;
@@ -30,8 +31,8 @@ interface HotelsTabProps {
     onSelectHotel: (hotel: Hotel) => void;
     onImpersonate: (id: string) => void;
     isImpersonating: boolean;
-    /** Show "Add Single Hotel" (the Onboarding > Single Hotels page). */
-    canAdd?: boolean;
+    /** The Onboarding > Single Hotels page, where a hotel can be added. */
+    isSingle?: boolean;
 }
 
 type SortKey = 'name' | 'plan' | 'status' | 'users';
@@ -43,7 +44,12 @@ const PLAN_COLORS: Record<string, string> = {
     free:       'bg-muted text-muted-foreground border-border',
 };
 
-export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImpersonating, canAdd = false }: HotelsTabProps) => {
+export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImpersonating, isSingle = false }: HotelsTabProps) => {
+    const { can } = useAccess();
+    const canAdd = isSingle && can('superadmin.hotels.create');
+    const canEdit = can('superadmin.hotels.write');
+    const canLoginAs = can('superadmin.hotels.impersonate');
+    const seesUsers = can('superadmin.users.read');
     const [sortKey, setSortKey] = useState<SortKey>('name');
     const [sortAsc, setSortAsc] = useState(true);
     const [selected, setSelected] = useState<Set<string>>(new Set());
@@ -165,11 +171,11 @@ export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImper
                     <thead>
                         <tr className="border-b border-border bg-muted/30">
                             <th className="w-10 pl-4 py-3">
-                                <button onClick={toggleAll} className="text-muted-foreground hover:text-foreground">
+                                {canEdit && <button onClick={toggleAll} className="text-muted-foreground hover:text-foreground">
                                     {selected.size === hotels.length
                                         ? <CheckSquare className="w-4 h-4 text-indigo-600" />
                                         : <Square className="w-4 h-4" />}
-                                </button>
+                                </button>}
                             </th>
                             <th
                                 className="text-left py-3 pr-3 text-[10px] font-black uppercase tracking-widest text-muted-foreground cursor-pointer hover:text-foreground select-none"
@@ -189,9 +195,9 @@ export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImper
                             >
                                 Status <SortIcon col="status" />
                             </th>
-                            <th className="text-left py-3 px-3 text-[10px] font-black uppercase tracking-widest text-muted-foreground hidden lg:table-cell">
+                            {seesUsers && <th className="text-left py-3 px-3 text-[10px] font-black uppercase tracking-widest text-muted-foreground hidden lg:table-cell">
                                 Users
-                            </th>
+                            </th>}
                             <th className="text-left py-3 px-3 text-[10px] font-black uppercase tracking-widest text-muted-foreground hidden xl:table-cell">
                                 Insight
                             </th>
@@ -217,11 +223,11 @@ export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImper
                                 >
                                     {/* Checkbox */}
                                     <td className="pl-4 py-3.5 w-10">
-                                        <button onClick={() => toggleSelect(hotel.id)} className="text-muted-foreground hover:text-indigo-600">
+                                        {canEdit && <button onClick={() => toggleSelect(hotel.id)} className="text-muted-foreground hover:text-indigo-600">
                                             {selected.has(hotel.id)
                                                 ? <CheckSquare className="w-4 h-4 text-indigo-600" />
                                                 : <Square className="w-4 h-4" />}
-                                        </button>
+                                        </button>}
                                     </td>
                                     {/* Property */}
                                     <td className="py-3.5 pr-3">
@@ -239,7 +245,7 @@ export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImper
                                                 <p className="text-[10px] text-muted-foreground font-mono truncate max-w-[180px]">
                                                     {hotel.owner_email}
                                                 </p>
-                                                {!canAdd && (
+                                                {!isSingle && (
                                                     <span className="text-[10px] font-semibold text-muted-foreground">
                                                         {hotel.chain_name ? `Chain: ${hotel.chain_name}` : 'Single'}
                                                     </span>
@@ -270,11 +276,11 @@ export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImper
                                     </td>
 
                                     {/* User count (real) */}
-                                    <td className="py-3.5 px-3 hidden lg:table-cell">
+                                    {seesUsers && <td className="py-3.5 px-3 hidden lg:table-cell">
                                         <span className="text-xs font-semibold text-foreground tabular-nums">
                                             {hotelUsers.length} {hotelUsers.length === 1 ? 'user' : 'users'}
                                         </span>
-                                    </td>
+                                    </td>}
 
                                     {/* Insights — derived from real account state only */}
                                     <td className="py-3.5 px-3 hidden xl:table-cell">
@@ -299,7 +305,7 @@ export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImper
                                     {/* Actions */}
                                     <td className="py-3.5 pl-3 pr-5">
                                         <div className="flex items-center justify-end gap-2">
-                                            <Button
+                                            {canLoginAs && <Button
                                                 size="sm"
                                                 variant="outline"
                                                 className="h-7 text-[11px] px-3 rounded-lg font-bold border-border"
@@ -307,7 +313,7 @@ export const HotelsTab = ({ hotels, users, onSelectHotel, onImpersonate, isImper
                                                 disabled={isImpersonating}
                                             >
                                                 <UserCheck className="w-3 h-3 mr-1" /> Login As
-                                            </Button>
+                                            </Button>}
                                         </div>
                                     </td>
                                 </tr>

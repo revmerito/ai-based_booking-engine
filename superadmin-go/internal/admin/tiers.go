@@ -10,20 +10,49 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-// Internal Staybooker team tiers. "owner" (no super_admin_roles row) has every
-// permission; the others are least-privilege presets for support/ops staff.
-// Destructive or sensitive actions — deleting hotels, logging in as a hotel,
-// changing payment/AI secrets — are deliberately owner-only.
+// Internal Staybooker teams. "owner" (no super_admin_roles row) has every
+// permission; the others get only what their work needs. Deleting hotels and
+// managing the team stay with the owner, and Razorpay keys with finance, because
+// whoever changes those decides where the money goes.
 var tierPermissions = map[string][]string{
-	"ops": {
-		"superadmin.hotels.read", "superadmin.hotels.write", "superadmin.hotels.create",
-		"superadmin.users.read", "superadmin.users.write",
-		"superadmin.subscriptions.read", "superadmin.subscriptions.write",
+	"ops": { // software admin: sees everything
+		"superadmin.hotels.read", "superadmin.hotels.write", "superadmin.hotels.create", "superadmin.hotels.features", "superadmin.hotels.impersonate",
+		"superadmin.users.read", "superadmin.users.write", "superadmin.users.delete", "superadmin.team.read", "superadmin.secrets.write",
+		"superadmin.subscriptions.read", "superadmin.subscriptions.write", "superadmin.finance.read",
+		"superadmin.onboarding.read", "superadmin.kyc.read", "superadmin.kyc.write", "superadmin.kyc.approve",
+		"superadmin.tickets.read", "superadmin.tickets.write", "superadmin.leads.read", "superadmin.leads.write", "superadmin.activity.read",
 	},
-	"support": {"superadmin.hotels.read", "superadmin.users.read", "superadmin.subscriptions.read"},
-	"finance": {"superadmin.hotels.read", "superadmin.subscriptions.read", "superadmin.subscriptions.write"},
-	"viewer":  {"superadmin.hotels.read", "superadmin.users.read", "superadmin.subscriptions.read"},
+	"support": { // customer care: features, AI and WhatsApp keys, hotel logins
+		"superadmin.hotels.read", "superadmin.hotels.features", "superadmin.secrets.write",
+		"superadmin.users.read", "superadmin.users.write", "superadmin.subscriptions.read", "superadmin.onboarding.read",
+		"superadmin.tickets.read", "superadmin.tickets.write",
+	},
+	"tech": {
+		"superadmin.hotels.read", "superadmin.hotels.features", "superadmin.secrets.write",
+		"superadmin.users.read", "superadmin.tickets.read", "superadmin.tickets.write", "superadmin.activity.read",
+	},
+	"finance": {
+		"superadmin.hotels.read", "superadmin.payments.write", "superadmin.subscriptions.read", "superadmin.subscriptions.write",
+		"superadmin.finance.read", "superadmin.onboarding.read", "superadmin.kyc.read", "superadmin.kyc.approve",
+		"superadmin.tickets.read", "superadmin.tickets.write",
+	},
+	"sales": {
+		"superadmin.hotels.read", "superadmin.subscriptions.read", "superadmin.leads.read", "superadmin.leads.write",
+		"superadmin.tickets.read", "superadmin.tickets.write",
+	},
+	"onboarding": {
+		"superadmin.hotels.read", "superadmin.hotels.create", "superadmin.hotels.features", "superadmin.secrets.write",
+		"superadmin.users.read", "superadmin.users.write", "superadmin.subscriptions.read",
+		"superadmin.onboarding.read", "superadmin.kyc.read", "superadmin.kyc.write", "superadmin.leads.read",
+		"superadmin.tickets.read", "superadmin.tickets.write",
+	},
+	"viewer": {
+		"superadmin.hotels.read", "superadmin.users.read", "superadmin.subscriptions.read",
+		"superadmin.onboarding.read", "superadmin.tickets.read", "superadmin.leads.read",
+	},
 }
+
+const tierChoices = "owner, ops, support, tech, finance, sales, onboarding or viewer"
 
 func validTier(t string) bool { return t == "owner" || tierPermissions[t] != nil }
 
@@ -40,7 +69,7 @@ func (s *Server) updateEmployeeTier(_ http.ResponseWriter, r *request) (any, err
 	}
 	tier := strings.ToLower(strings.TrimSpace(body.RoleTier))
 	if !validTier(tier) {
-		return nil, errf(400, "Invalid role. Choose owner, ops, support, finance or viewer")
+		return nil, errf(400, "Invalid role. Choose "+tierChoices)
 	}
 	user, err := s.loadUser(r, r.PathValue("user"))
 	if err != nil {

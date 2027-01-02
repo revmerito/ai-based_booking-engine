@@ -229,6 +229,63 @@ func columnValue(kind string, v any) (any, error) {
 	}
 }
 
+// hotelChangePermissions names what is needed for the fields that really change;
+// the console sends whole forms, so unchanged values must not count.
+func hotelChangePermissions(hotel, body object) []string {
+	need := map[string]bool{}
+	differs := func(old, v any) bool {
+		text := func(v any) string {
+			if v == nil {
+				return ""
+			}
+			raw, _ := json.Marshal(v)
+			return strings.Trim(string(raw), `"`)
+		}
+		return text(old) != text(v)
+	}
+	for k, v := range body {
+		switch {
+		case k == "settings" || hotelColumns[k] == "" && k != "slug" && k != "ai_api_key":
+		case k == "ai_api_key":
+			if sv, _ := v.(string); sv != "" && sv != secretKeep {
+				need["superadmin.secrets.write"] = true
+			}
+		case !differs(hotel[k], v):
+		case strings.HasPrefix(k, "feature_"):
+			need["superadmin.hotels.features"] = true
+		case strings.HasPrefix(k, "ai_"):
+			need["superadmin.secrets.write"] = true
+		default:
+			need["superadmin.hotels.write"] = true
+		}
+	}
+	current := nested(hotel, "settings")
+	for k, v := range nested(body, "settings") {
+		changed := differs(current[k], v)
+		if settingsSecretFields[k] {
+			sv, _ := v.(string)
+			changed = sv != "" && sv != secretKeep
+		}
+		switch {
+		case !changed:
+		case strings.HasPrefix(k, "razorpay_"):
+			need["superadmin.payments.write"] = true
+		case settingsSecretFields[k] || strings.HasPrefix(k, "whatsapp_"):
+			need["superadmin.secrets.write"] = true
+		case k == "locked_modules" || k == "role_permissions":
+			need["superadmin.hotels.features"] = true
+		default:
+			need["superadmin.hotels.write"] = true
+		}
+	}
+	out := make([]string, 0, len(need))
+	for perm := range need {
+		out = append(out, perm)
+	}
+	sort.Strings(out)
+	return out
+}
+
 func (s *Server) updateHotel(_ http.ResponseWriter, r *request) (any, error) {
 	ctx := r.Context()
 	hotelID := r.PathValue("hotel")
@@ -313,20 +370,15 @@ func (s *Server) updateHotel(_ http.ResponseWriter, r *request) (any, error) {
 		}
 	}
 
-	// Payment/AI/messaging secrets are owner-only (superadmin.secrets.write).
-	wantsSecret := false
-	if v, ok := body["ai_api_key"].(string); ok && v != "" && v != secretKeep {
-		wantsSecret = true
+	// Each team may change only its own part of a hotel.
+	needed := hotelChangePermissions(hotel, body)
+	if len(needed) == 0 {
+		return hotelResponse(hotel), nil
 	}
-	if incoming, ok := body["settings"].(map[string]any); ok {
-		for k, v := range incoming {
-			if sv, _ := v.(string); settingsSecretFields[k] && sv != "" && sv != secretKeep {
-				wantsSecret = true
-			}
+	for _, perm := range needed {
+		if !permissionGranted(r.admin.Permissions, perm) {
+			return nil, errf(403, "Your admin role does not permit this action (%s)", perm)
 		}
-	}
-	if wantsSecret && !permissionGranted(r.admin.Permissions, "superadmin.secrets.write") {
-		return nil, errf(403, "Your admin role does not permit this action (superadmin.secrets.write)")
 	}
 
 	settings := nested(hotel, "settings")

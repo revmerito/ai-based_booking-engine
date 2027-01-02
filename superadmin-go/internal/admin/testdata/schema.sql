@@ -18,14 +18,14 @@ CREATE TABLE user_hotel_links(user_id text REFERENCES users(id),hotel_id text RE
 CREATE TABLE notifications(id text PRIMARY KEY,user_id text REFERENCES users(id));
 CREATE TABLE room_types(id text PRIMARY KEY,hotel_id text REFERENCES hotels(id),photos json,videos json);
 CREATE TABLE room_amenity_links(room_id text REFERENCES room_types(id),amenity_id text);
-CREATE TABLE bookings(id text PRIMARY KEY,hotel_id text REFERENCES hotels(id),status bookingstatus,created_at timestamp);
+CREATE TABLE bookings(id text PRIMARY KEY,hotel_id text REFERENCES hotels(id),status bookingstatus,created_at timestamp,refund_amount float8,refund_status text,paid_amount float8);
 CREATE TABLE booking_timeline(id text PRIMARY KEY,booking_id text REFERENCES bookings(id));
 CREATE TABLE analytics_sessions(id text PRIMARY KEY,hotel_id text REFERENCES hotels(id));
 CREATE TABLE analytics_events(id text PRIMARY KEY,session_id text REFERENCES analytics_sessions(id));
 CREATE TABLE addons(id text PRIMARY KEY,hotel_id text REFERENCES hotels(id),image_url text);
 CREATE TABLE hotel_social_proof_settings(id text PRIMARY KEY,hotel_id text UNIQUE REFERENCES hotels(id),is_enabled boolean NOT NULL,show_viewers_count boolean NOT NULL,show_last_booked boolean NOT NULL,show_popular_badge boolean NOT NULL,show_review_summary boolean NOT NULL,popular_badge_text text NOT NULL,custom_badges json,
   cached_booking_count integer NOT NULL,cached_review_count integer NOT NULL,cached_avg_rating float8 NOT NULL,cached_hours_since_last_booking float8,cache_refreshed_at timestamp,updated_at timestamp NOT NULL);
-CREATE TABLE payments(id text PRIMARY KEY,hotel_id text REFERENCES hotels(id));
+CREATE TABLE payments(id text PRIMARY KEY,hotel_id text REFERENCES hotels(id),amount float8,status text,transaction_id text,created_at timestamp);
 CREATE TABLE channel_logs(id text PRIMARY KEY,hotel_id text REFERENCES hotels(id));
 CREATE TABLE channel_room_mappings(id text PRIMARY KEY,hotel_id text REFERENCES hotels(id));
 CREATE TABLE room_rates(id text PRIMARY KEY,hotel_id text REFERENCES hotels(id));

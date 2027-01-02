@@ -111,3 +111,18 @@ async def test_non_master_cannot_suspend_master_admin(seeded_hotel, monkeypatch)
     async with _client_as(regular) as ac:
         res = await ac.patch(f"/api/v1/superadmin/users/{master.id}/status", json={"is_active": False})
         assert res.status_code == 403
+
+
+@pytest.mark.anyio
+async def test_limited_staff_cannot_use_the_fallback_routes():
+    """Team limits live in superadmin-go; calling this API directly must not skip them."""
+    from app.superadmin.platform.platform_model import SuperAdminRole
+
+    staff = await _make_user(UserRole.SUPER_ADMIN, f"guard-ops-{uuid.uuid4().hex[:6]}@staybooker.ai")
+    async with AsyncSession(engine) as session:
+        session.add(SuperAdminRole(user_id=staff.id, user_email=staff.email, role_tier="ops", permissions=["superadmin.hotels.write"]))
+        await session.commit()
+    async with _client_as(staff) as ac:
+        assert (await ac.get("/api/v1/superadmin/hotels")).status_code == 403
+        assert (await ac.delete("/api/v1/superadmin/hotels/none")).status_code == 403
+        assert (await ac.get("/api/v1/admin/users")).status_code == 403

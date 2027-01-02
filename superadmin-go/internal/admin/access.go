@@ -109,7 +109,9 @@ func (s *Server) loadPermissions(ctx context.Context, a *adminUser) error {
 	if !boolean(role, "is_active", false) { // a switched-off role must not turn into full access
 		return nil
 	}
-	if list, ok := role["permissions"].([]any); ok {
+	if preset := tierPermissions[a.Tier]; preset != nil { // the code decides, so a saved copy never goes stale
+		a.Permissions = append(a.Permissions, preset...)
+	} else if list, ok := role["permissions"].([]any); ok {
 		for _, p := range list {
 			if v, ok := p.(string); ok {
 				a.Permissions = append(a.Permissions, v)
@@ -144,17 +146,11 @@ func permissionGranted(perms []string, required string) bool {
 	return false
 }
 
-// tabPermissions mirrors platform_model.TAB_PERMISSIONS (order preserved).
+// tabPermissions lists the console pages and what opens them.
 var tabPermissions = []struct{ tab, perm string }{
-	{"overview", ""}, {"hotels", "superadmin.hotels.read"}, {"chains", "superadmin.hotels.read"}, {"users", "superadmin.users.read"},
-	{"brands", "superadmin.hotels.read"}, {"plans", "superadmin.hotels.read"},
-	{"subscriptions", "superadmin.subscriptions.read"}, {"kyc", "superadmin.kyc.read"},
-	{"commissions", "superadmin.commissions.read"}, {"payouts", "superadmin.payouts.read"},
-	{"tickets", "superadmin.tickets.read"}, {"analytics", "superadmin.revenue.read"},
-	{"revenue", "superadmin.revenue.read"}, {"health", "superadmin.health.read"},
-	{"broadcasts", "superadmin.broadcasts.read"}, {"audit", "superadmin.audit.read"},
-	{"sessions", "superadmin.sessions.read"}, {"cache", "superadmin.cache.read"},
-	{"platform", "superadmin.platform.read"},
+	{"overview", ""}, {"hotels", "superadmin.hotels.read"}, {"chains", "superadmin.hotels.read"},
+	{"onboarding", "superadmin.onboarding.read"}, {"leads", "superadmin.leads.read"}, {"tickets", "superadmin.tickets.read"},
+	{"finance", "superadmin.finance.read"}, {"team", "superadmin.team.read"}, {"activity", "superadmin.activity.read"},
 }
 
 func (s *Server) myAccess(_ http.ResponseWriter, r *request) (any, error) {
@@ -164,5 +160,11 @@ func (s *Server) myAccess(_ http.ResponseWriter, r *request) (any, error) {
 			tabs = append(tabs, t.tab)
 		}
 	}
-	return map[string]any{"tier": r.admin.Tier, "permissions": r.admin.Permissions, "is_owner": r.admin.IsOwner, "is_master": r.admin.IsMaster, "allowed_tabs": tabs}, nil
+	waiting := 0 // open tickets for this person's team, or for everyone
+	if permissionGranted(r.admin.Permissions, "superadmin.tickets.read") {
+		if err := s.db.QueryRow(r.Context(), `SELECT count(*) FROM team_tickets WHERE status<>'resolved' AND (team=$1 OR $2)`, r.admin.Tier, r.admin.IsOwner).Scan(&waiting); err != nil {
+			s.logger.Warn("count open tickets", "error", err)
+		}
+	}
+	return map[string]any{"open_tickets": waiting, "tier": r.admin.Tier, "permissions": r.admin.Permissions, "is_owner": r.admin.IsOwner, "is_master": r.admin.IsMaster, "allowed_tabs": tabs}, nil
 }

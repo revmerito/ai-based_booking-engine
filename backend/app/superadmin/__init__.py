@@ -1,6 +1,9 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException
 
-from .hotels.hotels import router as hotels_router, get_super_admin
+from app.core.auth.deps import DbSession
+from app.guests.user import User
+
+from .hotels.hotels import router as hotels_router, get_effective_permissions, get_super_admin
 from .dashboard.users import router as users_router
 
 # Keep cross-used MODELS imported at startup so create_all builds their tables
@@ -27,10 +30,19 @@ from .chains.chain import Chain  # noqa: F401 — hotel & user chain association
 #   user; now the worst case is "any super admin", never "any logged-in user".
 #   Fine-grained require_permission() checks on individual routes are unchanged
 #   and still layer on top of this for specific actions.
+async def owner_only(session: DbSession, super_admin: User = Depends(get_super_admin)) -> User:
+    """These routes only remain as a fallback for superadmin-go, which knows what
+    each Staybooker team may do. Without this, a limited employee could call them
+    directly and skip those limits."""
+    if not (await get_effective_permissions(super_admin, session))["is_owner"]:
+        raise HTTPException(status_code=403, detail="Your admin role does not permit this action")
+    return super_admin
+
+
 router = APIRouter(
     prefix="/superadmin",
     tags=["Super Admin"],
-    dependencies=[Depends(get_super_admin)],
+    dependencies=[Depends(get_super_admin), Depends(owner_only)],
 )
 router.include_router(hotels_router)
 router.include_router(users_router)

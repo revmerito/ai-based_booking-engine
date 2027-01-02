@@ -1,91 +1,85 @@
 import { useState } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
-    LogOut, Sun, Moon, ShieldCheck, Building2, Users, LayoutGrid,
-    Radio, ClipboardList, BarChart3, RefreshCw, ChevronRight, Menu, X,
-    Zap, Crown, Heart, DollarSign, Database, Shield, Download, Network,
-    Percent, Banknote, Ticket, Settings2
+    LogOut, Sun, Moon, ShieldCheck, Building2, Users, LayoutGrid, ClipboardList, ClipboardCheck,
+    RefreshCw, ChevronRight, Menu, X, Network, Ticket, Banknote, Target, History, type LucideIcon
 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { apiClient } from '@/core/api/client';
 import { impersonationUrl } from '@/core/api/impersonation';
 import { useTheme } from '@/core/contexts/ThemeContext';
 import { Button } from '@/components/ui/button';
-import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/core/contexts/AuthContext';
 import { HotelsTab } from '@/superadmin/components/HotelsTab';
 import { HotelWorkspace } from '@/superadmin/components/HotelWorkspace';
 import { UsersTab } from '@/superadmin/components/UsersTab';
 import { ChainsTab } from '@/superadmin/components/ChainsTab';
+import { TicketList, TicketView } from '@/superadmin/components/TicketsPage';
+import { LeadsPage } from '@/superadmin/components/LeadsPage';
+import { OnboardingPage } from '@/superadmin/components/OnboardingPage';
+import { FinancePage } from '@/superadmin/components/FinancePage';
+import { ActivityPage } from '@/superadmin/components/ActivityPage';
+import { teamLabel, useAccess } from '@/superadmin/access';
 import { toast } from 'sonner';
 import { cn } from '@/core/lib/utils';
 
 
-type NavSection = 'hotels' | 'single' | 'chains' | 'users';
+type NavSection = 'hotels' | 'onboarding' | 'single' | 'chains' | 'tickets' | 'leads' | 'finance' | 'team' | 'activity';
+interface NavItem { id: NavSection; label: string; icon: LucideIcon }
 
-// Onboarding opens into its two kinds of customer.
-const ONBOARDING_ITEMS: { id: NavSection; label: string; icon: any }[] = [
+// Onboarding opens into the setup list and its two kinds of customer.
+const ONBOARDING_ITEMS: NavItem[] = [
+    { id: 'onboarding',  label: 'Setup & KYC',     icon: ClipboardCheck },
     { id: 'single',      label: 'Single Hotels',   icon: Building2 },
     { id: 'chains',      label: 'Chain Hotels',    icon: Network },
 ];
 
-const NAV_ITEMS: { id: NavSection; label: string; icon: any; group?: string }[] = [
-    { id: 'hotels',      label: 'All Properties',  icon: LayoutGrid,    group: 'main' },
-    { id: 'users',       label: 'Users',           icon: Users,         group: 'main' },
+const NAV_ITEMS: NavItem[] = [
+    { id: 'hotels',      label: 'All Properties',  icon: LayoutGrid },
+    { id: 'tickets',     label: 'Tickets',         icon: Ticket },
+    { id: 'leads',       label: 'Sales Leads',     icon: Target },
+    { id: 'finance',     label: 'Finance',         icon: Banknote },
+    { id: 'team',        label: 'Team',            icon: Users },
+    { id: 'activity',    label: 'Activity Log',    icon: History },
 ];
+const HOTEL_SECTIONS: string[] = ['hotels', 'single', 'chains'];
 
 export default function SuperAdminDashboard() {
     const { user, logout, isLoading: authLoading } = useAuth();
     const { theme, toggleTheme } = useTheme();
-    const { section = 'hotels' } = useParams<{ section?: string }>();
+    const { section = 'hotels', item, tab } = useParams<{ section?: string; item?: string; tab?: string }>();
     const activeSection = section as NavSection;
     const navigate = useNavigate();
-
-    // /overview has no content — redirect to /hotels immediately
-    if (activeSection === 'overview' as any) {
-        navigate('/hotels', { replace: true });
-    }
-
-    const [selectedHotelId, setSelectedHotelId] = useState<string | null>(null);
-    const [searchQuery, setSearchQuery] = useState('');
+    const [params, setParams] = useSearchParams();
+    const searchQuery = params.get('q') ?? '';
+    const setSearchQuery = (q: string) => setParams(q ? { q } : {}, { replace: true });
     const [sidebarOpen, setSidebarOpen] = useState(true);
 
-    // Effective sub-role + allowed nav tabs for this admin.
-    // Founders (no sub-role) come back as is_owner=true → see everything.
-    const { data: access } = useQuery<{ tier: string; is_owner: boolean; allowed_tabs: string[] }>({
-        queryKey: ['superadmin-my-access'],
-        queryFn: () => apiClient.get('/superadmin/me/access'),
-        staleTime: 1000 * 60 * 5,
-        enabled: !!user && user.role === 'SUPER_ADMIN',
-    });
-
-    const isOwnerAdmin = access?.is_owner ?? true;
-    const allowedTabs = access?.allowed_tabs ?? [];
-    const canView = (tab: string) =>
-        tab === 'overview' || isOwnerAdmin || allowedTabs.includes(tab === 'single' ? 'hotels' : tab);
+    const isStaff = !!user && user.role === 'SUPER_ADMIN';
+    const { access, can, canOpen, isError: accessFailed } = useAccess(isStaff);
+    const canView = (page: string) => canOpen(page === 'single' ? 'hotels' : page);
     const visibleNavItems = NAV_ITEMS.filter(n => canView(n.id));
-    const visibleOnboarding = ONBOARDING_ITEMS.filter(n => canView(n.id));
+    const visibleOnboarding = ONBOARDING_ITEMS.filter(n => canView(n.id) && (n.id === 'onboarding' || can('superadmin.hotels.create') || can('superadmin.hotels.write')));
     const inOnboarding = ONBOARDING_ITEMS.some(n => n.id === activeSection);
     const [onboardingOpen, setOnboardingOpen] = useState(true);
 
-    const { data: hotels = [], isLoading, refetch } = useQuery<any[]>({
+    const { data: hotels = [], isLoading, isError: hotelsFailed, refetch } = useQuery<any[]>({
         queryKey: ['superadmin-hotels'],
         queryFn: () => apiClient.get('/superadmin/hotels'),
         staleTime: 1000 * 60 * 2,
-        enabled: !!user && user.role === 'SUPER_ADMIN' && 
-            ['overview', 'hotels', 'single', 'chains', 'brands', 'analytics', 'cache', 'commissions', 'payouts', 'tickets', 'platform'].includes(activeSection),
+        enabled: can('superadmin.hotels.read'),
     });
 
-    const selectedHotel = hotels.find((h: any) => h.id === selectedHotelId) || null;
-    const handleSelectHotel = (h: any) => setSelectedHotelId(h ? h.id : null);
+    // The address names the open hotel, so refresh, Back and shared links keep it.
+    const selectedHotel = HOTEL_SECTIONS.includes(activeSection) && item ? hotels.find((h: any) => h.slug === item || h.id === item) ?? null : null;
+    const handleSelectHotel = (h: any) => navigate(`/${activeSection}/${h.slug || h.id}/features`);
 
     const { data: users = [] } = useQuery<any[]>({
         queryKey: ['superadmin-users'],
         queryFn: () => apiClient.get('/superadmin/users'),
         staleTime: 1000 * 60 * 2,
-        enabled: !!user && user.role === 'SUPER_ADMIN' &&
-            ['overview', 'hotels', 'single', 'chains', 'brands', 'analytics', 'tickets', 'platform'].includes(activeSection),
+        enabled: can('superadmin.users.read'),
     });
 
     const impersonateMutation = useMutation({
@@ -119,6 +113,8 @@ export default function SuperAdminDashboard() {
             </div>
         </div>
     );
+
+    if (![...ONBOARDING_ITEMS, ...NAV_ITEMS].some(n => n.id === activeSection)) return <Navigate to={section === 'users' ? '/team' : '/hotels'} replace />;
 
     const filteredHotels = hotels.filter((h: any) => activeSection !== 'single' || !h.chain_id).filter((h: any) =>
         h.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
@@ -175,7 +171,7 @@ export default function SuperAdminDashboard() {
                                             {visibleOnboarding.map(item => (
                                                 <button
                                                     key={item.id}
-                                                    onClick={() => { navigate(`/${item.id}`); setSelectedHotelId(null); }}
+                                                    onClick={() => navigate(`/${item.id}`)}
                                                     className={cn(
                                                         "w-full flex items-center gap-2.5 px-3 py-2 rounded-xl text-sm font-semibold transition-colors",
                                                         activeSection === item.id
@@ -191,37 +187,26 @@ export default function SuperAdminDashboard() {
                                     )}
                                 </div>
                             )}
-                            {(['main', 'finance', 'support', 'insights', 'system'] as const).map(group => {
-                                const items = visibleNavItems.filter(n => n.group === group);
-                                if (items.length === 0) return null;
-                                const groupLabel = group === 'main' ? 'Management'
-                                    : group === 'finance' ? 'Finance'
-                                    : group === 'support' ? 'Support'
-                                    : group === 'insights' ? 'Insights'
-                                    : 'System';
-                                return (
-                                    <div key={group}>
-                                        <p className="text-[9px] font-black uppercase tracking-widest text-muted-foreground px-3 mb-1">{groupLabel}</p>
-                                        <div className="space-y-0.5">
-                                            {items.map(item => (
-                                                <button
-                                                    key={item.id}
-                                                    onClick={() => { navigate(`/${item.id}`); setSelectedHotelId(null); }}
-                                                    className={cn(
-                                                        "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-150",
-                                                        activeSection === item.id
-                                                            ? "bg-indigo-600 text-white shadow-sm"
-                                                            : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-                                                    )}
-                                                >
-                                                    <item.icon className="w-4 h-4 shrink-0" />
-                                                    <span className="truncate">{item.label}</span>
-                                                </button>
-                                            ))}
-                                        </div>
-                                    </div>
-                                );
-                            })}
+                            <div className="space-y-0.5">
+                                {visibleNavItems.map(item => (
+                                    <button
+                                        key={item.id}
+                                        onClick={() => navigate(`/${item.id}`)}
+                                        className={cn(
+                                            "w-full flex items-center gap-3 px-3 py-2.5 rounded-xl text-sm font-semibold transition-all duration-150",
+                                            activeSection === item.id
+                                                ? "bg-indigo-600 text-white shadow-sm"
+                                                : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                                        )}
+                                    >
+                                        <item.icon className="w-4 h-4 shrink-0" />
+                                        <span className="flex-1 truncate text-left">{item.label}</span>
+                                        {item.id === 'tickets' && !!access?.open_tickets && (
+                                            <span title="Open tickets for you" className="rounded-full bg-red-600 px-1.5 text-[10px] font-bold leading-4 text-white">{access.open_tickets}</span>
+                                        )}
+                                    </button>
+                                ))}
+                            </div>
                         </nav>
 
                         {/* User info at bottom */}
@@ -232,7 +217,7 @@ export default function SuperAdminDashboard() {
                                 </div>
                                 <div className="min-w-0 flex-1">
                                     <p className="text-xs font-bold text-foreground truncate">{user.name || 'Admin'}</p>
-                                    <p className="text-[9px] text-muted-foreground truncate">{user.email}</p>
+                                    <p className="text-[10px] text-muted-foreground truncate">{access ? teamLabel(access.tier) : user.email}</p>
                                 </div>
                             </div>
                         </div>
@@ -282,25 +267,34 @@ export default function SuperAdminDashboard() {
                     <div className="max-w-[1400px] mx-auto p-6 space-y-6">
 
                         {/* Block direct-URL access to a tab this admin's role can't see */}
-                        {!canView(activeSection) ? (
+                        {!access ? (
+                            <p className="py-20 text-center text-sm text-muted-foreground">{accessFailed ? 'Your access could not be loaded. Please refresh the page.' : 'Loading…'}</p>
+                        ) : !canView(activeSection) ? (
                             <div className="p-8 text-center border border-amber-200 dark:border-amber-900 rounded-2xl bg-amber-50 dark:bg-amber-950/20">
                                 <ShieldCheck className="w-10 h-10 text-amber-500 mx-auto mb-3" />
                                 <p className="font-black text-amber-700 dark:text-amber-400 text-lg">Restricted</p>
                                 <p className="text-sm text-muted-foreground mt-1">
-                                    Your admin role ({access?.tier}) does not have access to this section.
+                                    Your role ({teamLabel(access.tier)}) does not have access to this page.
                                 </p>
                                 <Button variant="outline" size="sm" className="mt-4 rounded-xl" onClick={() => navigate('/hotels')}>
-                                    Back to Overview
+                                    Back to hotels
                                 </Button>
                             </div>
                         ) : selectedHotel ? (
                             <HotelWorkspace
+                                key={selectedHotel.id}
                                 hotel={selectedHotel}
                                 users={users}
-                                onBack={() => setSelectedHotelId(null)}
+                                tab={tab}
+                                onTab={next => navigate(`/${activeSection}/${item}/${next}`)}
+                                onBack={() => navigate(`/${activeSection}`)}
                                 onImpersonate={() => impersonateMutation.mutate(selectedHotel.id)}
                                 isImpersonating={impersonateMutation.isPending}
                             />
+                        ) : item && HOTEL_SECTIONS.includes(activeSection) ? (
+                            <div className="py-20 text-center text-sm text-muted-foreground">
+                                {isLoading ? 'Loading hotel…' : hotelsFailed ? 'Hotels could not be loaded. Please refresh the page.' : <>No hotel with the address “{item}”. <button className="font-semibold text-indigo-600" onClick={() => navigate('/hotels')}>See all hotels</button></>}
+                            </div>
                         ) : (
                             <>
                                 {(activeSection === 'hotels' || activeSection === 'single') && (
@@ -326,7 +320,7 @@ export default function SuperAdminDashboard() {
                                         </div>
                                         <HotelsTab
                                             key={activeSection}
-                                            canAdd={activeSection === 'single'}
+                                            isSingle={activeSection === 'single'}
                                             hotels={filteredHotels}
                                             users={users}
                                             onSelectHotel={handleSelectHotel}
@@ -337,7 +331,12 @@ export default function SuperAdminDashboard() {
                                 )}
 
                                 {activeSection === 'chains' && <ChainsTab hotels={hotels} users={users} onSelectHotel={handleSelectHotel} />}
-                                {activeSection === 'users' && <UsersTab />}
+                                {activeSection === 'team' && <UsersTab />}
+                                {activeSection === 'onboarding' && <OnboardingPage />}
+                                {activeSection === 'tickets' && (item ? <TicketView key={item} id={item} /> : <TicketList hotels={hotels} />)}
+                                {activeSection === 'leads' && <LeadsPage />}
+                                {activeSection === 'finance' && <FinancePage />}
+                                {activeSection === 'activity' && <ActivityPage />}
                             </>
                         )}
                     </div>

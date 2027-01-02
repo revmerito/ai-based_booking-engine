@@ -6,6 +6,7 @@ import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { apiClient } from '@/core/api/client';
 import { ChainOnboardingDialog } from './ChainOnboardingDialog';
+import { useAccess } from '@/superadmin/access';
 
 interface ChainHotel { id: string; name: string; slug: string; is_active: boolean }
 interface ChainAdmin { id: string; name: string; email: string; role: string }
@@ -20,6 +21,9 @@ interface Chain {
  */
 export function ChainsTab({ hotels, users, onSelectHotel }: { hotels: any[]; users: any[]; onSelectHotel: (hotel: any) => void }) {
     const qc = useQueryClient();
+    const { can } = useAccess();
+    const canAdd = can('superadmin.hotels.create');
+    const canEdit = can('superadmin.hotels.write');
     // 'new' = onboard a new chain; a chain = add more hotels to it.
     const [onboarding, setOnboarding] = useState<'new' | Chain | null>(null);
 
@@ -64,9 +68,9 @@ export function ChainsTab({ hotels, users, onSelectHotel }: { hotels: any[]; use
                         {chains.length} chains · {chains.reduce((n, c) => n + c.hotels.length, 0)} hotels. One owner login manages every hotel of the chain from the Brand Console.
                     </p>
                 </div>
-                <Button className="rounded-xl gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold" onClick={() => setOnboarding('new')}>
+                {canAdd && <Button className="rounded-xl gap-2 bg-indigo-600 hover:bg-indigo-700 text-white font-bold" onClick={() => setOnboarding('new')}>
                     <Plus className="w-4 h-4" /> New Chain
-                </Button>
+                </Button>}
             </div>
 
             {isLoading && <p className="text-xs text-muted-foreground">Loading chains…</p>}
@@ -92,14 +96,14 @@ export function ChainsTab({ hotels, users, onSelectHotel }: { hotels: any[]; use
                                         <p className="text-[11px] font-mono text-muted-foreground">/book/chain/{chain.slug}/widget</p>
                                     </div>
                                 </div>
-                                <Button
+                                {can('superadmin.hotels.delete') && <Button
                                     variant="ghost" size="icon" className="h-8 w-8 rounded-lg text-red-500"
                                     title={chain.hotels.length ? 'Remove all properties first' : 'Delete chain'}
                                     disabled={chain.hotels.length > 0 || deleteChain.isPending}
                                     onClick={() => deleteChain.mutate(chain.id)}
                                 >
                                     <Trash2 className="w-4 h-4" />
-                                </Button>
+                                </Button>}
                             </div>
 
                             <div className="space-y-1.5">
@@ -113,15 +117,15 @@ export function ChainsTab({ hotels, users, onSelectHotel }: { hotels: any[]; use
                                         >
                                             <Building2 className="w-3.5 h-3.5 text-muted-foreground" />{h.name}
                                         </button>
-                                        <Button variant="ghost" size="sm" className="h-7 text-xs text-red-600" onClick={() => setHotelChain.mutate({ hotelId: h.id, chainId: null })}>
+                                        {canEdit && <Button variant="ghost" size="sm" className="h-7 text-xs text-red-600" onClick={() => setHotelChain.mutate({ hotelId: h.id, chainId: null })}>
                                             <X className="w-3 h-3 mr-1" /> Remove
-                                        </Button>
+                                        </Button>}
                                     </div>
                                 ))}
-                                <Button variant="outline" size="sm" className="w-full rounded-xl gap-1.5 font-semibold" onClick={() => setOnboarding(chain)}>
+                                {canAdd && <Button variant="outline" size="sm" className="w-full rounded-xl gap-1.5 font-semibold" onClick={() => setOnboarding(chain)}>
                                     <Plus className="w-3.5 h-3.5" /> Add hotels
-                                </Button>
-                                {singleHotels.length > 0 && (
+                                </Button>}
+                                {canEdit && singleHotels.length > 0 && (
                                     <select
                                         className="w-full h-9 rounded-xl border border-input bg-background px-3 text-sm"
                                         value=""
@@ -139,12 +143,12 @@ export function ChainsTab({ hotels, users, onSelectHotel }: { hotels: any[]; use
                                 {chain.admins.map(a => (
                                     <div key={a.id} className="flex items-center justify-between p-2 rounded-lg bg-muted/30 text-sm">
                                         <span className="flex items-center gap-2"><UserCheck className="w-3.5 h-3.5 text-emerald-600" />{a.name} <span className="text-xs text-muted-foreground">{a.email}</span></span>
-                                        <Button variant="ghost" size="sm" className="h-7 text-xs text-red-600" onClick={() => setChainAdmin.mutate({ userId: a.id, chainId: null })}>
+                                        {canEdit && <Button variant="ghost" size="sm" className="h-7 text-xs text-red-600" onClick={() => setChainAdmin.mutate({ userId: a.id, chainId: null })}>
                                             Revoke
-                                        </Button>
+                                        </Button>}
                                     </div>
                                 ))}
-                                {candidates.length > 0 && (
+                                {canEdit && candidates.length > 0 && (
                                     <select
                                         className="w-full h-9 rounded-xl border border-input bg-background px-3 text-sm"
                                         value=""
