@@ -140,7 +140,7 @@ func publicHotel(h hotel) object {
 		out[k] = h.Public[k]
 	}
 	settings := object{}
-	for _, k := range []string{"currency", "timezone", "check_in_time", "check_out_time", "cancellation_policy", "cancellation_mode", "payment_policy", "child_policy", "privacy_policy", "important_info", "terms_conditions", "gst_number", "payment_mode", "razorpay_key_id", "room_tax_rate", "room_tax_type", "room_tax_calculation_method", "room_tax_slabs", "addon_tax_rate", "addon_tax_type", "tax_name", "multi_room_cart", "featured_room_type_id", "show_viewers_count", "show_last_booked", "show_popular_badge", "popular_badge_text"} {
+	for _, k := range []string{"currency", "timezone", "check_in_time", "check_out_time", "cancellation_policy", "cancellation_mode", "payment_policy", "child_policy", "privacy_policy", "important_info", "terms_conditions", "gst_number", "payment_mode", "razorpay_key_id", "room_tax_rate", "room_tax_type", "room_tax_calculation_method", "room_tax_slabs", "addon_tax_rate", "addon_tax_type", "tax_name", "multi_room_cart", "featured_room_type_id"} {
 		if v, ok := h.Settings[k]; ok {
 			settings[k] = v
 		}
